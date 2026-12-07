@@ -1,0 +1,21 @@
+{
+  "accession": "P68871",
+  "file": "sequence.fasta",
+  "provenance": {
+    "data_origin": "synthetic-fixture",
+    "server": "biomount 0.1.0",
+    "sources": [
+      {
+        "headers": {
+          "accept": "text/plain"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+        "url": "https://rest.uniprot.org/uniprotkb/P68871.fasta"
+      }
+    ]
+  },
+  "sha256": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+  "size": 46
+}

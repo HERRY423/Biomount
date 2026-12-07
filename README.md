@@ -1,0 +1,196 @@
+# biomount：把生物数据库挂成一个文件系统
+
+`biomount` 是一个 MCP server，专门为 [openai/mcpfs](https://github.com/openai/mcpfs) 设计。用 mcpfs 挂载以后：
+
+- 每个数据库查询都变成一条 shell 命令，例如 `~/bio/tools/gene_lookup --gene TP53`；
+- 精选基因档案变成普通文件，例如 `cat ~/bio/resources/bio/gene/TP53/summary.md`；
+- 分析 SOP 变成经 SHA-256 校验的 skill，例如 `cat ~/bio/skills/variant-annotation/SKILL.md`。
+
+shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI agent（如 Codex）都可以直接用同一套命令，不需要再写 API 客户端，也不用管理 token。
+
+```text
+~/bio/
+├── search                                   # 离线检索工具、资源、skill 的名称和描述
+├── tools/                                   # 13 个可执行查询（--help 查看 schema）
+│   ├── gene_lookup  gene_search
+│   ├── protein_lookup  protein_sequence  structure_search  pathways
+│   ├── region_sequence
+│   ├── variant_annotate  clinvar_search  gnomad_variant  gnomad_constraint
+│   └── compound_lookup  pubmed_search
+├── resources/bio/
+│   ├── about/{README.md,status.json,releases.json}
+│   ├── panel/genes.tsv
+│   └── gene/<SYMBOL>/{summary.md,record.json}   # 默认 40 个常用基因，可配置
+└── skills/
+    ├── biomount-basics/SKILL.md
+    ├── variant-annotation/SKILL.md          # 变异注释 SOP（对照 ACMG/AMP 证据项）
+    └── gene-dossier/SKILL.md
+```
+
+## 项目面板与离线快照
+
+用项目文件声明本次研究需要的基因、参考组装、变异和 UniProt accession。仓库中的血液学示例选择 HBB、GRCh38 上的 11-5227002-T-A 和 P68871。查看目录只读取配置，第一次读取生物学记录时才访问上游。
+
+~~~bash
+python -m biomount list --project examples/hematology.project.json
+python -m biomount read --project examples/hematology.project.json protein/P68871/evidence.json
+BIOMOUNT_PROJECT="$PWD/examples/hematology.project.json" scripts/mount.sh ~/bio --background
+ls ~/bio/resources/bio/project/hematology/
+~~~
+
+项目根目录下的 `project.json` 保存所选实体，`evidence.json` 将每个实体映射到证据文件。基因有 JSON 档案和 Markdown 摘要，变异路径包含组装和等位基因，蛋白目录包含 FASTA 和记录整份 FASTA 文件哈希的证据文件。变异支持单个明确的染色体、位置、REF 和 ALT，坐标从 1 开始。长度超过 120 个字符的变异名称用 SHA-256 作为目录名，完整等位基因仍在索引里。项目模式继续提供 13 个即席查询工具。变更面板后重新挂载。
+
+~~~bash
+python -m biomount freeze --project examples/hematology.project.json --store ./frozen > capture.json
+SNAPSHOT_ID=$(python -c 'import json; print(json.load(open("capture.json"))["snapshot_id"])')
+SNAPSHOT="$PWD/frozen/$SNAPSHOT_ID"
+python -m biomount verify "$SNAPSHOT" --expect "$SNAPSHOT_ID"
+python -m biomount read --snapshot "$SNAPSHOT" protein/P68871/sequence.fasta
+BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
+~~~
+
+冻结会保存解析后的档案、各项查询用到的原始响应、可取得的上游版本信息及 SOP 文件。清单中的 `evidence` 将证据记录映射到去重的响应文件。观测时间与缓存命中情况单独写入 `receipts/`，因此同一项目在证据和软件版本一致时可重建同一 ID。复制整个 ID 目录，并把原 ID 单独传给接收者，即可离线验证。校验对象是文件完整性。部分数据库缺数或报错时，需同时查看基因档案中的 `components`、变异的 `annotation_status` 和版本文件中的 `errors`。快照 MCP 只提供归档资源和 SOP。
+
+克隆仓库后即可离线验证随附的 [合成血液学快照](sample/README.md)。四种访问方式的实验方法、运行命令和已测范围见 [对照实验](benchmarks/README.md)。
+
+## 工具一览
+
+| 工具 | 数据源 | 用途 |
+| --- | --- | --- |
+| `gene_lookup` | MyGene.info + Ensembl | 基因身份卡：各类 ID、坐标、canonical/MANE 转录本、RefSeq 摘要 |
+| `gene_search` | MyGene.info | 按关键词/别名检索基因 |
+| `protein_lookup` | UniProtKB | 功能、定位、疾病、结构域、PDB/AlphaFold 交叉引用 |
+| `protein_sequence` | UniProtKB | 蛋白 FASTA（支持 isoform） |
+| `region_sequence` | Ensembl | 参考基因组区段 FASTA（GRCh38/37，可取反向互补和侧翼序列） |
+| `variant_annotate` | Ensembl VEP | 后果、HGVS c./p.、MANE、SIFT/PolyPhen、ClinVar 意义、gnomAD AF，另做 **REF 一致性校验** |
+| `clinvar_search` | NCBI ClinVar | 胚系分类、审核等级、疾病、肿瘤性意义 |
+| `gnomad_variant` | gnomAD v4.1 | 外显子组/基因组 AC/AN/AF、纯合子数、filters、FAF95 popmax |
+| `gnomad_constraint` | gnomAD | pLI、LOEUF、o/e、错义 Z 分数 |
+| `structure_search` | RCSB PDB + AlphaFold DB | 实验结构（按分辨率排序）和 AlphaFold 模型（含 pLDDT） |
+| `pathways` | Reactome | 蛋白所在通路 |
+| `compound_lookup` | PubChem | CID、分子式、分子量、SMILES、InChIKey、理化性质 |
+| `pubmed_search` | PubMed | PMID、标题、期刊、年份、作者、DOI |
+
+查询结果的 `provenance` 记录脱敏后的请求 URL、方法、请求体（如有）、获取时间、缓存命中和原始响应的 SHA-256。列表类工具支持 `--format tsv`。对 TSV 或 FASTA 查询加 `--with_provenance`，可把原样文本和溯源一起导出为 JSON。
+
+```bash
+python -m biomount call variant_annotate --variant 17-7674220-C-T --format tsv --with_provenance > annotation.json
+python -m biomount call protein_sequence --protein P69905 --with_provenance > sequence.json
+jq -rj '.text' annotation.json > annotation.tsv
+```
+
+直接使用 MCP 时，纯文本结果也可从 `_meta["biomount/provenance"]` 读取溯源。挂载命令可以用相同的 `--with_provenance` 参数导出自包含结果。基因 `record.json` 的 `components` 指明各来源的查询状态，便于区分查无记录、上游失败和有效的零计数。
+
+## 快速开始（Linux）
+
+```bash
+cd biomount
+scripts/install_mcpfs.sh                 # 克隆并编译 mcpfs（固定在已验证的 commit）
+scripts/mount.sh ~/bio --background      # 挂载
+python3 -m biomount warm                 # 可选：预热 40 个基因档案的缓存
+examples/demo.sh                         # 两分钟功能演示
+scripts/unmount.sh ~/bio
+```
+
+依赖：Python ≥ 3.9，只用标准库。mcpfs 编译还需要 git、C 编译器、pkg-config、OpenSSL 头文件，挂载需要 FUSE 3（`fusermount3`）。
+
+**macOS / Windows**：mcpfs 只支持 Linux，可以在 OrbStack、Lima 或 WSL2 的 Linux 里挂载。也可以跳过挂载，直接调用 CLI，这种方式没有 5 秒限制：
+
+```bash
+python3 -m biomount call gene_lookup --gene TP53
+python3 -m biomount call variant_annotate --variant 17-7674220-C-T --format tsv
+python3 -m biomount read bio://gene/BRCA1/summary.md
+```
+
+### 常用示例
+
+```bash
+BIO=~/bio
+$BIO/tools/gene_lookup --gene EGFR | jq '.mane'
+$BIO/tools/variant_annotate --variant '7-140753336-A-T,rs28934574,NM_000546.6:c.743G>A' --format tsv
+echo '{"query":"BRCA1[gene] AND \"clinsig pathogenic\"[Properties]","max":50,"format":"tsv"}' | $BIO/tools/clinvar_search
+examples/annotate_vcf.sh my.norm.vcf.gz > annotated.tsv     # 批量注释 VCF
+examples/annotate_vcf.sh my.norm.vcf.gz --with_provenance > annotated.jsonl  # 每批一份带溯源的结果
+```
+
+在 Python 和 R 中调用的方法见 `examples/pipeline_usage.py` 和 `examples/pipeline_usage.R`。
+
+### 多 server 合并挂载
+
+可以把 biomount 和其他 MCP server（例如实验室内部的 LIMS server）挂到同一个目录：
+
+```bash
+mcpfs-fusefs mount ~/mcp \
+  --server bio stdio:// --command env PYTHONPATH=$PWD python3 -m biomount \
+  --server lims https://lims.example.org/mcp --bearer-token-env LIMS_TOKEN
+```
+
+工具重名时，mcpfs 会自动加 server 前缀，例如 `tools/bio:search` 和 `tools/lims:search`。
+
+### 在 VM 中使用（virtio-fs，凭据只留在宿主机）
+
+```bash
+mcpfs-virtiofs --guest-helper /usr/local/bin/mcpfs --uid 1000 --gid 1000 \
+  stdio:// "$XDG_RUNTIME_DIR/bio.sock" -- env PYTHONPATH=$PWD python3 -m biomount
+# guest 内：mount -t virtiofs -o ro mcpfs /mnt/bio
+```
+
+这种方式下，VM 可以完全断网，所有外部查询都由宿主机代为完成，方便审计。
+
+## 关键设计：怎样适配 mcpfs 的 5 秒硬超时
+
+mcpfs 对每个 MCP 请求的超时固定为 5 秒，不能配置。实测中，gnomAD 和 VEP 的单次请求经常需要 5–8 秒，体量大的 UniProt 条目有时会超过 30 秒。biomount 的处理方式如下：
+
+1. **截止时间**：每次调用最多等待 4 秒（`BIOMOUNT_DEADLINE`），然后必定返回。
+2. **后台补完**：如果上游请求还没结束，工具返回 `BIOMOUNT_PENDING` 和非零退出码，但请求会在后台继续执行，结果写入磁盘缓存（SQLite，默认保存 7 天）。
+3. **重试命中**：几秒后用相同参数再执行一次，结果直接从缓存返回，通常不超过 0.1 秒。`scripts/bioretry` 会自动完成重试，资源文件读取（`cat` 返回 EIO）也适用。
+4. **请求合并**：相同的并发请求只发送一次。同一次调用里的多个上游请求并行发出。
+
+建议用 `bioretry` 包装命令，或者对批量任务先预热（`python3 -m biomount warm`，或直接用 CLI 调用）。
+
+## 配置（环境变量）
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `BIOMOUNT_GENES` / `BIOMOUNT_GENES_FILE` | 40 个基因 | 投影到 `resources/bio/gene/` 下的基因 panel |
+| `BIOMOUNT_DEADLINE` | 4.0 | 每次调用的等待上限（秒），必须小于 5 |
+| `BIOMOUNT_CACHE_DIR` | `~/.cache/biomount` | 缓存目录 |
+| `BIOMOUNT_CACHE_TTL_DAYS` | 7 | 缓存有效期（天） |
+| `NCBI_API_KEY`、`BIOMOUNT_EMAIL` | 空 | 设置 NCBI key 后，限速从 3 次/秒提高到 10 次/秒 |
+| `BIOMOUNT_ENSEMBL_URL` | rest.ensembl.org | 可改为镜像或本地部署的 Ensembl REST |
+| `BIOMOUNT_GNOMAD_DATASET` | gnomad_r4 | GRCh37 数据请用 `gnomad_r2_1` |
+| `HTTPS_PROXY` | 空 | 标准代理变量，Python urllib 会自动读取 |
+
+**网络与代理**：用 `python3 -m biomount check` 测试各上游的连通性和延迟。国内访问 NCBI、EBI、Broad 可能较慢，缓存加预热能明显改善使用体验。
+
+## 测试与验证
+
+```bash
+python3 tests/test_offline.py   # 解析器和 MCP 协议（离线运行）
+scripts/run_probe.sh            # 端到端测试：经过 mcpfs 自身的 VFS crate（不需要 FUSE）
+```
+
+`tests/vfs_probe` 是一个直接链接 `mcpfs-vfs` crate 的 Rust 小程序，流程和 FUSE 挂载完全一样：发现目录、生成工具脚本、读取资源和 skill、调用工具、校验 skill 摘要。只是不经过内核 FUSE，所以在容器或 CI 里也能跑。`tests/probe_output.log` 是一次冷缓存运行的完整输出。
+
+## 已知问题和限制
+
+- **mcpfs 的 bug**：如果 server 声明了 Skills 扩展但没有 `directoryRead` 字段，mcpfs 会 panic（`vfs/src/mcp.rs` 中写了 `settings["directoryRead"]`）。biomount 显式返回 `{"directoryRead": false}` 来规避，这个问题值得向上游反馈。
+- **变异注释状态**：对 VCF 风格输入，先核对所选参考组装的 REF，再提交给 VEP。`annotation_status` 为 `ref_mismatch` 或 `ref_unavailable` 时只返回状态行，`no_annotation` 表示 VEP 未返回该输入的注释。批量结果保留这些状态行和成功注释。多 ALT 记录按 ALT 分行；同位点证据须有匹配的坐标和 REF/ALT。多 ALT 记录中无法归属的 ClinVar 标签会被省略，互相冲突的频率会标在 `frequency_conflicts` 中。
+- **NCBI 凭据**：请求仍可使用 API key 和联系邮箱。溯源 URL 和 SQLite URL 去掉这些参数，打开已有缓存时会清理旧 URL 列。
+- **其他限制**：
+  - 目录只在挂载时发现一次，修改基因 panel 后需要重新挂载。临时查看某个基因可以用 `--resource bio://gene/GATA1/summary.md`。
+  - 目前以人类和公共 API 为主，没有用户态鉴权。
+  - mcpfs 本身是开发演示版本，不适合直接用于生产。
+- **适用范围**：本工具只用于研究和效率提升，不是临床诊断工具。报告结果前请回到原始数据库核实。
+
+## 代码结构
+
+```text
+biomount/
+├── biomount/        server.py（stdio JSON-RPC）· tools.py · resources.py · fetch.py（缓存与截止时间）· skills/
+├── scripts/         install_mcpfs.sh · mount.sh · unmount.sh · bioretry · run_probe.sh
+├── examples/        demo.sh · annotate_vcf.sh · example.vcf · pipeline_usage.{py,R}
+└── tests/           test_offline.py · vfs_probe/（Rust 端到端测试）· probe_output.log
+```
+
+新增数据源的方法：在 `tools.py` 里用 `@tool(...)` 注册一个函数，用 `fetch`/`fetch_many` 发请求，返回 dict 或 `Text`。截止时间、后台补完、缓存和 provenance 都会自动处理。

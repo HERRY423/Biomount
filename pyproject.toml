@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biomount"
+version = "0.1.0"
+description = "Biological databases (Ensembl, UniProt, ClinVar, gnomAD, VEP, PDB, AlphaFold, Reactome, PubChem, PubMed) as an MCP server for openai/mcpfs"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = []  # standard library only
+
+[project.scripts]
+biomount = "biomount.__main__:main"
+
+[tool.setuptools]
+packages = ["biomount"]
+
+[tool.setuptools.package-data]
+biomount = ["skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt"]

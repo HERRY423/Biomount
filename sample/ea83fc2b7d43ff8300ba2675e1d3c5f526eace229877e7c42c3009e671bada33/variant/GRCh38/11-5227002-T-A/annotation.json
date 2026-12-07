@@ -1,0 +1,53 @@
+{
+  "count": 1,
+  "provenance": {
+    "data_origin": "synthetic-fixture",
+    "server": "biomount 0.1.0",
+    "sources": [
+      {
+        "body": "{\"af_gnomade\": 1, \"af_gnomadg\": 1, \"canonical\": 1, \"hgvs\": 1, \"mane\": 1, \"numbers\": 1, \"symbol\": 1, \"variant_class\": 1, \"variants\": [\"11 5227002 biomount_0 T A . . .\"]}",
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl VEP",
+        "response_sha256": "c2cc76f6aebe07709e7f5d2cafdaff0f5c940c0a9d3a3a3853c7f2190fdfbf8e",
+        "url": "https://rest.ensembl.org/vep/homo_sapiens/region"
+      },
+      {
+        "body": "{\"regions\": [\"11:5227002..5227002:1\"]}",
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl REST",
+        "response_sha256": "b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b",
+        "url": "https://rest.ensembl.org/sequence/region/human"
+      }
+    ]
+  },
+  "results": [
+    {
+      "allele": "A",
+      "allele_string": "T/A",
+      "annotation_status": "annotated",
+      "assembly": "GRCh38",
+      "clinvar_significance": [],
+      "existing_ids": [
+        "fixture_matched"
+      ],
+      "frequency_conflicts": [],
+      "gnomad_exomes_af": null,
+      "gnomad_genomes_af": null,
+      "gnomad_population_af": null,
+      "input": "11-5227002-T-A",
+      "location": "11:5227002-5227002",
+      "most_severe_consequence": null,
+      "ref_check": "ok",
+      "transcripts": [],
+      "variant_class": null
+    }
+  ]
+}

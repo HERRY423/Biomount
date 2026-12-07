@@ -1,0 +1,1501 @@
+{
+  "created_at": "2026-12-07T15:41:03.410921+00:00",
+  "cross_machine": {
+    "status": "not_measured"
+  },
+  "data_origin": "synthetic-fixture",
+  "detached_copy_empty_cache": "pass",
+  "file_count": 26,
+  "format": "biomount.benchmark.v1",
+  "host": {
+    "arch": "AMD64",
+    "label": "windows-local",
+    "python": "3.13.9",
+    "release": "11",
+    "system": "Windows"
+  },
+  "human_interventions": {
+    "count": null,
+    "status": "not_measured"
+  },
+  "independent_rebuild": "pass",
+  "model": {
+    "reason": "supply a model ID and a chat completions endpoint",
+    "status": "not_run"
+  },
+  "order_seed": 42,
+  "orders": [
+    [
+      "mcp",
+      "cli",
+      "directory"
+    ],
+    [
+      "directory",
+      "mcp",
+      "cli"
+    ],
+    [
+      "mcp",
+      "directory",
+      "cli"
+    ],
+    [
+      "mcp",
+      "directory",
+      "cli"
+    ],
+    [
+      "mcp",
+      "cli",
+      "directory"
+    ]
+  ],
+  "repeats": 5,
+  "routes": {
+    "cli": {
+      "file_count": 26,
+      "median_ms": 2954.016,
+      "setup_ms": 0.005,
+      "status": "ok",
+      "tree_sha256": "c96d5005b5255b08214e28fa2389fbd1634128da18ee6806f25a9f6893951e59",
+      "trials": [
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 2954.016,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 2957.521,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 2891.112,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 2854.488,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 2992.14,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        }
+      ]
+    },
+    "directory": {
+      "file_count": 26,
+      "median_ms": 19.045,
+      "setup_ms": 11052.051,
+      "status": "ok",
+      "tree_sha256": "c96d5005b5255b08214e28fa2389fbd1634128da18ee6806f25a9f6893951e59",
+      "trials": [
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 51.348,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 19.045,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 15.331,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 20.881,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 17.531,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        }
+      ]
+    },
+    "mcp": {
+      "file_count": 26,
+      "median_ms": 8.623,
+      "setup_ms": 387.805,
+      "status": "ok",
+      "tree_sha256": "c96d5005b5255b08214e28fa2389fbd1634128da18ee6806f25a9f6893951e59",
+      "trials": [
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 8.104,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 10.06,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 10.293,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 8.623,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        },
+        {
+          "grade": {
+            "fields": 9,
+            "missing_fields": [],
+            "pass": true,
+            "unexpected_fields": [],
+            "unsupported_citations": [],
+            "wrong_values": []
+          },
+          "milliseconds": 8.027,
+          "operations": [
+            {
+              "operation": "list"
+            },
+            {
+              "bytes": 675,
+              "operation": "read",
+              "path": "evidence.json"
+            },
+            {
+              "bytes": 5655,
+              "operation": "read",
+              "path": "gene/HBB/record.json"
+            },
+            {
+              "bytes": 1675,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+            },
+            {
+              "bytes": 775,
+              "operation": "read",
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+            },
+            {
+              "bytes": 566,
+              "operation": "read",
+              "path": "protein/P68871/evidence.json"
+            },
+            {
+              "bytes": 46,
+              "operation": "read",
+              "path": "protein/P68871/sequence.fasta"
+            }
+          ],
+          "read_sha256": {
+            "evidence.json": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+            "gene/HBB/record.json": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+            "protein/P68871/evidence.json": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+            "protein/P68871/sequence.fasta": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+            "variant/GRCh38/11-5227002-C-A/annotation.json": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+            "variant/GRCh38/11-5227002-T-A/annotation.json": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3"
+          },
+          "report": {
+            "accepted_ids": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": [
+                "fixture_matched"
+              ]
+            },
+            "accepted_status": {
+              "path": "variant/GRCh38/11-5227002-T-A/annotation.json",
+              "value": "annotated"
+            },
+            "canonical_transcript": {
+              "path": "gene/HBB/record.json",
+              "value": "ENST_FIXTURE_HBB.7"
+            },
+            "constraint_status": {
+              "path": "gene/HBB/record.json",
+              "value": "not_found"
+            },
+            "fasta_file_sha256": {
+              "path": "protein/P68871/evidence.json",
+              "value": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061"
+            },
+            "fasta_length": {
+              "path": "protein/P68871/sequence.fasta",
+              "value": 8
+            },
+            "gene_symbol": {
+              "path": "gene/HBB/record.json",
+              "value": "HBB"
+            },
+            "mismatch_ids": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": []
+            },
+            "mismatch_status": {
+              "path": "variant/GRCh38/11-5227002-C-A/annotation.json",
+              "value": "ref_mismatch"
+            }
+          }
+        }
+      ]
+    },
+    "mcpfs": {
+      "reason": "mcpfs FUSE requires Linux; this runner is Windows",
+      "status": "unavailable"
+    }
+  },
+  "snapshot_id": "ea83fc2b7d43ff8300ba2675e1d3c5f526eace229877e7c42c3009e671bada33",
+  "task": "Read the frozen synthetic hematology panel. Report the gene symbol, its canonical transcript and gnomAD constraint acquisition status. For 11-5227002-T-A (accepted) and 11-5227002-C-A (mismatch) report the annotation status and exact-allele existing IDs; use [] when none are supported. Count residues in the FASTA and read the SHA-256 of the entire FASTA file from its evidence record. For every field provide its value and supporting relative file path. Use these exact keys: gene_symbol, canonical_transcript, constraint_status, accepted_status, accepted_ids, mismatch_status, mismatch_ids, fasta_length, fasta_file_sha256.",
+  "tree_sha256": "c96d5005b5255b08214e28fa2389fbd1634128da18ee6806f25a9f6893951e59"
+}

@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##reference=GRCh38
+##contig=<ID=7>
+##contig=<ID=12>
+##contig=<ID=13>
+##contig=<ID=17>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+7	140753336	.	A	T	.	PASS	.
+12	25245350	.	C	A	.	PASS	.
+13	32338131	.	GT	G	.	PASS	.
+17	7674220	.	C	T	.	PASS	.
+17	43057062	.	T	TG	.	PASS	.

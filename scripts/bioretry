@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Re-run a mounted biomount command while it answers BIOMOUNT_PENDING (or a resource
+# read fails with EIO while its upstream is still loading).
+#
+#   bioretry $BIO/tools/gnomad_variant --variant 17-7674220-C-T
+#   bioretry cat $BIO/resources/bio/gene/GATA1/summary.md
+#   echo '{"variant":"rs113488022"}' | bioretry $BIO/tools/variant_annotate
+#
+# BIORETRY_TRIES (default 20) and BIORETRY_SLEEP (seconds, default 3) tune the loop.
+set -uo pipefail
+(( $# )) || { echo "usage: bioretry COMMAND [ARGS...]" >&2; exit 2; }
+tries=${BIORETRY_TRIES:-20}
+pause=${BIORETRY_SLEEP:-3}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Buffer piped stdin so every attempt sees the same input.
+if [[ ! -t 0 ]]; then cat >"$tmp/in"; else : >"$tmp/in"; fi
+
+for (( i = 1; i <= tries; i++ )); do
+  if [[ -s $tmp/in ]]; then
+    "$@" <"$tmp/in" >"$tmp/out" 2>"$tmp/err"
+  else
+    "$@" >"$tmp/out" 2>"$tmp/err" </dev/null
+  fi
+  rc=$?
+  if (( rc != 0 )) && grep -qE 'BIOMOUNT_PENDING|Input/output error' "$tmp/out" "$tmp/err"; then
+    (( i < tries )) && { echo "bioretry: pending, attempt $i/$tries; retrying in ${pause}s" >&2; sleep "$pause"; continue; }
+  fi
+  cat "$tmp/out"
+  cat "$tmp/err" >&2
+  exit $rc
+done
+cat "$tmp/out"; cat "$tmp/err" >&2
+exit 1

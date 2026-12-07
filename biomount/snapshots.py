@@ -1,0 +1,206 @@
+"""Content-addressed, offline-readable evidence directories."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import tempfile
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from . import __version__
+from .fetch import start_call
+from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
+from .resources import SKILLS, ResourceNotFound, list_skills
+
+FORMAT = "biomount.snapshot.v1"
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_path(root: Path, relative: str) -> Path:
+    parts = relative.split("/")
+    for part in parts:
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part.endswith(".")
+                or part.split(".")[0].upper() in WINDOWS_DEVICES):
+            raise ValueError(f"invalid snapshot path: {relative!r}")
+    path = root.joinpath(*parts)
+    if path.resolve() != path:
+        raise ValueError(f"snapshot path contains a link: {relative!r}")
+    return path
+
+
+class Snapshot:
+    def __init__(self, directory, expected=None):
+        self.root = Path(directory).resolve()
+        self.raw_manifest = safe_path(self.root, "manifest.json").read_bytes()
+        manifest = json.loads(self.raw_manifest)
+        if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+            raise ValueError("unsupported snapshot manifest format")
+        identity = dict(manifest)
+        self.id = identity.pop("snapshot_id", None)
+        if (self.id != digest(json_bytes(identity)) or self.raw_manifest != json_bytes(manifest)
+                or (re.fullmatch("[0-9a-f]{64}", self.root.name) and self.root.name != self.id)
+                or (expected is not None and self.id != expected)):
+            raise ValueError("snapshot manifest digest mismatch")
+        self.manifest = manifest
+        self.files = manifest["files"]
+        if not isinstance(self.files, dict) or "manifest.json" in self.files:
+            raise ValueError("invalid snapshot file index")
+        for name, meta in self.files.items():
+            safe_path(self.root, name)
+            if (not isinstance(meta, dict) or not re.fullmatch("[0-9a-f]{64}", str(meta.get("sha256")))
+                    or not isinstance(meta.get("size"), int) or meta["size"] < 0
+                    or not isinstance(meta.get("mime_type"), str)):
+                raise ValueError(f"invalid file metadata: {name}")
+        self.prefix = f"bio://snapshot/{self.id}/"
+
+    def read(self, path):
+        if path == "manifest.json":
+            return JSON, self.raw_manifest
+        if path not in self.files:
+            raise ResourceNotFound(path)
+        meta = self.files[path]
+        data = safe_path(self.root, path).read_bytes()
+        if len(data) != meta["size"] or digest(data) != meta["sha256"]:
+            raise ValueError(f"snapshot file digest mismatch: {path}")
+        return meta["mime_type"], data
+
+    def verify(self):
+        for path in self.files:
+            self.read(path)
+        actual = {p.relative_to(self.root).as_posix() for p in self.root.rglob("*")
+                  if p.is_file() or p.is_symlink()}
+        if actual != set(self.files) | {"manifest.json"}:
+            raise ValueError("snapshot contains unlisted files")
+        for path, sources in self.manifest["evidence"].items():
+            record = json.loads(self.read(path)[1])
+            hashes = {s["response_sha256"] for s in record["provenance"]["sources"]}
+            if {f"sources/{h}.bin" for h in hashes} != set(sources):
+                raise ValueError(f"evidence index mismatch: {path}")
+            for h in hashes:
+                if self.files.get(f"sources/{h}.bin", {}).get("sha256") != h:
+                    raise ValueError(f"missing source bytes for {path}: {h}")
+        for skill in self.manifest["skills"]:
+            for item in skill["resources"]:
+                meta = self.files.get("skills/" + item["uri"][len("skill://"):], {})
+                if item["digest"] != "sha256:" + meta.get("sha256", "") or item["size"] != meta.get("size"):
+                    raise ValueError(f"skill digest mismatch: {item['uri']}")
+        return self.id
+
+    def list_resources(self):
+        index = {"manifest.json": {"mime_type": JSON, "size": len(self.raw_manifest)}, **self.files}
+        return [{"uri": self.prefix + path, "name": path, "mimeType": meta["mime_type"], "size": meta["size"]}
+                for path, meta in index.items()]
+
+    def read_uri(self, uri):
+        if uri.startswith(self.prefix):
+            return self.read(uri[len(self.prefix):])
+        if uri.startswith("skill://"):
+            return self.read("skills/" + uri[len("skill://"):])
+        raise ResourceNotFound(uri)
+
+    def mcp_contents(self, uri):
+        mime, data = self.read_uri(uri)
+        if mime == "application/octet-stream":
+            payload = {"blob": base64.b64encode(data).decode("ascii")}
+        else:
+            payload = {"text": data.decode("utf-8")}
+        return {"contents": [{"uri": uri, "mimeType": mime, **payload}]}
+
+
+class SnapshotWriter:
+    def __init__(self, root: Path):
+        self.root = root
+        self.files = {}
+        self.observations = {}
+        self._lock = threading.Lock()
+
+    def put(self, path: str, data: bytes, mime: str):
+        meta = {"size": len(data), "sha256": digest(data), "mime_type": mime}
+        with self._lock:
+            if path in self.files:
+                if self.files[path] != meta:
+                    raise ValueError(f"conflicting snapshot entry: {path}")
+                return
+            target = safe_path(self.root, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            self.files[path] = meta
+
+    def observe(self, path, query):
+        failures = []
+        def capture(sha, body):
+            try:
+                self.put(f"sources/{sha}.bin", body, "application/octet-stream")
+            except OSError as exc:
+                failures.append(exc)
+                raise
+
+        ctx = start_call(None, capture=capture)
+        try:
+            result = query()
+            if failures:
+                raise failures[0]
+        finally:
+            ctx.capture = None
+        self.observations[path] = sorted(ctx.sources, key=json_bytes)
+        stable = [{k: v for k, v in source.items() if k not in ("from_cache", "retrieved_at")}
+                  for source in ctx.sources]
+        return result, {"server": f"biomount {__version__}", "sources": sorted(stable, key=json_bytes)}
+
+
+def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
+    store = Path(store).resolve()
+    if project is None:
+        project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
+    elif genes is not None:
+        raise ValueError("choose either genes or a project")
+    store.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=store, prefix=".freeze-") as tmp:
+        stage = Path(tmp) / "tree"
+        stage.mkdir()
+        writer = SnapshotWriter(stage)
+        writer.put("project.json", json_bytes(project.spec()), JSON)
+        writer.put("evidence.json", json_bytes(project.evidence_index()), JSON)
+        evidence = {}
+        for kind, key, files in project.groups():
+            record = next(path for path in files if path.endswith(".json"))
+            value, provenance = writer.observe(record, lambda: acquire(kind, key, project.assembly))
+            provenance["data_origin"] = data_origin
+            evidence[record] = sorted({f"sources/{s['response_sha256']}.bin" for s in provenance["sources"]})
+            for path, mime in files.items():
+                writer.put(path, render(kind, key, path, value, provenance), mime)
+        for skill in SKILLS:
+            for item in skill["files"]:
+                writer.put("skills/" + item["uri"][len("skill://"):], item["text"].encode(), item["mimeType"])
+        manifest = {"format": FORMAT, "biomount_version": __version__, "project": project.name,
+                    "assembly": project.assembly, "data_origin": data_origin, "evidence": evidence,
+                    "skills": list_skills(), "files": writer.files}
+        identifier = digest(json_bytes(manifest))
+        manifest["snapshot_id"] = identifier
+        (stage / "manifest.json").write_bytes(json_bytes(manifest))
+        Snapshot(stage, identifier).verify()
+        target = store / identifier
+        if not target.exists():
+            try:
+                stage.rename(target)
+            except OSError:
+                if not target.is_dir():
+                    raise
+        Snapshot(target, identifier).verify()
+        receipts = store / "receipts"
+        receipts.mkdir(exist_ok=True)
+        receipt = receipts / f"{uuid4().hex}.json"
+        capture = {"snapshot_id": identifier, "captured_at": datetime.now(timezone.utc).isoformat(),
+                   "observations": writer.observations}
+        temp_receipt = Path(tmp) / "receipt.json"
+        temp_receipt.write_bytes(json_bytes(capture))
+        temp_receipt.replace(receipt)
+    return {"snapshot_id": identifier, "directory": str(target), "receipt": str(receipt)}

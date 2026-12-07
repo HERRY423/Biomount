@@ -1,0 +1,15 @@
+{
+  "assembly": "GRCh38",
+  "format": "biomount.project.v1",
+  "genes": [
+    "HBB"
+  ],
+  "name": "hematology-fixture",
+  "proteins": [
+    "P68871"
+  ],
+  "variants": [
+    "11-5227002-C-A",
+    "11-5227002-T-A"
+  ]
+}

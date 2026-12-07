@@ -1,0 +1,1069 @@
+"""Tool registry and implementations.
+
+Every tool returns either a JSON-serialisable dict (exposed to mcpfs as
+``structuredContent`` and printed as one JSON document) or a :class:`Text`
+(printed verbatim, used for FASTA and TSV output).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Callable
+
+from .config import CONFIG
+from .fetch import (
+    NotFound,
+    Request,
+    UpstreamError,
+    fetch,
+    fetch_many,
+    ncbi,
+    path_quote,
+    q,
+    try_fetch,
+)
+
+
+class ToolInputError(ValueError):
+    """Invalid arguments supplied by the caller."""
+
+
+@dataclass
+class Text:
+    text: str
+    mime_type: str = "text/tab-separated-values"
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    properties: dict
+    required: list
+    fn: Callable
+    title: str = ""
+
+    def schema(self) -> dict:
+        return {
+            "name": self.name,
+            "title": self.title or self.name,
+            "description": self.description,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    **self.properties,
+                    "with_provenance": {
+                        "type": "boolean",
+                        "description": "Wrap TSV or FASTA text and its provenance in a JSON result (default false).",
+                    },
+                },
+                "required": self.required,
+                "additionalProperties": False,
+            },
+            "annotations": {"readOnlyHint": True, "openWorldHint": True, "idempotentHint": True},
+        }
+
+
+TOOLS: dict[str, Tool] = {}
+
+FORMAT = {
+    "type": "string",
+    "enum": ["json", "tsv"],
+    "description": "Output format: json (default, one JSON document) or tsv (tab-separated table with header).",
+}
+BUILD = {
+    "type": "string",
+    "enum": ["GRCh38", "GRCh37"],
+    "description": "Human genome assembly (default GRCh38).",
+}
+
+
+def tool(name, description, properties, required=(), title=""):
+    def wrap(fn):
+        TOOLS[name] = Tool(name, description, properties, list(required), fn, title)
+        return fn
+
+    return wrap
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def to_tsv(rows: list[dict], columns: list[str] | None = None) -> Text:
+    if columns is None:
+        columns = []
+        for r in rows:
+            for k in r:
+                if k not in columns:
+                    columns.append(k)
+
+    def cell(v):
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, (list, tuple)):
+            return ";".join(cell(x) for x in v)
+        if isinstance(v, dict):
+            return json.dumps(v, separators=(",", ":"))
+        return str(v).replace("\t", " ").replace("\n", " ")
+
+    lines = ["\t".join(columns)]
+    lines += ["\t".join(cell(r.get(c)) for c in columns) for r in rows]
+    return Text("\n".join(lines) + "\n")
+
+
+def table(rows: list[dict], fmt: str | None, columns=None, **meta) -> dict | Text:
+    if (fmt or "json") == "tsv":
+        return to_tsv(rows, columns)
+    return {**meta, "count": len(rows), "results": rows}
+
+
+def need(args: dict, *names) -> str:
+    for n in names:
+        v = args.get(n)
+        if v not in (None, ""):
+            return str(v).strip()
+    raise ToolInputError(f"missing required argument: --{names[0]}")
+
+
+def int_arg(args, name, default, lo, hi) -> int:
+    v = args.get(name, default)
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        raise ToolInputError(f"--{name} must be an integer") from None
+    if not lo <= v <= hi:
+        raise ToolInputError(f"--{name} must be between {lo} and {hi}")
+    return v
+
+
+def ensembl(build: str | None) -> str:
+    if (build or "GRCh38").upper() == "GRCH37":
+        return CONFIG.ensembl_grch37_url
+    if (build or "GRCh38").upper() != "GRCH38":
+        raise ToolInputError("--build must be GRCh38 or GRCh37")
+    return CONFIG.ensembl_url
+
+
+UNIPROT_ACC = re.compile(
+    r"^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})(-\d+)?$"
+)
+
+
+def resolve_uniprot(value: str) -> str:
+    """UniProt accession for an accession or a human gene symbol (reviewed entry)."""
+    v = value.strip()
+    if UNIPROT_ACC.match(v.upper()):
+        return v.upper()
+    url = q(
+        "https://rest.uniprot.org/uniprotkb/search",
+        query=f"gene_exact:{v} AND organism_id:9606 AND reviewed:true",
+        fields="accession",
+        format="json",
+        size=1,
+    )
+    hits = fetch(Request(url, "UniProt REST", ttl=30 * 86400)).get("results", [])
+    if not hits:
+        raise NotFound(f"no reviewed human UniProt entry for gene {v!r}")
+    return hits[0]["primaryAccession"]
+
+
+# ------------------------------------------------------------------- genes
+
+MYGENE_FIELDS = (
+    "symbol,name,alias,type_of_gene,entrezgene,HGNC,MIM,ensembl.gene,"
+    "uniprot.Swiss-Prot,summary,genomic_pos,map_location"
+)
+
+
+def _mygene_query(term: str) -> str:
+    t = term.strip()
+    if re.fullmatch(r"ENSG\d+(\.\d+)?", t, re.I):
+        return f"ensembl.gene:{t.split('.')[0].upper()}"
+    if t.isdigit():
+        return f"entrezgene:{t}"
+    if re.fullmatch(r"HGNC:\d+", t, re.I):
+        return f"HGNC:{t.split(':')[1]}"
+    return f"symbol:{t}"
+
+
+def gene_record(gene: str, build: str | None = None) -> dict:
+    hits = fetch(
+        Request(
+            q(
+                "https://mygene.info/v3/query",
+                q=_mygene_query(gene),
+                species="human",
+                fields=MYGENE_FIELDS,
+                size=1,
+            ),
+            "MyGene.info",
+        )
+    ).get("hits", [])
+    if not hits:
+        raise NotFound(f"no human gene matches {gene!r}")
+    h = hits[0]
+    ens = h.get("ensembl")
+    if isinstance(ens, list):
+        ens = ens[0]
+    ensg = (ens or {}).get("gene")
+    lookup = None
+    if ensg:
+        lookup = try_fetch(
+            Request(
+                q(f"{ensembl(build)}/lookup/id/{ensg}", expand=1, mane=1),
+                "Ensembl REST",
+                headers={"Content-Type": "application/json"},
+            )
+        )
+    canonical, mane = None, []
+    if lookup:
+        for t in lookup.get("Transcript", []):
+            if t.get("is_canonical"):
+                canonical = f"{t['id']}.{t.get('version')}" if t.get("version") else t["id"]
+            for m in t.get("MANE") or []:
+                mane.append(
+                    {
+                        "type": m.get("type"),
+                        "ensembl_transcript": f"{m['id']}.{m.get('version')}",
+                        "refseq_transcript": m.get("refseq_match"),
+                    }
+                )
+    sp = (h.get("uniprot") or {}).get("Swiss-Prot")
+    alias = h.get("alias") or []
+    return {
+        "symbol": h.get("symbol"),
+        "name": h.get("name"),
+        "aliases": alias if isinstance(alias, list) else [alias],
+        "type": h.get("type_of_gene"),
+        "entrez_id": h.get("entrezgene"),
+        "hgnc_id": f"HGNC:{h['HGNC']}" if h.get("HGNC") else None,
+        "omim_id": h.get("MIM"),
+        "ensembl_gene_id": ensg,
+        "uniprot_swissprot": sp if isinstance(sp, list) else ([sp] if sp else []),
+        "cytoband": h.get("map_location"),
+        "location": {
+            "assembly": "GRCh37" if (build or "").upper() == "GRCH37" else "GRCh38",
+            "chrom": lookup.get("seq_region_name") if lookup else None,
+            "start": lookup.get("start") if lookup else None,
+            "end": lookup.get("end") if lookup else None,
+            "strand": lookup.get("strand") if lookup else None,
+        },
+        "biotype": lookup.get("biotype") if lookup else None,
+        "canonical_transcript": canonical,
+        "mane": mane,
+        "transcript_count": len(lookup.get("Transcript", [])) if lookup else None,
+        "summary": h.get("summary"),
+    }
+
+
+@tool(
+    "gene_lookup",
+    "Gene identity card for a human gene: symbol, name, aliases, Entrez/HGNC/OMIM/Ensembl/UniProt IDs, "
+    "genomic location, canonical and MANE Select/Plus Clinical transcripts, RefSeq summary. "
+    "Sources: MyGene.info + Ensembl REST. Example: gene_lookup --gene TP53",
+    {
+        "gene": {"type": "string", "description": "Gene symbol (TP53), Ensembl gene ID (ENSG...), Entrez ID (7157) or HGNC:ID."},
+        "build": BUILD,
+    },
+    ["gene"],
+    "Gene lookup",
+)
+def gene_lookup(args):
+    return gene_record(need(args, "gene"), args.get("build"))
+
+
+GENE_SEARCH_COLS = ["symbol", "name", "entrez_id", "ensembl_gene_id", "type", "cytoband", "score"]
+
+
+@tool(
+    "gene_search",
+    "Free-text search for human genes by symbol, alias, name or keyword (e.g. 'insulin receptor', 'p53'). "
+    "Returns ranked candidates with IDs. Source: MyGene.info.",
+    {
+        "query": {"type": "string", "description": "Search text, e.g. 'mismatch repair' or 'CD274'."},
+        "size": {"type": "integer", "description": "Maximum hits (1-100, default 10)."},
+        "format": FORMAT,
+    },
+    ["query"],
+    "Gene search",
+)
+def gene_search(args):
+    term = need(args, "query")
+    size = int_arg(args, "size", 10, 1, 100)
+    hits = fetch(
+        Request(
+            q(
+                "https://mygene.info/v3/query",
+                q=term,
+                species="human",
+                fields="symbol,name,entrezgene,ensembl.gene,type_of_gene,map_location",
+                size=size,
+            ),
+            "MyGene.info",
+        )
+    ).get("hits", [])
+    rows = []
+    for h in hits:
+        ens = h.get("ensembl")
+        if isinstance(ens, list):
+            ens = ens[0]
+        rows.append(
+            {
+                "symbol": h.get("symbol"),
+                "name": h.get("name"),
+                "entrez_id": h.get("entrezgene"),
+                "ensembl_gene_id": (ens or {}).get("gene"),
+                "type": h.get("type_of_gene"),
+                "cytoband": h.get("map_location"),
+                "score": round(h.get("_score", 0), 3),
+            }
+        )
+    return table(rows, args.get("format"), GENE_SEARCH_COLS, query=term)
+
+
+# ---------------------------------------------------------------- proteins
+
+
+def _texts(comment) -> list[str]:
+    return [t.get("value", "") for t in comment.get("texts", []) if t.get("value")]
+
+
+@tool(
+    "protein_lookup",
+    "UniProtKB (Swiss-Prot) protein summary: names, gene, length, mass, function, subcellular location, "
+    "disease associations, domains/regions, keywords, PDB and AlphaFold cross-references. "
+    "Accepts a UniProt accession (P04637) or a human gene symbol (TP53).",
+    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}},
+    ["protein"],
+    "Protein lookup",
+)
+def protein_lookup(args):
+    acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    base = f"https://rest.uniprot.org/uniprotkb/{path_quote(acc)}"
+    core, extra, feats = fetch_many(
+        [
+            Request(
+                q(base, format="json", fields="accession,id,protein_name,gene_names,organism_name,length,mass,cc_function,annotation_score"),
+                "UniProt REST",
+            ),
+            Request(
+                q(base, format="json", fields="accession,cc_subcellular_location,cc_disease,keyword,xref_pdb,xref_alphafolddb"),
+                "UniProt REST",
+            ),
+            Request(q(base, format="json", fields="accession,ft_domain,ft_region,ft_dna_bind,ft_zn_fing,ft_motif"), "UniProt REST"),
+        ]
+    )
+    desc = core.get("proteinDescription", {})
+    rec = (desc.get("recommendedName") or {}).get("fullName", {}).get("value")
+    if not rec and desc.get("submissionNames"):
+        rec = desc["submissionNames"][0]["fullName"]["value"]
+    function, locations, diseases = [], [], []
+    for c in core.get("comments", []) + extra.get("comments", []):
+        kind = c.get("commentType")
+        if kind == "FUNCTION":
+            function += _texts(c)
+        elif kind == "SUBCELLULAR LOCATION":
+            for loc in c.get("subcellularLocations", []):
+                v = loc.get("location", {}).get("value")
+                if v and v not in locations:
+                    locations.append(v)
+        elif kind == "DISEASE" and c.get("disease"):
+            d = c["disease"]
+            diseases.append(
+                {"name": d.get("diseaseId"), "acronym": d.get("acronym"),
+                 "omim": (d.get("diseaseCrossReference") or {}).get("id")}
+            )
+    xrefs = extra.get("uniProtKBCrossReferences", [])
+    pdb = [x["id"] for x in xrefs if x.get("database") == "PDB"]
+    afdb = [x["id"] for x in xrefs if x.get("database") == "AlphaFoldDB"]
+    regions = [
+        {
+            "type": f.get("type"),
+            "description": f.get("description"),
+            "start": f.get("location", {}).get("start", {}).get("value"),
+            "end": f.get("location", {}).get("end", {}).get("value"),
+        }
+        for f in feats.get("features", [])
+    ]
+    genes = core.get("genes") or [{}]
+    return {
+        "accession": core.get("primaryAccession", acc),
+        "entry_name": core.get("uniProtkbId"),
+        "protein_name": rec,
+        "gene": (genes[0].get("geneName") or {}).get("value"),
+        "organism": (core.get("organism") or {}).get("scientificName"),
+        "length": (core.get("sequence") or {}).get("length"),
+        "mass_da": (core.get("sequence") or {}).get("molWeight"),
+        "annotation_score": core.get("annotationScore"),
+        "function": " ".join(function) or None,
+        "subcellular_location": locations,
+        "diseases": diseases,
+        "domains_regions": regions,
+        "keywords": [k.get("name") for k in extra.get("keywords", [])],
+        "pdb_count": len(pdb),
+        "pdb_ids": pdb[:50],
+        "alphafold": [f"https://alphafold.ebi.ac.uk/entry/{a}" for a in afdb],
+        "url": f"https://www.uniprot.org/uniprotkb/{acc}/entry",
+    }
+
+
+@tool(
+    "protein_sequence",
+    "Protein sequence in FASTA format from UniProtKB. Accepts a UniProt accession (isoforms like P04637-2 allowed) "
+    "or a human gene symbol (canonical reviewed isoform). Output is plain FASTA text.",
+    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}},
+    ["protein"],
+    "Protein sequence",
+)
+def protein_sequence(args):
+    acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    text = fetch(
+        Request(
+            f"https://rest.uniprot.org/uniprotkb/{path_quote(acc)}.fasta",
+            "UniProt REST",
+            headers={"Accept": "text/plain"},
+            parse="text",
+        )
+    )
+    return Text(text if text.endswith("\n") else text + "\n", "text/x-fasta")
+
+
+# ------------------------------------------------------------------ genome
+
+REGION = re.compile(
+    r"^(?:chr)?([0-9]{1,2}|X|Y|MT|M)[:\s]+([\d,]+)\s*[-_.]{1,2}\s*([\d,]+)(?::(-?1))?$", re.I
+)
+
+
+@tool(
+    "region_sequence",
+    "Reference genomic DNA for a human region as FASTA (Ensembl REST). Region like chr17:7668402-7687550 "
+    f"(1-based, inclusive, max {CONFIG.max_region_bp:,} bp). Optional reverse strand and flanks.",
+    {
+        "region": {"type": "string", "description": "chrom:start-end, e.g. chr17:7674200-7674240."},
+        "build": BUILD,
+        "strand": {"type": "integer", "enum": [1, -1], "description": "1 (forward, default) or -1 (reverse complement)."},
+        "expand": {"type": "integer", "description": "Flanking bases added on both sides (default 0)."},
+        "soft_mask": {"type": "boolean", "description": "Lower-case repeat-masked bases (default false)."},
+    },
+    ["region"],
+    "Genomic region sequence",
+)
+def region_sequence(args):
+    m = REGION.match(need(args, "region").replace(" ", ""))
+    if not m:
+        raise ToolInputError("--region must look like chr17:7674200-7674240")
+    chrom, start, end = m.group(1).upper(), int(m.group(2).replace(",", "")), int(m.group(3).replace(",", ""))
+    chrom = "MT" if chrom == "M" else chrom
+    if end < start:
+        raise ToolInputError("region end must be >= start")
+    flank = int_arg(args, "expand", 0, 0, 100_000)
+    if end - start + 1 + 2 * flank > CONFIG.max_region_bp:
+        raise ToolInputError(f"region longer than {CONFIG.max_region_bp:,} bp; split it or set BIOMOUNT_MAX_REGION_BP")
+    strand = int(args.get("strand") or m.group(4) or 1)
+    url = q(
+        f"{ensembl(args.get('build'))}/sequence/region/human/{chrom}:{start}..{end}:{strand}",
+        expand_5prime=flank or None,
+        expand_3prime=flank or None,
+        mask="soft" if args.get("soft_mask") else None,
+    )
+    text = fetch(Request(url, "Ensembl REST", headers={"Accept": "text/x-fasta"}, parse="text"))
+    return Text(text if text.endswith("\n") else text + "\n", "text/x-fasta")
+
+
+# --------------------------------------------------------------- variants
+
+VCFLIKE = re.compile(r"^(?:chr)?([0-9]{1,2}|X|Y|MT|M)[-:_\s]+(\d+)[-:_\s]+([ACGTN]+)[-:_\s>/]+([ACGTN]+)$", re.I)
+RSID = re.compile(r"^rs\d+$", re.I)
+
+
+def parse_vcflike(v: str):
+    m = VCFLIKE.match(v.strip())
+    if not m:
+        return None
+    chrom = m.group(1).upper()
+    return ("MT" if chrom == "M" else chrom), int(m.group(2)), m.group(3).upper(), m.group(4).upper()
+
+
+def _split_variants(raw) -> list[str]:
+    if isinstance(raw, list):
+        items = [str(x) for x in raw]
+    else:
+        items = re.split(r"[,;\n]+", str(raw))
+    items = [x.strip() for x in items if x.strip()]
+    if not items:
+        raise ToolInputError("missing required argument: --variant")
+    if len(items) > 200:
+        raise ToolInputError("at most 200 variants per call (VEP REST limit)")
+    return items
+
+
+def _complement(a: str) -> str:
+    return a.translate(str.maketrans("ACGTacgt", "TGCAtgca"))[::-1]
+
+
+def _allele_identity(record: dict, ref: str, alt: str):
+    """Compare explicit alleles in forward-strand coordinates, trimming shared bases."""
+    chrom, start = record.get("seq_region_name"), record.get("start")
+    strand = record.get("strand", 1)
+    if not chrom or not isinstance(start, int) or strand not in (1, -1):
+        return None
+    ref, alt = ref.upper(), alt.upper()
+    if ref == alt or not all(re.fullmatch(r"[ACGT]+|-", allele) for allele in (ref, alt)):
+        return None
+    ref, alt = ref.replace("-", ""), alt.replace("-", "")
+    if strand == -1:
+        ref, alt = _complement(ref), _complement(alt)
+    prefix = 0
+    while prefix < min(len(ref), len(alt)) and ref[prefix] == alt[prefix]:
+        prefix += 1
+    ref, alt = ref[prefix:], alt[prefix:]
+    suffix = 0
+    while suffix < min(len(ref), len(alt)) and ref[-1 - suffix] == alt[-1 - suffix]:
+        suffix += 1
+    if suffix:
+        ref, alt = ref[:-suffix], alt[:-suffix]
+    chrom = chrom.upper().removeprefix("CHR")
+    return ("MT" if chrom == "M" else chrom, start + prefix, ref, alt)
+
+
+def _vep_evidence(rec: dict, identity) -> dict:
+    ids, clinical, frequencies, conflicts = set(), set(), {}, set()
+    if identity is not None:
+        for colocated in rec.get("colocated_variants") or []:
+            if colocated.get("assembly_name") not in (None, rec.get("assembly_name")):
+                continue
+            ref, *alts = (colocated.get("allele_string") or "").split("/")
+            for alt in alts:
+                if _allele_identity(colocated, ref, alt) != identity:
+                    continue
+                if colocated.get("id"):
+                    ids.add(colocated["id"])
+                # A record-wide ClinVar label on multiple ALTs is ambiguous.
+                if len(alts) == 1:
+                    clinical.update(colocated.get("clin_sig") or [])
+                for key, value in ((colocated.get("frequencies") or {}).get(alt) or {}).items():
+                    if not key.startswith("gnomad") or value is None:
+                        continue
+                    if key in frequencies and frequencies[key] != value:
+                        conflicts.add(key)
+                    frequencies[key] = value
+    for key in conflicts:
+        frequencies.pop(key)
+    return {
+        "existing_ids": sorted(ids),
+        "clinvar_significance": sorted(clinical),
+        "gnomad_exomes_af": frequencies.pop("gnomade", None),
+        "gnomad_genomes_af": frequencies.pop("gnomadg", None),
+        "gnomad_population_af": frequencies or None,
+        "frequency_conflicts": sorted(conflicts),
+    }
+
+
+def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: bool) -> dict:
+    tcs = rec.get("transcript_consequences") or []
+    if multiallelic:
+        tcs = [t for t in tcs if t.get("variant_allele") == alt]
+    chosen = tcs if all_tx else (
+        [t for t in tcs if t.get("mane_select")] or [t for t in tcs if t.get("canonical")] or tcs[:1]
+    )
+    tx = [
+        {
+            "allele": t.get("variant_allele"),
+            "gene_symbol": t.get("gene_symbol"),
+            "gene_id": t.get("gene_id"),
+            "transcript_id": t.get("transcript_id"),
+            "mane_select": t.get("mane_select"),
+            "canonical": bool(t.get("canonical")),
+            "consequence": t.get("consequence_terms"),
+            "impact": t.get("impact"),
+            "hgvsc": t.get("hgvsc"),
+            "hgvsp": t.get("hgvsp"),
+            "exon": t.get("exon"),
+            "intron": t.get("intron"),
+            "protein_position": t.get("protein_start"),
+            "amino_acids": t.get("amino_acids"),
+            "sift": f"{t['sift_prediction']}({t.get('sift_score')})" if t.get("sift_prediction") else None,
+            "polyphen": f"{t['polyphen_prediction']}({t.get('polyphen_score')})" if t.get("polyphen_prediction") else None,
+        }
+        for t in chosen
+    ]
+    identity = _allele_identity(rec, ref, alt) if alt is not None else None
+    return {
+        "location": f"{rec.get('seq_region_name')}:{rec.get('start')}-{rec.get('end')}",
+        "assembly": rec.get("assembly_name"),
+        "allele_string": f"{ref}/{alt}" if multiallelic else rec.get("allele_string"),
+        "allele": alt,
+        "variant_class": None if multiallelic else rec.get("variant_class"),
+        "most_severe_consequence": None if multiallelic else rec.get("most_severe_consequence"),
+        **_vep_evidence(rec, identity),
+        "transcripts": tx,
+    }
+
+
+VEP_COLUMNS = [
+    "input", "ref_check", "location", "allele_string", "variant_class", "most_severe_consequence",
+    "allele", "gene_symbol", "transcript_id", "mane_select", "consequence", "impact", "hgvsc", "hgvsp",
+    "sift", "polyphen", "existing_ids", "clinvar_significance", "gnomad_exomes_af", "gnomad_genomes_af",
+    "assembly", "annotation_status", "frequency_conflicts",
+]
+
+
+@tool(
+    "variant_annotate",
+    "Annotate human variants with Ensembl VEP: consequence, impact, HGVS c./p., MANE Select transcript, "
+    "SIFT/PolyPhen, existing IDs (dbSNP/COSMIC), ClinVar significance and gnomAD v4 exome/genome AF. "
+    "Accepts rsIDs (rs28934574), HGVS (NM_000546.6:c.743G>A, ENST00000269305.9:c.743G>A) or VCF-style "
+    "chrom-pos-ref-alt (17-7674220-C-T); up to 200, comma-separated. VCF-style REF must match the "
+    "reference genome to receive annotation. Check annotation_status for each row. Slow upstream: if it prints "
+    "BIOMOUNT_PENDING, re-run the same command a few seconds later.",
+    {
+        "variant": {"type": "string", "description": "One or more variants, comma-separated."},
+        "build": BUILD,
+        "all_transcripts": {"type": "boolean", "description": "Report every overlapping transcript (default: MANE/canonical only)."},
+        "format": FORMAT,
+    },
+    ["variant"],
+    "Variant annotation (VEP)",
+)
+def variant_annotate(args):
+    items = _split_variants(args.get("variant") or args.get("variants"))
+    build = args.get("build")
+    base = ensembl(build)
+    assembly = "GRCh37" if (build or "").upper() == "GRCH37" else "GRCh38"
+    opts = {"mane": 1, "canonical": 1, "hgvs": 1, "variant_class": 1, "numbers": 1,
+            "af_gnomade": 1, "af_gnomadg": 1, "symbol": 1}
+    if assembly == "GRCh37":
+        opts.pop("mane")
+    groups: dict[str, list] = {"region": [], "hgvs": [], "id": []}
+    region_inputs = {}
+    rows_by_input: dict[str, list] = {it: [] for it in items}
+    ref_checks = {}
+    for it in rows_by_input:
+        if RSID.match(it):
+            groups["id"].append(it)
+        elif (p := parse_vcflike(it)) is not None:
+            chrom, pos, ref, alt = p
+            token = f"biomount_{len(region_inputs)}"
+            region = f"{chrom}:{pos}..{pos + len(ref) - 1}:1"
+            line = f"{chrom} {pos} {token} {ref} {alt} . . ."
+            region_inputs[token] = (it, region, ref, line)
+        elif ":" in it and re.search(r":[cgnmpr]\.", it):
+            groups["hgvs"].append(it)
+        else:
+            raise ToolInputError(f"unrecognised variant {it!r}: use rsID, HGVS or chrom-pos-ref-alt")
+    # Validate coordinate inputs first, so an invalid record never reaches VEP.
+    regions = sorted({region for _, region, _, _ in region_inputs.values()})
+    ref_reqs = [Request(f"{base}/sequence/region/human", "Ensembl REST",
+                        body=json.dumps({"regions": regions[i:i + 50]}).encode())
+                for i in range(0, len(regions), 50)]
+    genome = {rec.get("query"): (rec.get("seq") or "").upper()
+              for chunk in fetch_many(ref_reqs) for rec in chunk}
+    for it, region, ref, line in region_inputs.values():
+        sequence = genome.get(region, "")
+        if len(sequence) != len(ref) or not re.fullmatch(r"[ACGT]+", sequence):
+            ref_checks[it] = "UNAVAILABLE"
+            status = "ref_unavailable"
+        elif sequence != ref:
+            ref_checks[it] = f"MISMATCH: genome has {sequence} at {region.rsplit(':', 1)[0]}"
+            status = "ref_mismatch"
+        else:
+            ref_checks[it] = "ok"
+            groups["region"].append(line)
+            continue
+        rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": ref_checks[it],
+                                  "annotation_status": status, "transcripts": []})
+
+    reqs, kinds = [], []
+    key = {"region": "variants", "hgvs": "hgvs_notations", "id": "ids"}
+    for kind, vals in groups.items():
+        if vals:
+            body = json.dumps({key[kind]: vals, **opts}, sort_keys=True).encode()
+            reqs.append(Request(f"{base}/vep/homo_sapiens/{kind}", "Ensembl VEP", body=body))
+            kinds.append(kind)
+    all_tx = bool(args.get("all_transcripts"))
+    for kind, recs in zip(kinds, fetch_many(reqs)):
+        for rec in recs:
+            if rec.get("assembly_name") not in (None, assembly):
+                continue
+            it = rec.get("input") or rec.get("id")
+            if kind == "region":
+                parts = str(it).split()
+                token = parts[2] if len(parts) > 2 else rec.get("id")
+                entry = region_inputs.get(token)
+                if entry is None or ref_checks[entry[0]] != "ok":
+                    continue
+                it = entry[0]
+            elif it not in groups[kind]:
+                continue
+            ref, *alts = (rec.get("allele_string") or "").split("/")
+            for alt in alts or [None]:
+                row = _vep_row(rec, all_tx, ref, alt, len(alts) > 1)
+                row.update(input=it, assembly=assembly, ref_check=ref_checks.get(it), annotation_status="annotated")
+                rows_by_input[it].append(row)
+    rows = [row for it in items for row in (rows_by_input[it] or [{
+        "input": it, "assembly": assembly, "ref_check": ref_checks.get(it),
+        "annotation_status": "no_annotation", "transcripts": [],
+    }])]
+    if (args.get("format") or "json") == "tsv":
+        flat = [{**row, **tx} for row in rows for tx in (row["transcripts"] or [{}])]
+        return to_tsv(flat, VEP_COLUMNS)
+    return {"count": len(rows), "results": rows}
+
+
+def _clinvar_term(query: str) -> str:
+    s = query.strip()
+    if RSID.match(s) or re.search(r":[cgnp]\.", s):
+        return f'"{s}"'
+    return s
+
+
+CLINVAR_COLS = ["accession", "title", "genes", "variant_type", "germline_classification", "review_status",
+                "conditions", "last_evaluated", "oncogenicity", "somatic_clinical_impact", "molecular_consequence",
+                "protein_change", "grch38_location", "spdi", "dbsnp", "url"]
+PUBMED_COLS = ["pmid", "title", "journal", "year", "first_author", "last_author", "n_authors", "doi", "url"]
+
+
+def _clinvar_row(d: dict) -> dict:
+    germ = d.get("germline_classification") or {}
+    onc = d.get("oncogenicity_classification") or {}
+    som = d.get("clinical_impact_classification") or {}
+    vs = (d.get("variation_set") or [{}])[0]
+    loc38 = next((l for l in vs.get("variation_loc", []) if l.get("assembly_name") == "GRCh38"), {})
+    rs = next((f"rs{x['db_id']}" for x in vs.get("variation_xrefs", []) if x.get("db_source") == "dbSNP"), None)
+    return {
+        "accession": d.get("accession_version") or d.get("accession"),
+        "title": d.get("title"),
+        "genes": [g.get("symbol") for g in d.get("genes", [])],
+        "variant_type": d.get("obj_type"),
+        "germline_classification": germ.get("description") or None,
+        "review_status": germ.get("review_status") or None,
+        "conditions": [t.get("trait_name") for t in germ.get("trait_set", [])],
+        "last_evaluated": (germ.get("last_evaluated") or "").split(" ")[0] or None,
+        "oncogenicity": onc.get("description") or None,
+        "somatic_clinical_impact": som.get("description") or None,
+        "molecular_consequence": d.get("molecular_consequence_list"),
+        "protein_change": d.get("protein_change") or None,
+        "grch38_location": f"{loc38['chr']}:{loc38['start']}-{loc38['stop']}" if loc38 else None,
+        "spdi": vs.get("canonical_spdi"),
+        "dbsnp": rs,
+        "url": f"https://www.ncbi.nlm.nih.gov/clinvar/variation/{d.get('uid')}/",
+    }
+
+
+@tool(
+    "clinvar_search",
+    "Search NCBI ClinVar and return germline classification, review status, conditions, oncogenicity, "
+    "molecular consequence, GRCh38 location and dbSNP ID. Query may be an rsID, HGVS expression, or any "
+    "Entrez query, e.g. 'BRCA1[gene] AND \"clinsig pathogenic\"[Properties]'.",
+    {
+        "query": {"type": "string", "description": "rsID, HGVS, or Entrez ClinVar query."},
+        "max": {"type": "integer", "description": "Maximum records (1-200, default 20)."},
+        "format": FORMAT,
+    },
+    ["query"],
+    "ClinVar search",
+)
+def clinvar_search(args):
+    query = need(args, "query")
+    n = int_arg(args, "max", 20, 1, 200)
+    es = fetch(Request(ncbi("esearch.fcgi", db="clinvar", term=_clinvar_term(query), retmode="json", retmax=n),
+                       "NCBI ClinVar", ttl=86400))["esearchresult"]
+    ids = es.get("idlist", [])
+    rows = []
+    if ids:
+        summ = fetch(Request(ncbi("esummary.fcgi", db="clinvar", id=",".join(ids), retmode="json"), "NCBI ClinVar"))
+        res = summ.get("result", {})
+        rows = [_clinvar_row(res[i]) for i in res.get("uids", []) if i in res]
+    return table(rows, args.get("format"), CLINVAR_COLS, query=query, total_matches=int(es.get("count", 0)))
+
+
+GNOMAD = "https://gnomad.broadinstitute.org/api"
+
+
+def _gnomad_id(v: str) -> tuple[str | None, str | None]:
+    if RSID.match(v.strip()):
+        return None, v.strip().lower()
+    p = parse_vcflike(v)
+    if not p:
+        raise ToolInputError("--variant must be chrom-pos-ref-alt (17-7674220-C-T) or an rsID")
+    return f"{p[0]}-{p[1]}-{p[2]}-{p[3]}", None
+
+
+@tool(
+    "gnomad_variant",
+    "Population allele frequency from gnomAD (default v4.1, GRCh38): exome and genome AC/AN/AF, homozygotes, "
+    "filters and FAF95 popmax. Variant as chrom-pos-ref-alt (17-7674220-C-T) or rsID. gnomAD's API is slow; "
+    "on BIOMOUNT_PENDING re-run a few seconds later.",
+    {
+        "variant": {"type": "string", "description": "chrom-pos-ref-alt or rsID."},
+        "dataset": {"type": "string", "description": "gnomAD dataset id (gnomad_r4 default; gnomad_r2_1 for GRCh37)."},
+    },
+    ["variant"],
+    "gnomAD variant frequency",
+)
+def gnomad_variant(args):
+    vid, rsid = _gnomad_id(need(args, "variant"))
+    ds = args.get("dataset") or CONFIG.gnomad_dataset
+    if not re.fullmatch(r"[a-z0-9_]+", ds):
+        raise ToolInputError("invalid --dataset")
+    sel = 'variantId: "%s"' % vid if vid else 'rsid: "%s"' % rsid
+    pop = "ac an af homozygote_count filters faf95 { popmax popmax_population }"
+    query = "{ variant(%s, dataset: %s) { variant_id reference_genome rsids exome { %s } genome { %s } } }" % (sel, ds, pop, pop)
+    data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
+    if data.get("errors"):
+        msg = "; ".join(e.get("message", "") for e in data["errors"])
+        if "not found" in msg.lower():
+            return {"variant": vid or rsid, "dataset": ds, "found": False, "message": msg}
+        raise UpstreamError(f"gnomAD: {msg}")
+    v = (data.get("data") or {}).get("variant")
+    if not v:
+        return {"variant": vid or rsid, "dataset": ds, "found": False}
+    ac = sum((v.get(k) or {}).get("ac") or 0 for k in ("exome", "genome"))
+    an = sum((v.get(k) or {}).get("an") or 0 for k in ("exome", "genome"))
+    return {
+        "variant": v.get("variant_id"),
+        "dataset": ds,
+        "found": True,
+        "reference_genome": v.get("reference_genome"),
+        "rsids": v.get("rsids"),
+        "exome": v.get("exome"),
+        "genome": v.get("genome"),
+        "combined": {"ac": ac, "an": an, "af": (ac / an) if an else None},
+        "url": f"https://gnomad.broadinstitute.org/variant/{v.get('variant_id')}?dataset={ds}",
+    }
+
+
+@tool(
+    "gnomad_constraint",
+    "Gene-level loss-of-function and missense constraint from gnomAD (pLI, LOEUF = oe_lof_upper, "
+    "observed/expected LoF, missense Z). Use for haploinsufficiency / intolerance assessment.",
+    {"gene": {"type": "string", "description": "Human gene symbol, e.g. TP53."}, "build": BUILD},
+    ["gene"],
+    "gnomAD gene constraint",
+)
+def gnomad_constraint(args):
+    gene = need(args, "gene").upper()
+    if not re.fullmatch(r"[A-Z0-9\-\.]+", gene):
+        raise ToolInputError("invalid gene symbol")
+    ref = "GRCh37" if (args.get("build") or "").upper() == "GRCH37" else "GRCh38"
+    fields = "pli oe_lof oe_lof_lower oe_lof_upper oe_mis mis_z syn_z exp_lof obs_lof exp_mis obs_mis"
+    query = '{ gene(gene_symbol: "%s", reference_genome: %s) { gene_id symbol gnomad_constraint { %s } } }' % (gene, ref, fields)
+    data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
+    if data.get("errors"):
+        messages = [e.get("message", "") for e in data["errors"]]
+        if all(message.lower().strip(" .") in {"gene not found", f"gene {gene.lower()} not found"}
+               for message in messages):
+            raise NotFound(f"gnomAD: no gene matches {gene}")
+        raise UpstreamError("gnomAD: " + "; ".join(messages))
+    g = (data.get("data") or {}).get("gene") or {}
+    c = g.get("gnomad_constraint") or {}
+    return {
+        "gene": g.get("symbol", gene),
+        "found": bool(c),
+        "ensembl_gene_id": g.get("gene_id"),
+        "reference_genome": ref,
+        "pLI": c.get("pli"),
+        "LOEUF": c.get("oe_lof_upper"),
+        "oe_lof": c.get("oe_lof"),
+        "oe_lof_ci90": [c.get("oe_lof_lower"), c.get("oe_lof_upper")],
+        "obs_lof": c.get("obs_lof"),
+        "exp_lof": c.get("exp_lof"),
+        "oe_mis": c.get("oe_mis"),
+        "mis_z": c.get("mis_z"),
+        "syn_z": c.get("syn_z"),
+        "note": "LOEUF < 0.6 (v4) / pLI >= 0.9 suggest LoF intolerance; interpret with gene context.",
+    }
+
+
+# --------------------------------------------------------------- structure
+
+
+@tool(
+    "structure_search",
+    "Experimental 3D structures (RCSB PDB, sorted by resolution) plus the AlphaFold DB model for a protein. "
+    "Accepts UniProt accession or human gene symbol. Returns PDB IDs, titles, methods, resolution and download URLs.",
+    {
+        "protein": {"type": "string", "description": "UniProt accession or human gene symbol."},
+        "max": {"type": "integer", "description": "Maximum PDB entries (1-50, default 10)."},
+        "format": FORMAT,
+    },
+    ["protein"],
+    "Structure search",
+)
+def structure_search(args):
+    acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    n = int_arg(args, "max", 10, 1, 50)
+    search = {
+        "query": {"type": "terminal", "service": "text", "parameters": {
+            "attribute": "rcsb_polymer_entity_container_identifiers.reference_sequence_identifiers.database_accession",
+            "operator": "exact_match", "value": acc}},
+        "return_type": "entry",
+        "request_options": {"paginate": {"start": 0, "rows": n},
+                            "results_content_type": ["experimental"],
+                            "sort": [{"sort_by": "rcsb_entry_info.resolution_combined", "direction": "asc"}]},
+    }
+    hits, af = fetch_many([
+        Request("https://search.rcsb.org/rcsbsearch/v2/query", "RCSB PDB Search", body=json.dumps(search).encode()),
+        Request(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", "AlphaFold DB"),
+    ])
+    ids = [h["identifier"] for h in (hits or {}).get("result_set", [])]
+    rows = []
+    if ids:
+        gq = ("{ entries(entry_ids: %s) { rcsb_id struct { title } exptl { method } "
+              "rcsb_entry_info { resolution_combined } rcsb_accession_info { initial_release_date } } }") % json.dumps(ids)
+        det = fetch(Request("https://data.rcsb.org/graphql", "RCSB PDB Data", body=json.dumps({"query": gq}).encode()))
+        by_id = {e["rcsb_id"]: e for e in (det.get("data") or {}).get("entries") or []}
+        for i in ids:
+            e = by_id.get(i, {})
+            res = (e.get("rcsb_entry_info") or {}).get("resolution_combined")
+            rows.append({
+                "pdb_id": i,
+                "title": (e.get("struct") or {}).get("title"),
+                "method": ";".join(x.get("method", "") for x in e.get("exptl") or []),
+                "resolution_A": res[0] if res else None,
+                "released": ((e.get("rcsb_accession_info") or {}).get("initial_release_date") or "")[:10] or None,
+                "mmcif_url": f"https://files.rcsb.org/download/{i}.cif",
+            })
+    model = None
+    if isinstance(af, list) and af:
+        a = af[0]
+        model = {"model_id": a.get("modelEntityId") or a.get("entryId"),
+                 "mean_plddt": a.get("globalMetricValue"),
+                 "version": a.get("latestVersion"),
+                 "pdb_url": a.get("pdbUrl"), "cif_url": a.get("cifUrl"), "pae_url": a.get("paeDocUrl")}
+    if (args.get("format") or "json") == "tsv":
+        return to_tsv(rows, ["pdb_id", "method", "resolution_A", "released", "title", "mmcif_url"])
+    return {"accession": acc, "pdb_total": (hits or {}).get("total_count", 0), "pdb": rows, "alphafold": model}
+
+
+# ---------------------------------------------------------------- pathways
+
+
+@tool(
+    "pathways",
+    "Reactome pathways containing a human protein (lowest-level and parent pathways), with stable IDs and links. "
+    "Accepts UniProt accession or human gene symbol.",
+    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}, "format": FORMAT},
+    ["protein"],
+    "Reactome pathways",
+)
+def pathways(args):
+    acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    data = try_fetch(Request(
+        f"https://reactome.org/ContentService/data/mapping/UniProt/{acc}/pathways?species=9606", "Reactome"), [])
+    rows = sorted(
+        ({"st_id": p.get("stId"), "name": p.get("displayName"), "in_disease": p.get("isInDisease"),
+          "inferred": p.get("isInferred"), "url": f"https://reactome.org/content/detail/{p.get('stId')}"}
+         for p in data),
+        key=lambda r: r["name"] or "",
+    )
+    return table(rows, args.get("format"), ["st_id", "name", "in_disease", "inferred", "url"], accession=acc)
+
+
+# ---------------------------------------------------------------- chemistry
+
+PUBCHEM_PROPS = ("MolecularFormula,MolecularWeight,SMILES,ConnectivitySMILES,InChIKey,IUPACName,"
+                 "XLogP,TPSA,HBondDonorCount,HBondAcceptorCount,RotatableBondCount")
+
+
+@tool(
+    "compound_lookup",
+    "Small-molecule identity and properties from PubChem: CID, formula, MW, SMILES, InChIKey, IUPAC name, "
+    "XLogP, TPSA, H-bond donors/acceptors. Look up by name (imatinib), CID, InChIKey or SMILES.",
+    {
+        "name": {"type": "string", "description": "Compound or drug name."},
+        "cid": {"type": "integer", "description": "PubChem CID."},
+        "inchikey": {"type": "string", "description": "Standard InChIKey."},
+        "smiles": {"type": "string", "description": "SMILES string."},
+    },
+    [],
+    "Compound lookup",
+)
+def compound_lookup(args):
+    base = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound"
+    if args.get("cid"):
+        url = f"{base}/cid/{int(args['cid'])}/property/{PUBCHEM_PROPS}/JSON"
+        body = None
+    elif args.get("inchikey"):
+        url = f"{base}/inchikey/{path_quote(str(args['inchikey']).strip())}/property/{PUBCHEM_PROPS}/JSON"
+        body = None
+    elif args.get("smiles"):
+        url = f"{base}/smiles/property/{PUBCHEM_PROPS}/JSON"
+        body = None
+        url = q(url, smiles=str(args["smiles"]).strip())
+    elif args.get("name"):
+        url = f"{base}/name/{path_quote(str(args['name']).strip())}/property/{PUBCHEM_PROPS}/JSON"
+        body = None
+    else:
+        raise ToolInputError("give one of --name, --cid, --inchikey or --smiles")
+    props = fetch(Request(url, "PubChem PUG REST", body=body)).get("PropertyTable", {}).get("Properties", [])
+    if not props:
+        raise NotFound("PubChem: no compound found")
+    p = props[0]
+    return {
+        "cid": p.get("CID"),
+        "iupac_name": p.get("IUPACName"),
+        "formula": p.get("MolecularFormula"),
+        "molecular_weight": float(p["MolecularWeight"]) if p.get("MolecularWeight") else None,
+        "smiles": p.get("SMILES"),
+        "connectivity_smiles": p.get("ConnectivitySMILES"),
+        "inchikey": p.get("InChIKey"),
+        "xlogp": p.get("XLogP"),
+        "tpsa": p.get("TPSA"),
+        "hbond_donors": p.get("HBondDonorCount"),
+        "hbond_acceptors": p.get("HBondAcceptorCount"),
+        "rotatable_bonds": p.get("RotatableBondCount"),
+        "other_matches": [x.get("CID") for x in props[1:10]],
+        "url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{p.get('CID')}",
+    }
+
+
+# -------------------------------------------------------------- literature
+
+
+@tool(
+    "pubmed_search",
+    "Search PubMed and return PMID, title, journal, year, authors and DOI. Supports full PubMed query syntax "
+    "(e.g. 'TP53[tiab] AND R248Q AND 2020:2026[dp]').",
+    {
+        "query": {"type": "string", "description": "PubMed query."},
+        "max": {"type": "integer", "description": "Maximum records (1-200, default 10)."},
+        "sort": {"type": "string", "enum": ["relevance", "pub_date"], "description": "Sort order (default relevance)."},
+        "format": FORMAT,
+    },
+    ["query"],
+    "PubMed search",
+)
+def pubmed_search(args):
+    query = need(args, "query")
+    n = int_arg(args, "max", 10, 1, 200)
+    sort = args.get("sort") or "relevance"
+    es = fetch(Request(ncbi("esearch.fcgi", db="pubmed", term=query, retmode="json", retmax=n, sort=sort),
+                       "NCBI PubMed", ttl=86400))["esearchresult"]
+    ids = es.get("idlist", [])
+    rows = []
+    if ids:
+        res = fetch(Request(ncbi("esummary.fcgi", db="pubmed", id=",".join(ids), retmode="json"), "NCBI PubMed"))["result"]
+        for i in ids:
+            d = res.get(i)
+            if not d:
+                continue
+            authors = [a.get("name") for a in d.get("authors", []) if a.get("authtype") == "Author"]
+            doi = next((a.get("value") for a in d.get("articleids", []) if a.get("idtype") == "doi"), None)
+            rows.append({
+                "pmid": i,
+                "title": d.get("title"),
+                "journal": d.get("source"),
+                "year": (d.get("pubdate") or "")[:4] or None,
+                "first_author": authors[0] if authors else None,
+                "last_author": authors[-1] if len(authors) > 1 else None,
+                "n_authors": len(authors),
+                "doi": doi,
+                "url": f"https://pubmed.ncbi.nlm.nih.gov/{i}/",
+            })
+    return table(rows, args.get("format"), PUBMED_COLS, query=query, total_matches=int(es.get("count", 0)))

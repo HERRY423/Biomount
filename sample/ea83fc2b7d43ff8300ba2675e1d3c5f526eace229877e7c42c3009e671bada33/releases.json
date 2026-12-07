@@ -1,0 +1,54 @@
+{
+  "clinvar_last_update": "synthetic-1",
+  "clinvar_records": "1",
+  "ensembl_release": "synthetic-1",
+  "gnomad_dataset": "gnomad_r4",
+  "gnomad_dataset_scope": "configured default for gnomad_variant",
+  "provenance": {
+    "data_origin": "synthetic-fixture",
+    "server": "biomount 0.1.0",
+    "sources": [
+      {
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI clinvar",
+        "response_sha256": "5defadeaf85c3724cf506c036f64b15c9ecd8cc0f650256187cd1b5c728066b7",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=clinvar&retmode=json&tool=biomount"
+      },
+      {
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI pubmed",
+        "response_sha256": "da7991bdd231a726fd33c26f9a88658275e498297541844292bd563e971a9804",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=pubmed&retmode=json&tool=biomount"
+      },
+      {
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "GET",
+        "name": "Ensembl REST",
+        "response_sha256": "deae15131cdf1e9a69108227f7d6516625d1d457abbb5e2322b0cce3194f82fc",
+        "url": "https://rest.ensembl.org/info/data"
+      },
+      {
+        "headers": {
+          "accept": "text/plain"
+        },
+        "method": "GET",
+        "name": "Reactome",
+        "response_sha256": "de866a20d231f1a82302b17d08e622f38ff7134668a6d2b1ada8d00b33847fd4",
+        "url": "https://reactome.org/ContentService/data/database/version"
+      }
+    ]
+  },
+  "pubmed_last_update": "synthetic-1",
+  "pubmed_records": "1",
+  "reactome_version": "synthetic-1",
+  "reference_assembly": "GRCh38"
+}

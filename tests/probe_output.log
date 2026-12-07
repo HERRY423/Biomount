@@ -1,0 +1,231 @@
+[biomount] biomount 0.1.0 ready on stdio (13 tools, 40 panel genes)
+# discovery finished in 1.53s
+# 160 nodes (105 files)
+  resources/
+  resources/bio/
+  resources/bio/about/
+  resources/bio/about/README.md
+  resources/bio/about/releases.json
+  resources/bio/about/status.json
+  resources/bio/gene/
+  resources/bio/gene/GATA1/
+  resources/bio/gene/GATA1/summary.md
+  resources/bio/gene/TP53/
+  resources/bio/gene/TP53/record.json
+  resources/bio/gene/TP53/summary.md
+  resources/bio/panel/
+  resources/bio/panel/genes.tsv
+  resources/skill/
+  resources/skill/biomount-basics/
+  resources/skill/biomount-basics/SKILL.md
+  resources/skill/gene-dossier/
+  resources/skill/gene-dossier/SKILL.md
+  resources/skill/variant-annotation/
+  resources/skill/variant-annotation/SKILL.md
+  search
+  skills/
+  skills/biomount-basics/
+  skills/biomount-basics/SKILL.md
+  skills/gene-dossier/
+  skills/gene-dossier/SKILL.md
+  skills/variant-annotation/
+  skills/variant-annotation/SKILL.md
+  tools/
+  tools/clinvar_search
+  tools/compound_lookup
+  tools/gene_lookup
+  tools/gene_search
+  tools/gnomad_constraint
+  tools/gnomad_variant
+  tools/pathways
+  tools/protein_lookup
+  tools/protein_sequence
+  tools/pubmed_search
+  tools/region_sequence
+  tools/structure_search
+  tools/variant_annotate
+  … resources/bio/gene/<SYMBOL>/{summary.md,record.json} for 41 genes
+
+# tool script header (tools/variant_annotate)
+  #!/bin/bash
+  # NAME
+  #   variant_annotate
+  #
+  # DESCRIPTION
+  #   Annotate human variants with Ensembl VEP: consequence, impact, HGVS c./p., MANE Select transcript, SIFT/PolyPhen, existing IDs (dbSNP/COSMIC), ClinVar significance and gnomAD v4 exome/genome AF. Accepts rsIDs (rs28934574), HGVS (NM_000546.6:c.743G>A, ENST00000269305.9:c.743G>A) or VCF-style chrom-pos-ref-alt (17-7674220-C-T); up to 200, comma-separated. VCF-style REF is checked against the reference genome (ref_check); rsIDs expand to every known ALT allele. Slow upstream: if it prints BIOMOUNT_PENDING, re-run the same command a few seconds later.
+  #
+  # SYNOPSIS
+  #   variant_annotate --help
+  #   variant_annotate [--pretty] TOOL_OPTIONS
+  #   variant_annotate [--pretty] < input.json
+  #   variant_annotate [--pretty] 'JSON_OBJECT'
+  #
+  # OPTIONS
+  #   --help  Show this page.
+  #   --pretty[=true|false]  Indent JSON output. JSON defaults to one compact line.
+  #   --  Pass remaining options to the tool. Use -- --pretty=VALUE or -- --help=VALUE.
+  #
+  # INPUT SCHEMA
+  #   --all_transcripts (optional)  boolean
+  #     Report every overlapping transcript (default: MANE/canonical only).
+  #   --build (optional)  string
+  #     Human genome assembly (default GRCh38).
+  #     enum  "GRCh38", "GRCh37"
+
+# cat resources/bio/about/README.md  (1414 bytes)
+  # biomount — biological databases as a filesystem
+  
+  Mounted with openai/mcpfs this server gives you:
+  
+  | Path | What it is |
+  | --- | --- |
+  | `tools/<name>` | one executable per database query; `--help` shows the schema |
+  | `search` | offline substring search over tool / resource / skill names and de…[1414 bytes]
+
+# cat skills/variant-annotation/SKILL.md  (3364 bytes)
+  ---
+  name: variant-annotation
+  description: SOP for annotating human small variants (SNV/indel) with VEP, ClinVar and gnomAD through biomount, with evidence-gathering checklists aligned to ACMG/AMP 2015 criteria.
+  ---
+  # Variant annotation SOP (germline small variants)
+  
+  Scope: gathering evidence for hum…[3364 bytes]
+
+# cat resources/bio/panel/genes.tsv  (3078 bytes)
+  symbol	summary_path	record_path
+  TP53	resources/bio/gene/TP53/summary.md	resources/bio/gene/TP53/record.json
+  BRCA1	resources/bio/gene/BRCA1/summary.md	resources/bio/gene/BRCA1/record.json
+  BRCA2	resources/bio/gene/BRCA2/summary.md	resources/bio/gene/BRCA2/record.json
+  PALB2	resources/bio/gene/PALB2/sum…[3078 bytes]
+
+# cat resources/bio/about/status.json  (643 bytes)
+  {
+    "server": "biomount 0.1.0",
+    "deadline_s": 4.0,
+    "cache_dir": "/__modal/volumes/vo-w6ULMuY3PZvSI0ZBdsfKox/biomount/../.cache/bm-cold",
+    "cache_ttl_days": 7.0,
+    "cache": {
+      "entries": 0,
+      "bytes": 0
+    },
+    "ensembl_url": "https://rest.ensembl.org",
+    "gnomad_dataset": "gnomad_r4",
+    "nc…[643 bytes]
+
+# cat resources/bio/gene/TP53/summary.md
+  attempt 1: ok in 2.00s, 3842 bytes
+  # TP53 — tumor protein p53
+  
+  | Field | Value |
+  | --- | --- |
+  | Aliases | BCC7, BMFS5, LFS1, P53, TRP53 |
+  | Type | protein-coding |
+  | Location (GRCh38) | chr17:7661779-7687546 (strand -1), 17p13.1 |
+  | IDs | Ensembl ENSG00000141510 · Entrez 7157 · HGNC:11998 · OMIM 191170 |
+  | Canonical transcript | ENST00000269305.9 |
+  | MANE | MANE_Select: ENST00000269305.9 / NM_000546.6 |
+  | UniProt | P04637 |
+  
+  ## RefSeq summary
+  
+  This gene encodes a tumor suppressor protein containing transcriptional activation, DNA binding, and oligomerization domains. The encoded protein responds to diverse cellular stress…[3842 bytes]
+
+# cat resources/bio/gene/GATA1/summary.md
+  attempt 1: ok in 1.01s, 2203 bytes
+  # GATA1 — GATA binding protein 1
+  
+  | Field | Value |
+  | --- | --- |
+  | Aliases | CNSHA9, ERYF1, GATA-1, GF-1, GF1, HAEADA, NF-E1, NFE1, XLANP, XLTDA, XLTT |
+  | Type | protein-coding |
+  | Location (GRCh38) | chrX:48783122-48794311 (strand 1), Xp11.23 |
+  | IDs | Ensembl ENSG00000102145 · Entrez 2623 · HGNC:4170 · OMIM 305371 |
+  | Canonical transcript | ENST00000376670.9 |
+  | MANE | MANE_Select: ENST00000376670.9 / NM_002049.4 |
+  | UniProt | P15976 |
+  
+  ## RefSeq summary
+  
+  This gene encodes a protein which belongs to the GATA family of transcription factors. The protein plays an important role in erythr…[2203 bytes]
+
+# tools/gene_lookup {"gene":"BRCA1"}
+  attempt 1: status=Error in 4.00s
+  attempt 2: status=Json in 0.00s
+  {"aliases":["BRCAI","BRCC1","BROVCA1","FANCS","IRIS","PNCA4","PPP1R53","PSCP","RNF53"],"biotype":"protein_coding","canonical_transcript":"ENST00000357654.9","cytoband":"17q21.31","ensembl_gene_id":"ENSG00000012048","entrez_id":"672","hgnc_id":"HGNC:1100","location":{"assembly":"GRCh38","chrom":"17","end":43170245,"start":43044292,"strand":-1},"mane":[{"ensembl_transcript":"ENST00000357654.9","refseq_transcript":"NM_007294.4","type":"MANE_Select"}],"name":"BRCA1 DNA repair associated","omim_id":"113705","provenance":{"generated_at":"2026-12-07T14:17:07+00:00","server":"biomount 0.1.0","sources":[{"from_cache":true,"name":"MyGene.info","retrieved_at":"2026-12-07T14:17:01+00:00","url":"https://…[2429 bytes]
+
+# tools/variant_annotate {"format":"tsv","variant":"7-140753336-A-T,12-25245350-C-A"}
+  attempt 1: status=Text in 1.06s
+  input	ref_check	location	allele_string	variant_class	most_severe_consequence	allele	gene_symbol	transcript_id	mane_select	consequence	impact	hgvsc	hgvsp	sift	polyphen	existing_ids	clinvar_significance	gnomad_exomes_af	gnomad_genomes_af
+  7-140753336-A-T	ok	7:140753336-140753336	A/T	SNV	missense_variant	T	BRAF	ENST00000646891	NM_004333.6	missense_variant	MODERATE	ENST00000646891.2:c.1799T>A	ENSP00000493543.1:p.Val600Glu	deleterious_low_confidence(0)	probably_damaging(0.935)	CM112509;COSV56056643;COSV56065204;COSV56080151;rs113488022	likely_pathogenic;not_provided;pathogenic;uncertain_significance	1.369e-06	
+  12-25245350-C-A	ok	12:25245350-25245350	C/A	SNV	missense_variant	A	KRAS	ENST00000311936	…[943 bytes]
+
+# tools/gnomad_variant {"variant":"13-32338131-GT-G"}
+  attempt 1: status=Error in 4.00s
+  attempt 2: status=Json in 0.00s
+  {"dataset":"gnomad_r4","found":false,"message":"Variant not found","provenance":{"generated_at":"2026-12-07T14:17:15+00:00","server":"biomount 0.1.0","sources":[{"from_cache":true,"name":"gnomAD GraphQL","retrieved_at":"2026-12-07T14:17:14+00:00","url":"https://gnomad.broadinstitute.org/api"}]},"variant":"13-32338131-GT-G"}
+
+# tools/clinvar_search {"format":"tsv","max":2,"query":"BRAF[gene] AND V600E"}
+  attempt 1: status=Text in 0.68s
+  accession	title	genes	variant_type	germline_classification	review_status	conditions	last_evaluated	oncogenicity	somatic_clinical_impact	molecular_consequence	protein_change	grch38_location	spdi	dbsnp	url
+  VCV000666267.3	NM_004333.6(BRAF):c.1457_1471del (p.Asn486_Pro490del)	BRAF	Deletion	drug response	no assertion criteria provided	Dabrafenib response	2019/05/21	Oncogenic		inframe_deletion		7:140778037-140778051	NC_000007.14:140778036:TAGGTGCTGTCACATT:T	rs1586126439	https://www.ncbi.nlm.nih.gov/clinvar/variation/666267/
+  VCV000162793.61	NM_004333.6(BRAF):c.1794_1796dup (p.Thr599dup)	BRAF	Duplication	Pathogenic	criteria provided, multiple submitters, no conflicts	Non-small cell lung carcinoma;Ne…[915 bytes]
+
+# tools/structure_search {"max":2,"protein":"BRAF"}
+  attempt 1: status=Json in 0.78s
+  {"accession":"P15056","alphafold":{"cif_url":"https://alphafold.ebi.ac.uk/files/AF-P15056-F1-model_v6.cif","mean_plddt":66.38,"model_id":"AF-P15056-F1","pae_url":"https://alphafold.ebi.ac.uk/files/AF-P15056-F1-predicted_aligned_error_v6.json","pdb_url":"https://alphafold.ebi.ac.uk/files/AF-P15056-F1-model_v6.pdb","version":6},"pdb":[{"method":"X-RAY DIFFRACTION","mmcif_url":"https://files.rcsb.org/download/8VSO.cif","pdb_id":"8VSO","released":"2025-03-19","resolution_A":1.5,"title":"Ternary structure of 14-3-3 sigma, BRAF phosphopeptide (pS365) and compound 78 (1124378)"},{"method":"X-RAY DIFFRACTION","mmcif_url":"https://files.rcsb.org/download/8JNB.cif","pdb_id":"8JNB","released":"2024-06-…[1545 bytes]
+
+# tools/protein_sequence {"protein":"P69905"}
+  attempt 1: status=Text in 0.20s
+  >sp|P69905|HBA_HUMAN Hemoglobin subunit alpha OS=Homo sapiens OX=9606 GN=HBA1 PE=1 SV=2
+  MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHG
+  KKVADALTNAVAHVDDMPNALSALSDLHAHKLRVDPVNFKLLSHCLLVTLAAHLPAEFTP
+  AVHASLDKFLASVSTVLTSKYR
+  
+
+# tools/region_sequence {"region":"chr7:140753326-140753346"}
+  attempt 1: status=Text in 0.13s
+  >chromosome:GRCh38:7:140753326:140753346:1
+  TCGAGATTTCACTGTAGCTAG
+  
+
+# tools/compound_lookup {"name":"vemurafenib"}
+  attempt 1: status=Json in 0.82s
+  {"cid":42611257,"connectivity_smiles":"CCCS(=O)(=O)NC1=C(C(=C(C=C1)F)C(=O)C2=CNC3=C2C=C(C=N3)C4=CC=C(C=C4)Cl)F","formula":"C23H18ClF2N3O3S","hbond_acceptors":7,"hbond_donors":2,"inchikey":"GPXBXXGIAQBQNI-UHFFFAOYSA-N","iupac_name":"N-[3-[5-(4-chlorophenyl)-1H-pyrrolo[2,3-b]pyridine-3-carbonyl]-2,4-difluorophenyl]propane-1-sulfonamide","molecular_weight":489.9,"other_matches":[],"provenance":{"generated_at":"2026-12-07T14:17:18+00:00","server":"biomount 0.1.0","sources":[{"from_cache":false,"name":"PubChem PUG REST","retrieved_at":"2026-12-07T14:17:18+00:00","url":"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/vemurafenib/property/MolecularFormula,MolecularWeight,SMILES,Connectivity…[983 bytes]
+
+# tools/pathways {"format":"tsv","protein":"BRAF"}
+  attempt 1: status=Text in 1.05s
+  st_id	name	in_disease	inferred	url
+  R-HSA-170984	ARMS-mediated activation	false	false	https://reactome.org/content/detail/R-HSA-170984
+  R-HSA-170968	Frs2-mediated activation	false	false	https://reactome.org/content/detail/R-HSA-170968
+  R-HSA-9726842	Gain-of-function MRAS complexes activate RAF signaling	true	false	https://reactome.org/content/detail/R-HSA-9726842
+  R-HSA-5674135	MAP2K and MAPK activation	false	false	https://reactome.org/content/detail/R-HSA-5674135
+  R-HSA-5674499	Negative feedback regulation of MAPK pathway	false	false	https://reactome.org/content/detail/R-HSA-5674499
+  R-HSA-5675221	Negative regulation of MAPK pathway	false	false	https://reactome.org/content/detail/R-HSA-5675221
+  R-…[1841 bytes]
+
+# tools/pubmed_search {"format":"tsv","max":2,"query":"BRAF V600E[tiab] AND review[pt]"}
+  attempt 1: status=Text in 0.84s
+  pmid	title	journal	year	first_author	last_author	n_authors	doi	url
+  40136350	Lung Cancer: Targeted Therapy in 2025.	Curr Oncol	2025	Bouchard N	Daaboul N	2	10.3390/curroncol32030146	https://pubmed.ncbi.nlm.nih.gov/40136350/
+  37263840	Histiocytosis.	Med Clin (Barc)	2023	Rocamora-Blanch G	Solanich X	3	10.1016/j.medcli.2023.05.001	https://pubmed.ncbi.nlm.nih.gov/37263840/
+  
+
+# tools/gnomad_constraint {"gene":"BRAF"}
+  attempt 1: status=Json in 0.11s
+  {"LOEUF":0.23234095358685583,"ensembl_gene_id":"ENSG00000157764","exp_lof":104.59276898234214,"gene":"BRAF","mis_z":5.520263159451872,"note":"LOEUF < 0.6 (v4) / pLI >= 0.9 suggest LoF intolerance; interpret with gene context.","obs_lof":16,"oe_lof":0.1529742462665005,"oe_lof_ci90":[0.10356490665339128,0.23234095358685583],"oe_mis":0.5772130672664564,"pLI":0.999999999999986,"provenance":{"generated_at":"2026-12-07T14:17:20+00:00","server":"biomount 0.1.0","sources":[{"from_cache":false,"name":"gnomAD GraphQL","retrieved_at":"2026-12-07T14:17:20+00:00","url":"https://gnomad.broadinstitute.org/api"}]},"reference_genome":"GRCh38","syn_z":1.019453764232951}
+
+# tools/protein_lookup {"protein":"BRAF"}
+  attempt 1: status=Json in 1.76s
+  {"accession":"P15056","alphafold":["https://alphafold.ebi.ac.uk/entry/P15056"],"annotation_score":5.0,"diseases":[{"acronym":"CRC","name":"Colorectal cancer","omim":"114500"},{"acronym":"LNCR","name":"Lung cancer","omim":"211980"},{"acronym":"NHL","name":"Familial non-Hodgkin lymphoma","omim":"605027"},{"acronym":"CFC1","name":"Cardiofaciocutaneous syndrome 1","omim":"115150"},{"acronym":"NS7","name":"Noonan syndrome 7","omim":"613706"},{"acronym":"LPRD3","name":"LEOPARD syndrome 3","omim":"613707"}],"domains_regions":[{"description":"RBD","end":227,"start":155,"type":"Domain"},{"description":"Protein kinase","end":717,"start":457,"type":"Domain"},{"description":"Phorbol-ester/DAG-type","end…[3489 bytes]
+
+# tools/gene_search {"format":"tsv","query":"dystrophin","size":2}
+  attempt 1: status=Text in 0.64s
+  symbol	name	entrez_id	ensembl_gene_id	type	cytoband	score
+  DMD	dystrophin	1756	ENSG00000198947	protein-coding	Xp21.2-p21.1	87.931
+  DRP2	dystrophin related protein 2	1821	ENSG00000102385	protein-coding	Xq22.1	60.921
+  
+
+# invalid input is a tool error (non-zero exit in the shell)
+  status=Error {"content":[{"type":"text","text":"invalid input: unrecognised variant 'not-a-variant': use rsID, HGVS or chrom-pos-ref-alt"}],"isError":true}
+
+OK

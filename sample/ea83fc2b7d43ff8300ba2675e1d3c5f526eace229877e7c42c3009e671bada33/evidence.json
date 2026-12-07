@@ -1,0 +1,31 @@
+{
+  "assembly": "GRCh38",
+  "project": "hematology-fixture",
+  "records": [
+    {
+      "identifier": "releases.json",
+      "kind": "releases",
+      "path": "releases.json"
+    },
+    {
+      "identifier": "HBB",
+      "kind": "gene",
+      "path": "gene/HBB/record.json"
+    },
+    {
+      "identifier": "11-5227002-C-A",
+      "kind": "variant",
+      "path": "variant/GRCh38/11-5227002-C-A/annotation.json"
+    },
+    {
+      "identifier": "11-5227002-T-A",
+      "kind": "variant",
+      "path": "variant/GRCh38/11-5227002-T-A/annotation.json"
+    },
+    {
+      "identifier": "P68871",
+      "kind": "protein",
+      "path": "protein/P68871/evidence.json"
+    }
+  ]
+}

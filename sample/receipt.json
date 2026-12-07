@@ -1,0 +1,224 @@
+{
+  "captured_at": "2026-12-07T15:42:00.235096+00:00",
+  "observations": {
+    "gene/HBB/record.json": [
+      {
+        "body": "{\"query\": \"{ gene(gene_symbol: \\\"HBB\\\", reference_genome: GRCh38) { gene_id symbol gnomad_constraint { pli oe_lof oe_lof_lower oe_lof_upper oe_mis mis_z syn_z exp_lof obs_lof exp_mis obs_mis } } }\"}",
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "gnomAD GraphQL",
+        "response_sha256": "9c5c95abd6064856f1fe2921981d88a1a08e075eb8f5b5a6a29c233c73a3844a",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://gnomad.broadinstitute.org/api"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "MyGene.info",
+        "response_sha256": "cf90f6c3f355461df50935c7ae8dddb8bdf56032dc6672abaea0fa3174685078",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://mygene.info/v3/query?q=symbol%3AHBB&species=human&fields=symbol%2Cname%2Calias%2Ctype_of_gene%2Centrezgene%2CHGNC%2CMIM%2Censembl.gene%2Cuniprot.Swiss-Prot%2Csummary%2Cgenomic_pos%2Cmap_location&size=1"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI ClinVar",
+        "response_sha256": "ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&term=HBB%5Bgene%5D+AND+%22clinsig+likely+pathogenic%22%5BProperties%5D&retmode=json&retmax=0&tool=biomount"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI ClinVar",
+        "response_sha256": "ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&term=HBB%5Bgene%5D+AND+%22clinsig+pathogenic%22%5BProperties%5D&retmode=json&retmax=0&tool=biomount"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI ClinVar",
+        "response_sha256": "ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=clinvar&term=HBB%5Bgene%5D+AND+%22clinsig+vus%22%5BProperties%5D&retmode=json&retmax=0&tool=biomount"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "b0169b2501e4db80216494f384939de0884517ce44c3a34af76664f414abe9dd",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.uniprot.org/uniprotkb/search?query=gene_exact%3AHBB+AND+organism_id%3A9606+AND+reviewed%3Atrue&fields=accession&format=json&size=1"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.uniprot.org/uniprotkb/P68871?format=json&fields=accession%2Ccc_subcellular_location%2Ccc_disease%2Ckeyword%2Cxref_pdb%2Cxref_alphafolddb"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.uniprot.org/uniprotkb/P68871?format=json&fields=accession%2Cft_domain%2Cft_region%2Cft_dna_bind%2Cft_zn_fing%2Cft_motif"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.uniprot.org/uniprotkb/P68871?format=json&fields=accession%2Cid%2Cprotein_name%2Cgene_names%2Corganism_name%2Clength%2Cmass%2Ccc_function%2Cannotation_score"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "GET",
+        "name": "Ensembl REST",
+        "response_sha256": "5d0b77fa50754cbb5116bcd959b005a5b7da0f3d0ce679ae8a75bb000267165d",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.ensembl.org/lookup/id/ENSG_FIXTURE?expand=1&mane=1"
+      }
+    ],
+    "protein/P68871/evidence.json": [
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "text/plain"
+        },
+        "method": "GET",
+        "name": "UniProt REST",
+        "response_sha256": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.uniprot.org/uniprotkb/P68871.fasta"
+      }
+    ],
+    "releases.json": [
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI clinvar",
+        "response_sha256": "5defadeaf85c3724cf506c036f64b15c9ecd8cc0f650256187cd1b5c728066b7",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=clinvar&retmode=json&tool=biomount"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json"
+        },
+        "method": "GET",
+        "name": "NCBI pubmed",
+        "response_sha256": "da7991bdd231a726fd33c26f9a88658275e498297541844292bd563e971a9804",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=pubmed&retmode=json&tool=biomount"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "GET",
+        "name": "Ensembl REST",
+        "response_sha256": "deae15131cdf1e9a69108227f7d6516625d1d457abbb5e2322b0cce3194f82fc",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.ensembl.org/info/data"
+      },
+      {
+        "from_cache": false,
+        "headers": {
+          "accept": "text/plain"
+        },
+        "method": "GET",
+        "name": "Reactome",
+        "response_sha256": "de866a20d231f1a82302b17d08e622f38ff7134668a6d2b1ada8d00b33847fd4",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://reactome.org/ContentService/data/database/version"
+      }
+    ],
+    "variant/GRCh38/11-5227002-C-A/annotation.json": [
+      {
+        "body": "{\"regions\": [\"11:5227002..5227002:1\"]}",
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl REST",
+        "response_sha256": "b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.ensembl.org/sequence/region/human"
+      }
+    ],
+    "variant/GRCh38/11-5227002-T-A/annotation.json": [
+      {
+        "body": "{\"af_gnomade\": 1, \"af_gnomadg\": 1, \"canonical\": 1, \"hgvs\": 1, \"mane\": 1, \"numbers\": 1, \"symbol\": 1, \"variant_class\": 1, \"variants\": [\"11 5227002 biomount_0 T A . . .\"]}",
+        "from_cache": false,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl VEP",
+        "response_sha256": "c2cc76f6aebe07709e7f5d2cafdaff0f5c940c0a9d3a3a3853c7f2190fdfbf8e",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.ensembl.org/vep/homo_sapiens/region"
+      },
+      {
+        "body": "{\"regions\": [\"11:5227002..5227002:1\"]}",
+        "from_cache": true,
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl REST",
+        "response_sha256": "b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b",
+        "retrieved_at": "2026-12-07T15:42:00+00:00",
+        "url": "https://rest.ensembl.org/sequence/region/human"
+      }
+    ]
+  },
+  "snapshot_id": "ea83fc2b7d43ff8300ba2675e1d3c5f526eace229877e7c42c3009e671bada33"
+}

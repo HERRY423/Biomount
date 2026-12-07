@@ -1,0 +1,29 @@
+{
+  "count": 1,
+  "provenance": {
+    "data_origin": "synthetic-fixture",
+    "server": "biomount 0.1.0",
+    "sources": [
+      {
+        "body": "{\"regions\": [\"11:5227002..5227002:1\"]}",
+        "headers": {
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "name": "Ensembl REST",
+        "response_sha256": "b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b",
+        "url": "https://rest.ensembl.org/sequence/region/human"
+      }
+    ]
+  },
+  "results": [
+    {
+      "annotation_status": "ref_mismatch",
+      "assembly": "GRCh38",
+      "input": "11-5227002-C-A",
+      "ref_check": "MISMATCH: genome has T at 11:5227002..5227002",
+      "transcripts": []
+    }
+  ]
+}

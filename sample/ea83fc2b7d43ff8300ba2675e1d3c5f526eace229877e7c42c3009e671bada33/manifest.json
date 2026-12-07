@@ -1,0 +1,208 @@
+{
+  "assembly": "GRCh38",
+  "biomount_version": "0.1.0",
+  "data_origin": "synthetic-fixture",
+  "evidence": {
+    "gene/HBB/record.json": [
+      "sources/5d0b77fa50754cbb5116bcd959b005a5b7da0f3d0ce679ae8a75bb000267165d.bin",
+      "sources/9c5c95abd6064856f1fe2921981d88a1a08e075eb8f5b5a6a29c233c73a3844a.bin",
+      "sources/b0169b2501e4db80216494f384939de0884517ce44c3a34af76664f414abe9dd.bin",
+      "sources/c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76.bin",
+      "sources/cf90f6c3f355461df50935c7ae8dddb8bdf56032dc6672abaea0fa3174685078.bin",
+      "sources/ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce.bin"
+    ],
+    "protein/P68871/evidence.json": [
+      "sources/53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061.bin"
+    ],
+    "releases.json": [
+      "sources/5defadeaf85c3724cf506c036f64b15c9ecd8cc0f650256187cd1b5c728066b7.bin",
+      "sources/da7991bdd231a726fd33c26f9a88658275e498297541844292bd563e971a9804.bin",
+      "sources/de866a20d231f1a82302b17d08e622f38ff7134668a6d2b1ada8d00b33847fd4.bin",
+      "sources/deae15131cdf1e9a69108227f7d6516625d1d457abbb5e2322b0cce3194f82fc.bin"
+    ],
+    "variant/GRCh38/11-5227002-C-A/annotation.json": [
+      "sources/b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b.bin"
+    ],
+    "variant/GRCh38/11-5227002-T-A/annotation.json": [
+      "sources/b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b.bin",
+      "sources/c2cc76f6aebe07709e7f5d2cafdaff0f5c940c0a9d3a3a3853c7f2190fdfbf8e.bin"
+    ]
+  },
+  "files": {
+    "evidence.json": {
+      "mime_type": "application/json",
+      "sha256": "01dfc0ee7ff169f7260401f0d6692e44bb74766f144453fe6be37cff9100986d",
+      "size": 675
+    },
+    "gene/HBB/record.json": {
+      "mime_type": "application/json",
+      "sha256": "e6cf29c7e7328f9dfde02d6c89db7acc28a60c0a9a70852fb7c91b3da5f35c1c",
+      "size": 5655
+    },
+    "gene/HBB/summary.md": {
+      "mime_type": "text/markdown",
+      "sha256": "8e70c17a47d624b936a8b772c54c0889fa34cdb02547e1b4b41d25116da73a5b",
+      "size": 742
+    },
+    "project.json": {
+      "mime_type": "application/json",
+      "sha256": "52f382b9b5edea4097c709be32636489b9806631f599fc35166cb4feba0c5711",
+      "size": 220
+    },
+    "protein/P68871/evidence.json": {
+      "mime_type": "application/json",
+      "sha256": "a586231460dc61c99f0015cd7f71ea66f20e6fdcdc0d8584e5a551966328ba70",
+      "size": 566
+    },
+    "protein/P68871/sequence.fasta": {
+      "mime_type": "text/x-fasta",
+      "sha256": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+      "size": 46
+    },
+    "releases.json": {
+      "mime_type": "application/json",
+      "sha256": "8a3667ff4caf1e765b6e80d01d9d46b5fe059a5aca04787025db23bedaab43a1",
+      "size": 1802
+    },
+    "skills/biomount-basics/SKILL.md": {
+      "mime_type": "text/markdown",
+      "sha256": "ff98a3cb04d2e0e7e11935e5458154085b2cd27ddf0c613a3dd14b95c1fed202",
+      "size": 3287
+    },
+    "skills/gene-dossier/SKILL.md": {
+      "mime_type": "text/markdown",
+      "sha256": "a3187a2e0c24f9874f96bac7fb4f6302d2f50d1055781f492deae1fc64d5c855",
+      "size": 2106
+    },
+    "skills/variant-annotation/SKILL.md": {
+      "mime_type": "text/markdown",
+      "sha256": "d66614cb2ea60e91ea5f51f6e1f555c499c927f0739f75103705a5c9d4879c79",
+      "size": 3597
+    },
+    "sources/53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "53842a6464b0ac8658424139d42e66d17f3723bbdf48ed2f3f612a431caf9061",
+      "size": 46
+    },
+    "sources/5d0b77fa50754cbb5116bcd959b005a5b7da0f3d0ce679ae8a75bb000267165d.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "5d0b77fa50754cbb5116bcd959b005a5b7da0f3d0ce679ae8a75bb000267165d",
+      "size": 94
+    },
+    "sources/5defadeaf85c3724cf506c036f64b15c9ecd8cc0f650256187cd1b5c728066b7.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "5defadeaf85c3724cf506c036f64b15c9ecd8cc0f650256187cd1b5c728066b7",
+      "size": 88
+    },
+    "sources/9c5c95abd6064856f1fe2921981d88a1a08e075eb8f5b5a6a29c233c73a3844a.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "9c5c95abd6064856f1fe2921981d88a1a08e075eb8f5b5a6a29c233c73a3844a",
+      "size": 59
+    },
+    "sources/b0169b2501e4db80216494f384939de0884517ce44c3a34af76664f414abe9dd.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "b0169b2501e4db80216494f384939de0884517ce44c3a34af76664f414abe9dd",
+      "size": 43
+    },
+    "sources/b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "b66abdbd7bb97c4d408ca7f111ebcf8009ea8226a82bbe1ce08bbdc54632323b",
+      "size": 45
+    },
+    "sources/c2cc76f6aebe07709e7f5d2cafdaff0f5c940c0a9d3a3a3853c7f2190fdfbf8e.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "c2cc76f6aebe07709e7f5d2cafdaff0f5c940c0a9d3a3a3853c7f2190fdfbf8e",
+      "size": 453
+    },
+    "sources/c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "c5a7cd07a873e90a61bfe0f491e0a4bd83ea2178a10f2954391909f0bd768d76",
+      "size": 137
+    },
+    "sources/cf90f6c3f355461df50935c7ae8dddb8bdf56032dc6672abaea0fa3174685078.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "cf90f6c3f355461df50935c7ae8dddb8bdf56032dc6672abaea0fa3174685078",
+      "size": 118
+    },
+    "sources/da7991bdd231a726fd33c26f9a88658275e498297541844292bd563e971a9804.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "da7991bdd231a726fd33c26f9a88658275e498297541844292bd563e971a9804",
+      "size": 87
+    },
+    "sources/de866a20d231f1a82302b17d08e622f38ff7134668a6d2b1ada8d00b33847fd4.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "de866a20d231f1a82302b17d08e622f38ff7134668a6d2b1ada8d00b33847fd4",
+      "size": 12
+    },
+    "sources/deae15131cdf1e9a69108227f7d6516625d1d457abbb5e2322b0cce3194f82fc.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "deae15131cdf1e9a69108227f7d6516625d1d457abbb5e2322b0cce3194f82fc",
+      "size": 28
+    },
+    "sources/ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce.bin": {
+      "mime_type": "application/octet-stream",
+      "sha256": "ea77ae1a85463d450babf426fd3ac74b11cd187da12f002f0139bc0ca4d6afce",
+      "size": 31
+    },
+    "variant/GRCh38/11-5227002-C-A/annotation.json": {
+      "mime_type": "application/json",
+      "sha256": "271381b069fae4a4449c2730f2c69f3a674733c57532e9339185ff39e09d7745",
+      "size": 775
+    },
+    "variant/GRCh38/11-5227002-T-A/annotation.json": {
+      "mime_type": "application/json",
+      "sha256": "5d10da091c25a9b1fb613f3e1a881b090a985d3fef4de8e313fbc2a1cd2a32b3",
+      "size": 1675
+    }
+  },
+  "format": "biomount.snapshot.v1",
+  "project": "hematology-fixture",
+  "skills": [
+    {
+      "frontmatter": {
+        "description": "How to query biological databases through the biomount filesystem (tools, resources, PENDING retries, jq/TSV recipes). Read first.",
+        "name": "biomount-basics"
+      },
+      "resources": [
+        {
+          "digest": "sha256:ff98a3cb04d2e0e7e11935e5458154085b2cd27ddf0c613a3dd14b95c1fed202",
+          "mimeType": "text/markdown",
+          "size": 3287,
+          "uri": "skill://biomount-basics/SKILL.md"
+        }
+      ],
+      "uri": "skill://biomount-basics/SKILL.md"
+    },
+    {
+      "frontmatter": {
+        "description": "SOP for assembling a citable background dossier on a human gene (identity, transcripts, protein function, constraint, variants, structures, pathways, literature) using biomount.",
+        "name": "gene-dossier"
+      },
+      "resources": [
+        {
+          "digest": "sha256:a3187a2e0c24f9874f96bac7fb4f6302d2f50d1055781f492deae1fc64d5c855",
+          "mimeType": "text/markdown",
+          "size": 2106,
+          "uri": "skill://gene-dossier/SKILL.md"
+        }
+      ],
+      "uri": "skill://gene-dossier/SKILL.md"
+    },
+    {
+      "frontmatter": {
+        "description": "SOP for annotating human small variants (SNV/indel) with VEP, ClinVar and gnomAD through biomount, with evidence-gathering checklists aligned to ACMG/AMP 2015 criteria.",
+        "name": "variant-annotation"
+      },
+      "resources": [
+        {
+          "digest": "sha256:d66614cb2ea60e91ea5f51f6e1f555c499c927f0739f75103705a5c9d4879c79",
+          "mimeType": "text/markdown",
+          "size": 3597,
+          "uri": "skill://variant-annotation/SKILL.md"
+        }
+      ],
+      "uri": "skill://variant-annotation/SKILL.md"
+    }
+  ],
+  "snapshot_id": "ea83fc2b7d43ff8300ba2675e1d3c5f526eace229877e7c42c3009e671bada33"
+}

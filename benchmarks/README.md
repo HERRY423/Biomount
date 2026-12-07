@@ -1,0 +1,42 @@
+# 同一份证据的四种读取方式
+
+实验覆盖发现文件、读取记录、核对来源和生成带文件引用的结构化报告。四组共用同一个内容寻址快照。合成上游经过 biomount 实际的请求、解析和冻结流程，数据带有 `synthetic-fixture` 标记。HBB 和 P68871 是面板标识，转录本、序列、计数和共定位记录是人为设置的实验对照。
+
+## 复现
+
+在仓库根目录执行。只需 Python 标准库。
+
+~~~bash
+python -m benchmarks.compare --output results/local.json --store frozen --repeats 5 --host-label workstation-a
+~~~
+
+默认用两份独立 SQLite 缓存生成快照并比对 ID，再复制目录，用新进程和空缓存核验。也可用 `--snapshot DIRECTORY` 读取之前冻结的同一份样本。普通目录基线通过公开 CLI 导出清单中的全部文件。真实挂载组要求 Linux、可用的 `/dev/fuse`、`fusermount3` 和 `mcpfs-fusefs`。程序确认操作系统已挂载且能读到快照清单后才计时。可用 `MCPFS_FUSEFS` 指定二进制。严格四组实验可加 `--require-all`。
+
+把快照目录和第一台机器的结果复制到第二台机器后执行以下命令，将参数换成实际路径。也可省略 `--snapshot`，测试第二台机器能否独立重建相同的证据。
+
+~~~bash
+python -m benchmarks.compare --snapshot ./copied-snapshot --peer results/first.json --host-label workstation-b --output results/second.json
+~~~
+
+跨机结果比较两个快照 ID 和包含每个相对路径、内容哈希的整树摘要。机器标签由操作者提供，同机复制单独记录。公开的 Windows 结果见 [windows.json](results/windows.json)。
+
+## 指标与对照
+
+| 入口 | 计入准备时间 | 每轮计入任务时间 |
+| --- | --- | --- |
+| CLI | 建立命令配置 | 枚举 1 次、读取 6 次，各自启动 CLI 进程 |
+| 原生 MCP | 启动服务及完成 initialize 握手 | 同一个 stdio 会话枚举和读取 |
+| mcpfs | 启动服务并等候内核挂载就绪 | 遍历真实挂载目录并打开文件 |
+| 普通目录 | 从 CLI 枚举并逐字节导出整个快照 | 遍历并读取已导出的文件 |
+
+每轮按固定种子打乱已就绪入口的顺序。固定脚本从证据索引找到基因、两个变异和蛋白，检查 FASTA 哈希后提交 9 项结果。评分对照预先定义的字段值和证据路径，分别记录错值、缺项、额外字段，以及引用错误或本轮未读取的文件。特意加入了错误 REF、同位点其他 ALT 和缺失的 gnomAD 约束记录。每个入口还要独立读取完整文件树并比对字节。原始报告保存每轮耗时、实际读取路径、哈希和逐项评分。上游网络延迟、首次冻结时间、人的判断耗时不在计时范围内。
+
+## 模型和人工实验
+
+模型实验需要一个显式指定的、支持 Chat Completions 和温度 0 的端点。每组以相同快照、任务、请求的模型 ID 和轮次预算开启新对话，入口指令与各自访问方式对应。CLI 用 list/read，原生 MCP 用资源方法，两种文件系统用 ls/glob/cat。适配器将动作送入实际入口，可批量读取最多 8 份文件。每轮最多 16 次模型响应。输出保留操作、回答、返回的模型标识、用量及同一套证据评分。模型侧是受限的文件操作实验，完整交互 shell 的效率需要另行测量。
+
+~~~bash
+python -m benchmarks.compare --output results/model.json --model MODEL_ID --model-url https://YOUR-ENDPOINT/v1/chat/completions --model-repeats 3
+~~~
+
+需要鉴权时由运行环境提供 `BIOMOUNT_MODEL_KEY`。每个入口完成实际人工试验后，可用 `--operator-log events.json` 合并操作员记录。文件按入口列出事件字符串数组，例如 `{"mcp":["手动纠正一次证据文件选择"]}`。未提交记录的入口保留“未测”。固定脚本的 API 调用次数只表示自动操作。当前 Windows 结果只覆盖三条可运行路径的固定脚本，真实挂载、独立模型会话、人工纠错和第二台机器均尚无实测值。
