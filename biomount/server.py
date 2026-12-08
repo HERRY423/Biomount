@@ -31,14 +31,15 @@ SKILLS_EXT = "io.modelcontextprotocol/skills"
 INSTRUCTIONS = (
     "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
     "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature (PubMed). "
-    "If a tool answers BIOMOUNT_PENDING, call it again with identical arguments after a few seconds."
+    "If a tool answers BIOMOUNT_PENDING, retry with identical arguments after retry_after_s seconds."
 )
 
 
 class RpcError(Exception):
-    def __init__(self, code: int, message: str):
+    def __init__(self, code: int, message: str, data=None):
         super().__init__(message)
         self.code = code
+        self.data = data
 
 
 def log(*a):
@@ -52,19 +53,22 @@ def _tool_error(message: str) -> dict:
     return {"isError": True, "content": [{"type": "text", "text": redact_credentials(message)}]}
 
 
-def call_tool(name: str, arguments: dict, deadline: float | None) -> dict:
+def call_tool(name: str, arguments: dict, deadline: float | None, project=None) -> dict:
     tool = TOOLS.get(name)
     if tool is None:
         raise RpcError(-32602, f"unknown tool: {name}")
     ctx = start_call(deadline)
     try:
         args = dict(arguments or {})
+        if project is not None and "build" in tool.properties:
+            args.setdefault("build", project.assembly)
         wrap_text = args.pop("with_provenance", False)
         if not isinstance(wrap_text, bool):
             raise ToolInputError("--with_provenance must be a boolean")
         out = tool.fn(args)
     except Pending as exc:
-        return _tool_error(str(exc))
+        return {**_tool_error(str(exc)), "_meta": {"biomount/status": "pending",
+                "retry_after_s": exc.retry_after_s, "sources": exc.sources}}
     except ToolInputError as exc:
         return _tool_error(f"invalid input: {exc}")
     except NotFound as exc:
@@ -116,7 +120,7 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
     if method == "tools/call":
         if snapshot:
             raise RpcError(-32601, "offline snapshot provides resources only")
-        return call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s)
+        return call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project=project)
     if method == "resources/list":
         return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
     if method == "resources/templates/list":
@@ -130,7 +134,8 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
         except ResourceNotFound as exc:
             raise RpcError(-32002, f"resource not found: {exc}") from None
         except Pending as exc:
-            raise RpcError(-32603, str(exc)) from None
+            raise RpcError(-32603, str(exc), {"status": "pending", "retry_after_s": exc.retry_after_s,
+                                             "sources": exc.sources}) from None
         except (NotFound, UpstreamError) as exc:
             raise RpcError(-32603, f"upstream error: {exc}") from None
         except (OSError, ValueError) as exc:
@@ -149,7 +154,10 @@ def serve_stdio(*, snapshot=None, project=None) -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     out_lock = threading.Lock()
-    pool = ThreadPoolExecutor(max_workers=max(4, CONFIG.workers), thread_name_prefix="biomount-rpc")
+    slots = max(4, CONFIG.workers)
+    slow_slots = slots // 2
+    slow_pool = ThreadPoolExecutor(max_workers=slow_slots, thread_name_prefix="biomount-rpc-upstream")
+    pool = ThreadPoolExecutor(max_workers=slots - slow_slots, thread_name_prefix="biomount-rpc")
     client_version = [None]
     stdout = sys.stdout
 
@@ -166,10 +174,26 @@ def serve_stdio(*, snapshot=None, project=None) -> None:
                                      snapshot=snapshot, project=project)
         except RpcError as exc:
             reply["error"] = {"code": exc.code, "message": redact_credentials(str(exc))}
+            if exc.data is not None:
+                reply["error"]["data"] = exc.data
         except Exception as exc:  # noqa: BLE001
             log("request failed:", traceback.format_exc())
             reply["error"] = {"code": -32603, "message": redact_credentials(f"internal error: {exc!r}")}
         send(reply)
+
+    def dispatch(req):
+        if not isinstance(req, dict) or "method" not in req or "id" not in req:
+            return
+        method = req["method"]
+        params = req.get("params") if isinstance(req.get("params"), dict) else {}
+        if method in ("initialize", "ping", "tools/list", "resources/list", "skills/list", "resources/templates/list"):
+            work(req)
+            return
+        slow_tool = method == "tools/call" and params.get("name") in (
+            "variant_annotate", "gnomad_variant", "gnomad_constraint", "clinvar_search", "pubmed_search")
+        slow_resource = method == "resources/read" and not snapshot and str(params.get("uri")).startswith(
+            ("bio://gene/", "bio://project/", "bio://about/releases.json"))
+        (slow_pool if slow_tool or slow_resource else pool).submit(work, req)
 
     mode = f"{len(TOOLS)} tools, {len(CONFIG.genes)} panel genes"
     if snapshot:
@@ -188,14 +212,8 @@ def serve_stdio(*, snapshot=None, project=None) -> None:
             continue
         if isinstance(req, list):  # batches are not used by mcpfs; answer each element
             for r in req:
-                if isinstance(r, dict) and "id" in r and "method" in r:
-                    pool.submit(work, r)
+                dispatch(r)
             continue
-        if "method" not in req or "id" not in req:
-            continue  # notification or a response to us; nothing to do
-        if req["method"] in ("initialize", "ping", "tools/list", "resources/list", "skills/list",
-                             "resources/templates/list"):
-            work(req)  # cheap and order-sensitive: answer inline
-        else:
-            pool.submit(work, req)
+        dispatch(req)
+    slow_pool.shutdown(wait=True)
     pool.shutdown(wait=True)

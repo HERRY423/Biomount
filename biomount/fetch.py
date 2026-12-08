@@ -2,7 +2,7 @@
 
 mcpfs gives every MCP request a hard 5 s budget. Several public bioinformatics APIs
 (Ensembl VEP, gnomAD GraphQL) routinely need longer. Every upstream request
-therefore runs on a shared thread pool:
+therefore runs on an upstream-specific worker pool:
 
 * the caller waits until its per-call deadline (``BIOMOUNT_DEADLINE``, default 4 s);
 * if the request has not finished, the call fails with :class:`Pending`, but the
@@ -16,42 +16,56 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable
 
 from . import __version__
 from .config import CONFIG
+from .sources import NCBI_HOST, PUBLIC_POST_FIELDS, allowed_query, ensembl_release, entrez_info, public_url
+from .upstreams import UPSTREAMS
 
 USER_AGENT = f"biomount/{__version__} (+https://github.com/openai/mcpfs; MCP bio database mount)"
 PENDING_MARK = "BIOMOUNT_PENDING"
 
 
-def public_url(url: str) -> str:
-    """Remove NCBI credentials and contact details from recorded URLs."""
-    parts = urllib.parse.urlsplit(url)
-    pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-    safe = [(key, value) for key, value in pairs if key.lower() not in {"api_key", "email"}]
-    if len(safe) == len(pairs) and parts.username is None:
-        return url
-    netloc = parts.netloc.rsplit("@", 1)[-1]
-    return parts._replace(netloc=netloc, query=urllib.parse.urlencode(safe)).geturl()
+@dataclass(frozen=True)
+class Secret:
+    value: str = field(repr=False)
 
 
-def redact_credentials(text: str) -> str:
-    for value in (CONFIG.ncbi_api_key, CONFIG.contact_email):
-        if value:
-            for form in {value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value)}:
-                text = text.replace(form, "[redacted]")
+def _secret_forms(values):
+    forms = set()
+    for value in filter(None, values):
+        if value.lower().startswith(("bearer ", "basic ")):
+            forms.add(value.split(" ", 1)[1])
+        forms.update((value, json.dumps(value, ensure_ascii=True)[1:-1]))
+        for encoded in (urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value)):
+            forms.update((encoded, re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), encoded)))
+    forms.discard("")
+    return forms
+
+
+def _private_url_values(url):
+    p = urllib.parse.urlsplit(url)
+    return [p.username, p.password, p.fragment, *(v for k, v in urllib.parse.parse_qsl(p.query)
+                                                if k not in allowed_query(url))]
+
+
+def redact_credentials(text: str, values=()) -> str:
+    for form in sorted(_secret_forms((CONFIG.ncbi_api_key, CONFIG.contact_email, *values)), key=len, reverse=True):
+        text = text.replace(form, "[redacted]")
     return text
 
 
@@ -68,10 +82,11 @@ class Pending(Exception):
 
     def __init__(self, sources: list[str]):
         self.sources = sources
+        self.retry_after_s = UPSTREAMS.retry_after(sources)
         super().__init__(
             f"{PENDING_MARK}: upstream still answering ({', '.join(sources)}). "
             "The request continues in the background and its result will be cached; "
-            "re-run the same command in a few seconds (or use scripts/bioretry)."
+            f"retry_after_s={self.retry_after_s}. Re-run the same command (or use scripts/bioretry)."
         )
 
 
@@ -82,6 +97,7 @@ class Cache:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._failures = OrderedDict()
         self._db = sqlite3.connect(str(path), check_same_thread=False, timeout=10)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA secure_delete=ON")
@@ -89,40 +105,48 @@ class Cache:
             "CREATE TABLE IF NOT EXISTS http (key TEXT PRIMARY KEY, url TEXT, "
             "fetched REAL, body BLOB)"
         )
+        self._db.execute("CREATE TABLE IF NOT EXISTS http_versions (key TEXT PRIMARY KEY, versions TEXT NOT NULL)")
         self._db.commit()
         self._redact_old_urls()
 
     def _redact_old_urls(self) -> None:
+        # Upgrade existing databases once. Unrecognised parameters have no public default.
+        if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
         with self._db:
-            old = self._db.execute(
-                "SELECT key, url FROM http WHERE lower(url) LIKE '%api_key=%' "
-                "OR lower(url) LIKE '%email=%' OR url LIKE '%@%'"
-            ).fetchall()
-            updates = []
-            for key, url in old:
-                safe = public_url(url)
+            self._db.execute("BEGIN IMMEDIATE")
+            if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+                return
+            for key, url, body in self._db.execute("SELECT key, url, body FROM http"):
+                private = _private_url_values(url) + [CONFIG.ncbi_api_key, CONFIG.contact_email]
+                if any(v.encode() in body for v in _secret_forms(private)):
+                    self._db.execute("DELETE FROM http WHERE key = ?", (key,))
+                    continue
+                safe = redact_credentials(public_url(url), private)
                 if safe != url:
-                    updates.append((safe, key))
-            self._db.executemany("UPDATE http SET url = ? WHERE key = ?", updates)
-        if updates:
-            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    self._db.execute("UPDATE http SET url = ? WHERE key = ?", (safe, key))
+            self._db.execute("PRAGMA user_version=1")
+        self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get(self, key: str, ttl: float):
         with self._lock:
             row = self._db.execute(
-                "SELECT fetched, body FROM http WHERE key = ?", (key,)
+                "SELECT fetched, body, versions FROM http LEFT JOIN http_versions USING (key) WHERE key = ?", (key,)
             ).fetchone()
         if row and time.time() - row[0] <= ttl:
-            return row[0], row[1]
+            return row[0], row[1], json.loads(row[2]) if row[2] else {}
         return None
 
-    def put(self, key: str, url: str, body: bytes) -> float:
+    def put(self, key: str, url: str, body: bytes, versions=None) -> float:
         now = time.time()
-        with self._lock:
+        with self._lock, self._db:
             self._db.execute(
                 "INSERT OR REPLACE INTO http VALUES (?, ?, ?, ?)", (key, public_url(url), now, body)
             )
-            self._db.commit()
+            if versions:
+                self._db.execute("INSERT OR REPLACE INTO http_versions VALUES (?, ?)", (key, json.dumps(versions)))
+            else:
+                self._db.execute("DELETE FROM http_versions WHERE key = ?", (key,))
         return now
 
     def stats(self) -> dict:
@@ -131,6 +155,24 @@ class Cache:
                 "SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM http"
             ).fetchone()
         return {"entries": n, "bytes": size}
+
+    def remember_failure(self, key, exc):
+        # A mounted caller may already have received PENDING. Keep the terminal
+        # outcome long enough for its next retry without persisting error bodies.
+        with self._lock:
+            self._failures[key] = (time.monotonic() + 65, type(exc), str(exc))
+            self._failures.move_to_end(key)
+            if len(self._failures) > 256:
+                self._failures.popitem(last=False)
+
+    def check_failure(self, key):
+        with self._lock:
+            entry = self._failures.get(key)
+            if entry:
+                expires, error_type, message = entry
+                if time.monotonic() < expires:
+                    raise error_type(message)
+                del self._failures[key]
 
 
 _cache: Cache | None = None
@@ -155,6 +197,7 @@ class CallContext:
     deadline: float | None  # monotonic; None = wait indefinitely (CLI / warm-up)
     sources: list[dict] = field(default_factory=list)
     capture: Callable[[str, bytes], None] | None = None
+    data_versions: dict = field(default_factory=dict)
 
     def remaining(self) -> float | None:
         if self.deadline is None:
@@ -166,6 +209,7 @@ class CallContext:
             "server": f"biomount {__version__}",
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sources": self.sources,
+            "data_versions": dict(self.data_versions),
         }
 
 
@@ -188,7 +232,6 @@ def start_call(deadline_s: float | None, capture=None) -> CallContext:
 
 # ---------------------------------------------------------------------- requests
 
-_pool = ThreadPoolExecutor(max_workers=CONFIG.workers, thread_name_prefix="biomount-http")
 _inflight: dict[str, Future] = {}
 _inflight_lock = threading.Lock()
 _rate_lock = threading.Lock()
@@ -197,49 +240,108 @@ _last_ncbi = [0.0]
 
 @dataclass
 class Request:
-    url: str
+    url: str = field(repr=False)
     source: str  # human-readable source name, e.g. "Ensembl REST"
-    body: bytes | None = None
-    headers: dict = field(default_factory=dict)
+    body: bytes | None = field(default=None, repr=False)
+    headers: dict = field(default_factory=dict, repr=False)
     ttl: float | None = None  # seconds; None = CONFIG.cache_ttl_s
     parse: str = "json"  # json | text
+    secrets: dict[str, Secret] = field(default_factory=dict, repr=False)
+    secret_headers: dict[str, Secret] = field(default_factory=dict, repr=False)
+    version: str | None = None  # release-dependent cache partition (e.g. ClinVar counts)
+
+    def __post_init__(self):
+        parts = urllib.parse.urlsplit(self.url)
+        if parts.scheme == "https" and parts.netloc == NCBI_HOST:
+            auth = {"api_key": CONFIG.ncbi_api_key, "email": CONFIG.contact_email}
+            self.secrets = {**{k: Secret(v) for k, v in auth.items() if v}, **self.secrets}
+        if (self.secrets or self.secret_headers) and (parts.scheme != "https" or parts.username is not None):
+            raise ValueError("secret injection requires an HTTPS origin without userinfo")
+        if any(k.lower() not in {"accept", "content-type"} for k in self.headers):
+            raise ValueError("use secret_headers for private HTTP headers")
+        if any(not isinstance(v, Secret) for v in (*self.secrets.values(), *self.secret_headers.values())):
+            raise TypeError("request credentials must be Secret values")
+
+    def private_values(self):
+        return [s.value for s in (*self.secrets.values(), *self.secret_headers.values())] + _private_url_values(self.url)
+
+    def wire_url(self):
+        if not self.secrets:
+            return self.url
+        parts = urllib.parse.urlsplit(self.url)
+        pairs = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+                 if k not in self.secrets]
+        pairs.extend((name, secret.value) for name, secret in self.secrets.items())
+        return parts._replace(query=urllib.parse.urlencode(pairs)).geturl()
+
+    @property
+    def recorded_url(self):
+        return redact_credentials(public_url(self.url), self.private_values())
+
+    def check_response(self, body):
+        if any(v.encode() in body for v in _secret_forms([*self.private_values(), CONFIG.ncbi_api_key, CONFIG.contact_email])):
+            raise UpstreamError(f"{self.source}: response contains private request data and cannot be archived")
 
     @property
     def key(self) -> str:
         h = hashlib.sha256()
-        h.update(public_url(self.url).encode())
+        # Include every scientific parameter, even those excluded from public metadata.
+        # Transport credentials are injected later and do not affect these public databases' responses.
+        h.update(self.url.encode())
         h.update(b"\0")
         h.update(self.body or b"")
         h.update(b"\0")
         h.update(self.parse.encode())
+        if self.version is not None:
+            h.update(b"\0release\0" + self.version.encode())
+        if self.headers:
+            h.update(b"\0headers\0" + json.dumps(self.http_headers(public=True), sort_keys=True).encode())
+        scoped = {k: v.value for k, v in self.secrets.items()
+                  if not (urllib.parse.urlsplit(self.url).netloc == NCBI_HOST and k in ("api_key", "email"))}
+        if scoped or self.secret_headers:
+            # New authenticated providers may return different evidence for different credentials.
+            h.update(b"\0scope\0" + json.dumps([scoped, {k.lower(): v.value for k, v in self.secret_headers.items()}],
+                                                sort_keys=True).encode())
         return h.hexdigest()
 
     def provenance(self, fetched: float, cached: bool, body: bytes) -> dict:
         source = {
             "name": self.source,
-            "url": public_url(self.url),
+            "url": self.recorded_url,
             "method": "POST" if self.body is not None else "GET",
             "retrieved_at": datetime.fromtimestamp(fetched, timezone.utc).isoformat(timespec="seconds"),
             "from_cache": cached,
             "response_sha256": hashlib.sha256(body).hexdigest(),
         }
-        source["headers"] = {key: value for key, value in self.http_headers().items()
-                             if key in {"accept", "content-type"}}
+        source["headers"] = self.http_headers(public=True)
+        if self.secrets or self.secret_headers:
+            source["credential_names"] = sorted(set(self.secrets) | set(self.secret_headers))
         if self.body is not None:
-            source["body"] = redact_credentials(self.body.decode("utf-8"))
+            # Only the protocols used by the registered POST adapters publish their request bodies.
+            fields = PUBLIC_POST_FIELDS.get(self.source)
+            source["request_sha256"] = hashlib.sha256(self.body).hexdigest()
+            if fields:
+                payload = json.loads(self.body)
+                if isinstance(payload, dict) and payload.keys() <= fields:
+                    source["body"] = redact_credentials(self.body.decode("utf-8"), self.private_values())
+        if self.version is not None:
+            source["release"] = self.version
         return source
 
-    def http_headers(self) -> dict:
+    def http_headers(self, public=False) -> dict:
         headers = {"user-agent": USER_AGENT, "accept": "application/json"}
         headers.update({key.lower(): value for key, value in self.headers.items()})
         if self.body is not None:
             headers.setdefault("content-type", "application/json")
+        if public:
+            return {k: redact_credentials(v, self.private_values()) for k, v in headers.items()
+                    if k in {"accept", "content-type"}}
         return headers
 
 
 def _throttle(url: str) -> None:
     # NCBI E-utilities: 3 requests/s without an API key, 10/s with one.
-    if "eutils.ncbi.nlm.nih.gov" not in url:
+    if urllib.parse.urlsplit(url).hostname != NCBI_HOST:
         return
     interval = 0.11 if CONFIG.ncbi_api_key else 0.35
     with _rate_lock:
@@ -249,17 +351,30 @@ def _throttle(url: str) -> None:
         _last_ncbi[0] = time.monotonic()
 
 
-def _http(req: Request) -> bytes:
+@dataclass
+class HttpResponse:
+    body: bytes
+    versions: dict
+
+
+def _http(req: Request) -> HttpResponse:
     headers = req.http_headers()
     last: Exception | None = None
     for attempt in range(3):
         _throttle(req.url)
-        r = urllib.request.Request(req.url, data=req.body, headers=headers)
+        r = urllib.request.Request(req.wire_url(), data=req.body, headers=headers)
+        for name, secret in req.secret_headers.items():
+            r.add_unredirected_header(name, secret.value)
         try:
             with urllib.request.urlopen(r, timeout=CONFIG.http_timeout_s) as resp:
-                return resp.read()
+                versions = {}
+                if urllib.parse.urlsplit(req.url).hostname == "rest.uniprot.org":
+                    release = resp.headers.get("X-UniProt-Release", "")
+                    if re.fullmatch(r"\d{4}_\d{2}", release):
+                        versions["uniprot_release"] = release
+                return HttpResponse(resp.read(), versions)
         except urllib.error.HTTPError as exc:
-            detail = redact_credentials(exc.read().decode("utf-8", "replace"))[:500]
+            detail = redact_credentials(exc.read().decode("utf-8", "replace"), req.private_values())[:500]
             missing_ensembl_id = exc.code == 400 and req.source == "Ensembl REST" and "not found" in detail.lower()
             if exc.code == 404 or missing_ensembl_id:
                 raise NotFound(f"{req.source}: HTTP {exc.code}: {detail.strip()}") from None
@@ -274,17 +389,31 @@ def _http(req: Request) -> bytes:
             if attempt < 2:
                 time.sleep(1.0 + attempt)
                 continue
-    raise UpstreamError(f"{req.source}: {redact_credentials(str(last))}")
+    raise UpstreamError(f"{req.source}: {redact_credentials(str(last), req.private_values())}")
 
 
 def _run(req: Request):
+    local = cache()
+    key = req.key
     try:
-        body = _http(req)
-        fetched = cache().put(req.key, req.url, body)
-        return fetched, body
+        response = _http(req)
+        body, versions = (response.body, response.versions) if isinstance(response, HttpResponse) else (response, {})
+        req.check_response(body)
+        if req.parse == "json":
+            data = _decode(req, body)
+            if req.source == "gnomAD GraphQL" and isinstance(data, dict) and data.get("errors"):
+                messages = [e.get("message", "") for e in data["errors"]]
+                missing = r"(?:variant|gene)(?: [\w.-]+)? not found(?: in selected subset)?\.?"
+                if not all(re.fullmatch(missing, msg.strip(), re.I) for msg in messages):
+                    raise UpstreamError("gnomAD: " + redact_credentials("; ".join(messages), req.private_values()))
+        fetched = local.put(key, req.recorded_url, body, versions)
+        return fetched, body, versions
+    except UpstreamError as exc:
+        local.remember_failure(key, exc)
+        raise
     finally:
         with _inflight_lock:
-            _inflight.pop(req.key, None)
+            _inflight.pop(key, None)
 
 
 def _decode(req: Request, body: bytes):
@@ -292,25 +421,31 @@ def _decode(req: Request, body: bytes):
         return body.decode("utf-8", "replace")
     try:
         return json.loads(body)
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise UpstreamError(f"{req.source}: invalid JSON ({exc})") from None
 
 
 def submit(req: Request) -> Future | tuple:
-    """Return the cached (fetched, body) tuple, or an in-flight future."""
+    """Return the cached timestamp, raw response and versions, or an in-flight future."""
     ttl = CONFIG.cache_ttl_s if req.ttl is None else req.ttl
-    hit = cache().get(req.key, ttl)
+    local, key = cache(), req.key
+    hit = local.get(key, ttl)
     if hit is not None:
         return hit
     with _inflight_lock:
-        fut = _inflight.get(req.key)
+        fut = _inflight.get(key)
         if fut is None:
-            fut = _pool.submit(_run, req)
-            _inflight[req.key] = fut
+            local.check_failure(key)
+            # A worker may have populated the cache between our first read and this lock.
+            hit = local.get(key, ttl)
+            if hit is not None:
+                return hit
+            fut = UPSTREAMS.submit(req.source, _run, req)
+            _inflight[key] = fut
     return fut
 
 
-def fetch_many(reqs: list[Request]) -> list:
+def _fetch_many(reqs: list[Request]) -> list:
     """Fetch several requests in parallel within the current call's deadline."""
     ctx = current()
     handles = [submit(r) for r in reqs]
@@ -318,15 +453,25 @@ def fetch_many(reqs: list[Request]) -> list:
     for req, h in zip(reqs, handles):
         if isinstance(h, Future):
             try:
-                fetched, body = h.result(timeout=ctx.remaining())
+                fetched, body, versions = h.result(timeout=ctx.remaining())
                 cached = False
             except FutureTimeout:
                 pending.append(req.source)
                 results.append(None)
                 continue
         else:
-            (fetched, body), cached = h, True
+            (fetched, body, versions), cached = h, True
+            req.check_response(body)
         source = req.provenance(fetched, cached, body)
+        if versions:
+            source["data_versions"] = versions
+            for key, value in versions.items():
+                # Preserve evidence of mixed releases across multiple projections.
+                previous = ctx.data_versions.get(key)
+                if previous is None or previous == value:
+                    ctx.data_versions[key] = value
+                else:
+                    ctx.data_versions[key] = sorted(set(previous if isinstance(previous, list) else [previous]) | {value})
         if ctx.capture is not None:
             ctx.capture(source["response_sha256"], body)
         ctx.sources.append(source)
@@ -334,6 +479,50 @@ def fetch_many(reqs: list[Request]) -> list:
     if pending:
         raise Pending(sorted(set(pending)))
     return results
+
+
+def _release_probe(req):
+    parts = urllib.parse.urlsplit(req.url)
+    if req.source in ("Ensembl REST", "Ensembl VEP"):
+        for base in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url):
+            if req.url.startswith(base + "/") and req.url != base + "/info/data":
+                return "ensembl_release", Request(base + "/info/data", "Ensembl REST", ttl=86400,
+                                                   headers={"Content-Type": "application/json"})
+    if parts.hostname == NCBI_HOST and not parts.path.endswith("/einfo.fcgi"):
+        db = urllib.parse.parse_qs(parts.query).get("db", [None])[0]
+        if db in ("clinvar", "pubmed"):
+            return db + "_last_update", Request(ncbi("einfo.fcgi", db=db, retmode="json"),
+                                                 f"NCBI {db}", ttl=86400)
+    return None
+
+
+def _observed_release(key, req):
+    try:
+        data, = _fetch_many([req])
+    except UpstreamError:
+        return None
+    if key == "ensembl_release":
+        return ensembl_release(data)
+    return entrez_info(data).get("lastupdate")
+
+
+def fetch_many(reqs: list[Request]) -> list:
+    ctx = current()
+    resolved = []
+    for req in reqs:
+        probe = _release_probe(req)
+        if probe is not None:
+            key, metadata_req = probe
+            if key not in ctx.data_versions:
+                ctx.data_versions[key] = _observed_release(key, metadata_req)
+            stamp = ctx.data_versions[key]
+            if stamp is None:
+                # Keep unstamped data out of known releases' partitions.
+                req = replace(req, ttl=min(86400, CONFIG.cache_ttl_s if req.ttl is None else req.ttl))
+            else:
+                req = replace(req, version=str(stamp))
+        resolved.append(req)
+    return _fetch_many(resolved)
 
 
 def fetch(req: Request):
@@ -370,9 +559,12 @@ def parallel(*fns):
     out, pending = [], []
     for f in futs:
         try:
-            out.append(f.result())
+            out.append(f.result(timeout=ctx.remaining()))
         except Pending as exc:
             pending += exc.sources
+            out.append(None)
+        except FutureTimeout:
+            pending.append("resource aggregation")
             out.append(None)
         except Exception as exc:  # noqa: BLE001 - surfaced to caller as a value
             out.append(exc)
@@ -391,10 +583,6 @@ def q(base: str, **params) -> str:
 
 def ncbi(endpoint: str, **params) -> str:
     params.setdefault("tool", "biomount")
-    if CONFIG.contact_email:
-        params.setdefault("email", CONFIG.contact_email)
-    if CONFIG.ncbi_api_key:
-        params.setdefault("api_key", CONFIG.ncbi_api_key)
     return q(f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/{endpoint}", **params)
 
 

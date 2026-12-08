@@ -46,6 +46,8 @@ class Config:
     http_timeout_s = _float("BIOMOUNT_HTTP_TIMEOUT", 60.0)  # background fetches may run longer
     cache_dir = Path(os.environ.get("BIOMOUNT_CACHE_DIR", Path.home() / ".cache" / "biomount"))
     cache_ttl_s = _float("BIOMOUNT_CACHE_TTL_DAYS", 7.0) * 86400
+    clinvar_counts_ttl_s = _float("BIOMOUNT_CLINVAR_COUNTS_TTL_DAYS", 7.0) * 86400
+    clinvar_index = os.environ.get("BIOMOUNT_CLINVAR_INDEX")
     genes = _genes()
     ncbi_api_key = os.environ.get("NCBI_API_KEY", "")
     contact_email = os.environ.get("BIOMOUNT_EMAIL", "")

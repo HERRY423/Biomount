@@ -1,0 +1,10 @@
+Biomount
+
+The Apache License in LICENSE applies to the Biomount software. Database
+records and third-party annotations carry their providers' terms.
+
+Provider policies and citation guidance for MyGene.info, Ensembl / VEP,
+UniProtKB, ClinVar, gnomAD, RCSB PDB, AlphaFold DB, Reactome, PubChem and
+PubMed are listed in biomount/source-notices.tsv. A frozen manifest includes
+the entries corresponding to its captured sources, including attribution
+links for anyone redistributing the evidence.

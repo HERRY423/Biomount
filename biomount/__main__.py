@@ -4,6 +4,7 @@
     biomount serve
     biomount tools               # list tools
     biomount call TOOL --key value ... | 'JSON'   # run a tool directly, no 5 s deadline
+    biomount call TOOL --wait SECONDS --key value   # bounded wait, exit 75 on timeout
     biomount read URI            # read a resource directly
     biomount freeze --store DIR [--genes GENE ...]
     biomount verify DIRECTORY [--expect SHA256]
@@ -12,6 +13,8 @@
     biomount list [--project FILE | --snapshot DIRECTORY]
     biomount freeze --store DIR --project FILE
     biomount warm [GENE ...]     # prefetch gene dossiers into the cache
+    biomount warm --project FILE # prefetch every selected resource group
+    biomount index-clinvar --input variant_summary.txt.gz --output counts.sqlite
     biomount check               # reachability/latency of every upstream
 """
 
@@ -19,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -58,6 +63,42 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv.pop(0) if argv else "serve"
 
+    if cmd in ("call", "read"):
+        limit = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        limit.add_argument("--wait", type=float)
+        wait, argv = limit.parse_known_args(argv)
+        if wait.wait is not None:
+            if not math.isfinite(wait.wait) or wait.wait <= 0:
+                limit.error("--wait must be a finite, positive number of seconds")
+            # A Python interpreter joins its HTTP workers on exit. Supervise the CLI
+            # process so a slow socket cannot extend the workflow's wall-clock budget.
+            try:
+                child = subprocess.run([sys.executable, "-m", "biomount", cmd, *argv],
+                                       capture_output=True, timeout=wait.wait)
+            except subprocess.TimeoutExpired:
+                print(f"BIOMOUNT_PENDING: CLI wait budget of {wait.wait:g}s expired. "
+                      "Retry with a longer --wait or prefetch with biomount warm.", file=sys.stderr)
+                return 75
+            for stream, data in ((sys.stdout, child.stdout), (sys.stderr, child.stderr)):
+                if hasattr(stream, "buffer"):
+                    stream.buffer.write(data)
+                else:
+                    stream.write(data.decode("utf-8", "replace"))
+            return child.returncode
+
+    if cmd == "index-clinvar":
+        from .clinvar_index import build_index
+        parser = argparse.ArgumentParser(prog="biomount index-clinvar")
+        parser.add_argument("--input", required=True)
+        parser.add_argument("--output", required=True)
+        opts = parser.parse_args(argv)
+        try:
+            print(json.dumps(build_index(opts.input, opts.output), indent=2))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(f"biomount: {exc}", file=sys.stderr)
+            return 1
+
     if cmd in ("serve", "stdio", "read", "list", "freeze", "verify"):
         from .config import CONFIG
         from .fetch import UpstreamError, start_call
@@ -95,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
             project = Project.load(project_path) if project_path else None
             if cmd == "freeze":
                 genes = None if project else (opts.genes or CONFIG.genes)
-                print(json.dumps(freeze(opts.store, genes, project=project), indent=2))
+                receipt = freeze(opts.store, genes, project=project)
+                print(json.dumps(receipt, indent=2))
+                if receipt["source_providers"]:
+                    print("Raw source evidence from " + ", ".join(receipt["source_providers"])
+                          + ". Review manifest.json source_notices before redistribution.", file=sys.stderr)
                 return 0
             snapshot = Snapshot(snapshot_path) if snapshot_path else None
             if cmd == "list":
@@ -151,27 +196,55 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(res["content"][0]["text"])
             if not res["content"][0]["text"].endswith("\n"):
                 print()
+        if res.get("_meta", {}).get("biomount/status") == "pending":
+            return 75
         return 1 if res.get("isError") else 0
 
     if cmd == "warm":
         from .config import CONFIG
         from .fetch import start_call
-        from .resources import read_resource
+        from .projects import Project, acquire
 
-        genes = [g.upper() for g in argv] or CONFIG.genes
+        parser = argparse.ArgumentParser(prog="biomount warm")
+        parser.add_argument("--project")
+        parser.add_argument("genes", nargs="*")
+        opts = parser.parse_args(argv)
+        if opts.genes and opts.project:
+            parser.error("choose either positional genes or --project")
+        project_file = opts.project or (os.environ.get("BIOMOUNT_PROJECT") if not opts.genes else None)
+        try:
+            project = Project.load(project_file) if project_file else None
+        except (ValueError, OSError) as exc:
+            print(f"biomount: {exc}", file=sys.stderr)
+            return 1
+        if project:
+            work = [(kind, key) for kind, key, _ in project.groups()]
+        else:
+            work = [("gene", g.upper()) for g in (opts.genes or CONFIG.genes)]
 
-        def one(g):
-            t = time.time()
+        def one(group):
+            kind, key = group
+            t = time.monotonic()
+            start_call(None)
             try:
-                read_resource(f"bio://gene/{g}/record.json", start_call(None))
-                return g, "ok", time.time() - t
+                value = acquire(kind, key, project.assembly if project else "GRCh38")
+                failures = []
+                if kind == "releases":
+                    failures = value.get("errors", [])
+                elif kind == "gene":
+                    failures = [name for name, entry in value["components"].items()
+                                if entry["status"] in ("upstream_error", "error")]
+                status = "error: " + ", ".join(failures) if failures else "ok"
             except Exception as exc:  # noqa: BLE001
-                return g, f"error: {exc}", time.time() - t
+                status = f"error: {exc}"
+            return kind, key, status, time.monotonic() - t
 
+        failed = False
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for g, status, dt in pool.map(one, genes):
-                print(f"{g:10s} {status} ({dt:.1f}s)", flush=True)
-        return 0
+            for kind, key, status, dt in pool.map(one, work):
+                print(f"{kind} {key}  {status} ({dt:.1f}s)", flush=True)
+                failed |= status != "ok"
+        return int(failed)
 
     if cmd == "check":
         from .fetch import Request, start_call, fetch

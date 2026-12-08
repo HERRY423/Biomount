@@ -6,11 +6,11 @@
 #   bioretry cat $BIO/resources/bio/gene/GATA1/summary.md
 #   echo '{"variant":"rs113488022"}' | bioretry $BIO/tools/variant_annotate
 #
-# BIORETRY_TRIES (default 20) and BIORETRY_SLEEP (seconds, default 3) tune the loop.
+# BIORETRY_TRIES (default 20) and BIORETRY_SLEEP (overrides the server hint, fallback 3 s) tune the loop.
 set -uo pipefail
 (( $# )) || { echo "usage: bioretry COMMAND [ARGS...]" >&2; exit 2; }
 tries=${BIORETRY_TRIES:-20}
-pause=${BIORETRY_SLEEP:-3}
+override=${BIORETRY_SLEEP:-}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -24,8 +24,18 @@ for (( i = 1; i <= tries; i++ )); do
     "$@" >"$tmp/out" 2>"$tmp/err" </dev/null
   fi
   rc=$?
-  if (( rc != 0 )) && grep -qE 'BIOMOUNT_PENDING|Input/output error' "$tmp/out" "$tmp/err"; then
-    (( i < tries )) && { echo "bioretry: pending, attempt $i/$tries; retrying in ${pause}s" >&2; sleep "$pause"; continue; }
+  if (( rc == 75 )) || { (( rc != 0 )) && grep -qE 'BIOMOUNT_PENDING:|Input/output error' "$tmp/out" "$tmp/err"; }; then
+    if (( i < tries )); then
+      pause=$override
+      if [[ -z $pause ]]; then
+        pause=$(sed -n 's/.*retry_after_s=\([0-9][0-9]*\).*/\1/p' "$tmp/out" "$tmp/err" | head -n 1)
+        [[ $pause =~ ^([1-9]|[1-5][0-9]|60)$ ]] || pause=3
+      fi
+      echo "bioretry: pending, attempt $i/$tries; retrying in ${pause}s" >&2
+      sleep "$pause"
+      continue
+    fi
+    if grep -q 'BIOMOUNT_PENDING:' "$tmp/out" "$tmp/err"; then rc=75; fi
   fi
   cat "$tmp/out"
   cat "$tmp/err" >&2

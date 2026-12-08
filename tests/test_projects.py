@@ -39,6 +39,8 @@ def test_project_freezes_fasta_and_variant_evidence(tmp_path):
     cache = fetch.Cache(tmp_path / "cache.sqlite")
     fasta = b">fixture\nAAAA\n"
     def fixture(req):
+        if req.url.endswith("/info/data"):
+            return b'{"releases":[113]}'
         if req.url.endswith(".fasta"):
             return fasta
         if req.url.endswith("/sequence/region/human"):
@@ -55,4 +57,5 @@ def test_project_freezes_fasta_and_variant_evidence(tmp_path):
     assert record["sha256"] == hashlib.sha256(fasta).hexdigest()
     annotation = json.loads(snap.read("variant/GRCh38/11-5227002-T-A/annotation.json")[1])
     assert annotation["results"][0]["annotation_status"] == "ref_mismatch"
-    assert len(annotation["provenance"]["sources"]) == 1
+    assert {s["url"].rsplit("/", 1)[-1] for s in annotation["provenance"]["sources"]} == {"data", "human"}
+    assert annotation["provenance"]["data_versions"]["ensembl_release"] == 113

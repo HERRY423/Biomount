@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .config import CONFIG
+from .assemblies import ToolInputError, assembly_name, gnomad_selection
 from .fetch import (
     NotFound,
     Request,
     UpstreamError,
+    current,
     fetch,
     fetch_many,
     ncbi,
@@ -24,10 +26,6 @@ from .fetch import (
     q,
     try_fetch,
 )
-
-
-class ToolInputError(ValueError):
-    """Invalid arguments supplied by the caller."""
 
 
 @dataclass
@@ -141,11 +139,9 @@ def int_arg(args, name, default, lo, hi) -> int:
 
 
 def ensembl(build: str | None) -> str:
-    if (build or "GRCh38").upper() == "GRCH37":
-        return CONFIG.ensembl_grch37_url
-    if (build or "GRCh38").upper() != "GRCH38":
-        raise ToolInputError("--build must be GRCh38 or GRCh37")
-    return CONFIG.ensembl_url
+    assembly = assembly_name(build)
+    current().data_versions["reference_assembly"] = assembly
+    return CONFIG.ensembl_grch37_url if assembly == "GRCh37" else CONFIG.ensembl_url
 
 
 UNIPROT_ACC = re.compile(
@@ -191,6 +187,7 @@ def _mygene_query(term: str) -> str:
 
 
 def gene_record(gene: str, build: str | None = None) -> dict:
+    base = ensembl(build)
     hits = fetch(
         Request(
             q(
@@ -214,11 +211,13 @@ def gene_record(gene: str, build: str | None = None) -> dict:
     if ensg:
         lookup = try_fetch(
             Request(
-                q(f"{ensembl(build)}/lookup/id/{ensg}", expand=1, mane=1),
+                q(f"{base}/lookup/id/{ensg}", expand=1, mane=1),
                 "Ensembl REST",
                 headers={"Content-Type": "application/json"},
             )
         )
+    if lookup and lookup.get("assembly_name") not in (None, assembly_name(build)):
+        raise UpstreamError("Ensembl gene record belongs to a different reference assembly")
     canonical, mane = None, []
     if lookup:
         for t in lookup.get("Transcript", []):
@@ -609,14 +608,14 @@ VEP_COLUMNS = [
     "input", "ref_check", "location", "allele_string", "variant_class", "most_severe_consequence",
     "allele", "gene_symbol", "transcript_id", "mane_select", "consequence", "impact", "hgvsc", "hgvsp",
     "sift", "polyphen", "existing_ids", "clinvar_significance", "gnomad_exomes_af", "gnomad_genomes_af",
-    "assembly", "annotation_status", "frequency_conflicts",
+    "assembly", "annotation_status", "frequency_conflicts", "reference_assembly", "gnomad_dataset",
 ]
 
 
 @tool(
     "variant_annotate",
     "Annotate human variants with Ensembl VEP: consequence, impact, HGVS c./p., MANE Select transcript, "
-    "SIFT/PolyPhen, existing IDs (dbSNP/COSMIC), ClinVar significance and gnomAD v4 exome/genome AF. "
+    "SIFT/PolyPhen, existing IDs (dbSNP/COSMIC), ClinVar significance and VEP-reported gnomAD AF. "
     "Accepts rsIDs (rs28934574), HGVS (NM_000546.6:c.743G>A, ENST00000269305.9:c.743G>A) or VCF-style "
     "chrom-pos-ref-alt (17-7674220-C-T); up to 200, comma-separated. VCF-style REF must match the "
     "reference genome to receive annotation. Check annotation_status for each row. Slow upstream: if it prints "
@@ -634,7 +633,8 @@ def variant_annotate(args):
     items = _split_variants(args.get("variant") or args.get("variants"))
     build = args.get("build")
     base = ensembl(build)
-    assembly = "GRCh37" if (build or "").upper() == "GRCH37" else "GRCh38"
+    assembly = assembly_name(build)
+    current().data_versions.update(frequency_source="Ensembl VEP", gnomad_dataset=None)
     opts = {"mane": 1, "canonical": 1, "hgvs": 1, "variant_class": 1, "numbers": 1,
             "af_gnomade": 1, "af_gnomadg": 1, "symbol": 1}
     if assembly == "GRCh37":
@@ -709,6 +709,9 @@ def variant_annotate(args):
         "input": it, "assembly": assembly, "ref_check": ref_checks.get(it),
         "annotation_status": "no_annotation", "transcripts": [],
     }])]
+    for row in rows:
+        # VEP does not identify its embedded gnomAD dataset in this response.
+        row.update(reference_assembly=assembly, gnomad_dataset=None)
     if (args.get("format") or "json") == "tsv":
         flat = [{**row, **tx} for row in rows for tx in (row["transcripts"] or [{}])]
         return to_tsv(flat, VEP_COLUMNS)
@@ -801,39 +804,59 @@ def _gnomad_id(v: str) -> tuple[str | None, str | None]:
     "on BIOMOUNT_PENDING re-run a few seconds later.",
     {
         "variant": {"type": "string", "description": "chrom-pos-ref-alt or rsID."},
-        "dataset": {"type": "string", "description": "gnomAD dataset id (gnomad_r4 default; gnomad_r2_1 for GRCh37)."},
+        "build": BUILD,
+        "dataset": {"type": "string", "description": "gnomAD small-variant dataset compatible with the requested assembly. A dataset supplied alone selects its native assembly."},
     },
     ["variant"],
     "gnomAD variant frequency",
 )
 def gnomad_variant(args):
     vid, rsid = _gnomad_id(need(args, "variant"))
-    ds = args.get("dataset") or CONFIG.gnomad_dataset
-    if not re.fullmatch(r"[a-z0-9_]+", ds):
-        raise ToolInputError("invalid --dataset")
+    assembly, ds = gnomad_selection(args.get("build"), args.get("dataset"))
+    current().data_versions.update(reference_assembly=assembly, gnomad_dataset=ds)
+    selection = {"dataset": ds, "reference_assembly": assembly, "gnomad_dataset": ds}
     sel = 'variantId: "%s"' % vid if vid else 'rsid: "%s"' % rsid
     pop = "ac an af homozygote_count filters faf95 { popmax popmax_population }"
-    query = "{ variant(%s, dataset: %s) { variant_id reference_genome rsids exome { %s } genome { %s } } }" % (sel, ds, pop, pop)
+    joint = "joint { ac an }" if ds.startswith("gnomad_r4") else ""
+    query = "{ variant(%s, dataset: %s) { variant_id reference_genome rsids exome { %s } genome { %s } %s } }" % (sel, ds, pop, pop, joint)
     data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
     if data.get("errors"):
         msg = "; ".join(e.get("message", "") for e in data["errors"])
-        if "not found" in msg.lower():
-            return {"variant": vid or rsid, "dataset": ds, "found": False, "message": msg}
+        if all(e.get("message", "").lower().strip(" .") in ("variant not found", "variant not found in selected subset",
+                                                            f"variant {vid or rsid} not found".lower())
+               for e in data["errors"]):
+            return {"variant": vid or rsid, **selection, "found": False, "message": msg}
         raise UpstreamError(f"gnomAD: {msg}")
-    v = (data.get("data") or {}).get("variant")
-    if not v:
-        return {"variant": vid or rsid, "dataset": ds, "found": False}
-    ac = sum((v.get(k) or {}).get("ac") or 0 for k in ("exome", "genome"))
-    an = sum((v.get(k) or {}).get("an") or 0 for k in ("exome", "genome"))
+    payload = data.get("data")
+    if not isinstance(payload, dict) or "variant" not in payload:
+        raise UpstreamError("gnomAD response omitted the requested variant field")
+    v = payload["variant"]
+    if v is None:
+        return {"variant": vid or rsid, **selection, "found": False}
+    if not isinstance(v, dict):
+        raise UpstreamError("gnomAD returned an invalid variant record")
+    if v.get("reference_genome") != assembly:
+        raise UpstreamError(f"gnomAD returned an unconfirmed or different reference genome (expected {assembly})")
+    if vid and v.get("variant_id") != vid:
+        raise UpstreamError("gnomAD returned a different variant from the requested coordinates/alleles")
+    if joint:
+        counts = v.get("joint") or {}
+        ac, an = counts.get("ac"), counts.get("an")
+        method = "gnomad_joint"
+    else:
+        groups = [v[k] for k in ("exome", "genome") if v.get(k)]
+        ac = sum(g["ac"] for g in groups) if groups and all(g.get("ac") is not None for g in groups) else None
+        an = sum(g["an"] for g in groups) if groups and all(g.get("an") is not None for g in groups) else None
+        method = "sum_of_reported_strata"
     return {
         "variant": v.get("variant_id"),
-        "dataset": ds,
+        **selection,
         "found": True,
         "reference_genome": v.get("reference_genome"),
         "rsids": v.get("rsids"),
         "exome": v.get("exome"),
         "genome": v.get("genome"),
-        "combined": {"ac": ac, "an": an, "af": (ac / an) if an else None},
+        "combined": {"ac": ac, "an": an, "af": (ac / an) if ac is not None and an else None, "method": method},
         "url": f"https://gnomad.broadinstitute.org/variant/{v.get('variant_id')}?dataset={ds}",
     }
 
@@ -850,9 +873,10 @@ def gnomad_constraint(args):
     gene = need(args, "gene").upper()
     if not re.fullmatch(r"[A-Z0-9\-\.]+", gene):
         raise ToolInputError("invalid gene symbol")
-    ref = "GRCh37" if (args.get("build") or "").upper() == "GRCH37" else "GRCh38"
+    ref = assembly_name(args.get("build"))
+    current().data_versions.update(reference_assembly=ref, gnomad_constraint_release=None)
     fields = "pli oe_lof oe_lof_lower oe_lof_upper oe_mis mis_z syn_z exp_lof obs_lof exp_mis obs_mis"
-    query = '{ gene(gene_symbol: "%s", reference_genome: %s) { gene_id symbol gnomad_constraint { %s } } }' % (gene, ref, fields)
+    query = '{ gene(gene_symbol: "%s", reference_genome: %s) { gene_id symbol reference_genome gnomad_constraint { %s } } }' % (gene, ref, fields)
     data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
     if data.get("errors"):
         messages = [e.get("message", "") for e in data["errors"]]
@@ -862,11 +886,14 @@ def gnomad_constraint(args):
         raise UpstreamError("gnomAD: " + "; ".join(messages))
     g = (data.get("data") or {}).get("gene") or {}
     c = g.get("gnomad_constraint") or {}
+    if c and g.get("reference_genome") != ref:
+        raise UpstreamError(f"gnomAD constraint record has an unconfirmed or different assembly (expected {ref})")
     return {
         "gene": g.get("symbol", gene),
         "found": bool(c),
         "ensembl_gene_id": g.get("gene_id"),
         "reference_genome": ref,
+        "gnomad_constraint_release": None,
         "pLI": c.get("pli"),
         "LOEUF": c.get("oe_lof_upper"),
         "oe_lof": c.get("oe_lof"),
@@ -876,7 +903,7 @@ def gnomad_constraint(args):
         "oe_mis": c.get("oe_mis"),
         "mis_z": c.get("mis_z"),
         "syn_z": c.get("syn_z"),
-        "note": "LOEUF < 0.6 (v4) / pLI >= 0.9 suggest LoF intolerance; interpret with gene context.",
+        "note": "Interpret constraint with its release, confidence interval and gene context.",
     }
 
 

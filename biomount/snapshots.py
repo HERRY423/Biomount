@@ -16,6 +16,7 @@ from . import __version__
 from .fetch import start_call
 from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
 from .resources import SKILLS, ResourceNotFound, list_skills
+from .sources import usage_notices
 
 FORMAT = "biomount.snapshot.v1"
 
@@ -79,8 +80,13 @@ class Snapshot:
                   if p.is_file() or p.is_symlink()}
         if actual != set(self.files) | {"manifest.json"}:
             raise ValueError("snapshot contains unlisted files")
+        record_versions = self.manifest.get("data_versions", {}).get("by_record")
+        if record_versions is not None and set(record_versions) != set(self.manifest["evidence"]):
+            raise ValueError("snapshot version index does not cover the evidence records")
         for path, sources in self.manifest["evidence"].items():
             record = json.loads(self.read(path)[1])
+            if record_versions is not None and record_versions[path] != record["provenance"].get("data_versions"):
+                raise ValueError(f"evidence version mismatch: {path}")
             hashes = {s["response_sha256"] for s in record["provenance"]["sources"]}
             if {f"sources/{h}.bin" for h in hashes} != set(sources):
                 raise ValueError(f"evidence index mismatch: {path}")
@@ -151,9 +157,10 @@ class SnapshotWriter:
         finally:
             ctx.capture = None
         self.observations[path] = sorted(ctx.sources, key=json_bytes)
-        stable = [{k: v for k, v in source.items() if k not in ("from_cache", "retrieved_at")}
+        stable = [{k: v for k, v in source.items() if k not in ("from_cache", "retrieved_at", "credential_names")}
                   for source in ctx.sources]
-        return result, {"server": f"biomount {__version__}", "sources": sorted(stable, key=json_bytes)}
+        return result, {"server": f"biomount {__version__}", "sources": sorted(stable, key=json_bytes),
+                        "data_versions": dict(ctx.data_versions)}
 
 
 def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
@@ -169,11 +176,17 @@ def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
         writer = SnapshotWriter(stage)
         writer.put("project.json", json_bytes(project.spec()), JSON)
         writer.put("evidence.json", json_bytes(project.evidence_index()), JSON)
-        evidence = {}
+        evidence, versions, record_versions, names = {}, {}, {}, set()
         for kind, key, files in project.groups():
             record = next(path for path in files if path.endswith(".json"))
             value, provenance = writer.observe(record, lambda: acquire(kind, key, project.assembly))
             provenance["data_origin"] = data_origin
+            if kind == "releases":
+                versions = {k: v for k, v in value.items() if k.endswith(("_release", "_last_update", "_version"))}
+                versions["reference_assembly"] = project.assembly
+                versions["gnomad_variant_default_dataset"] = value.get("gnomad_dataset")
+            names.update(s["name"] for s in provenance["sources"])
+            record_versions[record] = provenance["data_versions"]
             evidence[record] = sorted({f"sources/{s['response_sha256']}.bin" for s in provenance["sources"]})
             for path, mime in files.items():
                 writer.put(path, render(kind, key, path, value, provenance), mime)
@@ -182,6 +195,7 @@ def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
                 writer.put("skills/" + item["uri"][len("skill://"):], item["text"].encode(), item["mimeType"])
         manifest = {"format": FORMAT, "biomount_version": __version__, "project": project.name,
                     "assembly": project.assembly, "data_origin": data_origin, "evidence": evidence,
+                    "data_versions": {**versions, "by_record": record_versions}, "source_notices": usage_notices(names),
                     "skills": list_skills(), "files": writer.files}
         identifier = digest(json_bytes(manifest))
         manifest["snapshot_id"] = identifier
@@ -203,4 +217,5 @@ def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
         temp_receipt = Path(tmp) / "receipt.json"
         temp_receipt.write_bytes(json_bytes(capture))
         temp_receipt.replace(receipt)
-    return {"snapshot_id": identifier, "directory": str(target), "receipt": str(receipt)}
+    return {"snapshot_id": identifier, "directory": str(target), "receipt": str(receipt),
+            "source_providers": sorted(manifest["source_notices"])}

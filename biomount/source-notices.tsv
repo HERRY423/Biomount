@@ -1,0 +1,11 @@
+provider	sources	terms	attribution
+MyGene.info	MyGene.info	https://mygene.info/terms/	Retain proprietary notices, credit MyGene.info and check the originating annotation provider.
+Ensembl	Ensembl REST|Ensembl VEP	https://www.ensembl.org/info/about/legal/disclaimer.html	Cite Ensembl or VEP and identify the release. Integrated annotations may carry third-party terms.
+UniProtKB	UniProt|UniProt REST	https://www.uniprot.org/help/license	Credit the UniProt Consortium and entry accession under CC BY 4.0. Indicate modifications.
+ClinVar	NCBI ClinVar	https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/	NCBI requests attribution to ClinVar. Retain record accessions and credit contributing sources as applicable.
+gnomAD	gnomAD GraphQL	https://gnomad.broadinstitute.org/policies	Credit the gnomAD Consortium and identify the release. Review ODbL conditions for shared databases.
+RCSB PDB	RCSB PDB|RCSB PDB Search|RCSB PDB Data	https://www.rcsb.org/pages/policies	Core PDB archive data use CC0. Cite structure depositors and RCSB PDB. Check terms for integrated external annotations.
+AlphaFold DB	AlphaFold DB	https://alphafold.ebi.ac.uk/assets/License-Disclaimer.pdf	CC BY 4.0. Credit AlphaFold DB, identify the model and acknowledge modifications.
+Reactome	Reactome	https://reactome.org/license	Reactome database data use CC0. Cite Reactome and the pathway or release.
+PubChem	PubChem|PubChem PUG REST	https://pubchem.ncbi.nlm.nih.gov/source	Cite PubChem and consult the depositing source's license for contributed material.
+PubMed	NCBI PubMed	https://pubmed.ncbi.nlm.nih.gov/disclaimer/	Cite the original publication by PMID or DOI. Publisher rights can apply to abstracts and other content.

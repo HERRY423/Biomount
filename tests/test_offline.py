@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from biomount import fetch, resources, server, tools  # noqa: E402
+from biomount import dossier as dossiers, fetch, server, tools  # noqa: E402
 from biomount.__main__ import main  # noqa: E402
 from biomount.config import CONFIG  # noqa: E402
 
@@ -181,10 +181,12 @@ def test_public_provenance_and_old_cache():
     with tempfile.TemporaryDirectory() as folder, patch.object(CONFIG, "ncbi_api_key", key), \
             patch.object(CONFIG, "contact_email", email):
         path = Path(folder) / "cache.sqlite"
-        original = fetch.ncbi("esearch.fcgi", db="clinvar", term="HBB[gene]")
+        original = fetch.Request(fetch.ncbi("esearch.fcgi", db="clinvar", term="HBB[gene]"), "NCBI").wire_url()
         old = fetch.Cache(path)
         with old._db:
+            old._db.execute("PRAGMA user_version=0")
             old._db.execute("INSERT INTO http VALUES (?, ?, ?, ?)", ("old", original, 123, b"old"))
+            old._db.execute("INSERT INTO http VALUES (?, ?, ?, ?)", ("echo", original, 123, key.encode()))
         old._db.close()
         cache = fetch.Cache(path)
         body = b'{"esearchresult":{"idlist":[],"count":"0"}}'
@@ -192,18 +194,19 @@ def test_public_provenance_and_old_cache():
             assert cache._db.execute("SELECT url, body FROM http WHERE key = 'old'").fetchone() == (
                 fetch.public_url(original), b"old",
             )
+            assert cache._db.execute("SELECT 1 FROM http WHERE key='echo'").fetchone() is None
             with patch.object(fetch, "_cache", cache), patch.object(fetch, "_http", return_value=body) as http:
                 result = server.call_tool("clinvar_search", {"query": "HBB[gene]"}, None)
                 actual = http.call_args.args[0]
-                assert key in actual.url and quote(email, safe="") in actual.url
-                source = result["structuredContent"]["provenance"]["sources"][0]
+                assert key not in actual.url and key in actual.wire_url() and quote(email, safe="") in actual.wire_url()
+                source = result["structuredContent"]["provenance"]["sources"][-1]
                 assert "term=HBB%5Bgene%5D" in source["url"] and source["method"] == "GET"
                 assert source["response_sha256"] == hashlib.sha256(body).hexdigest()
                 assert key not in json.dumps(result) and "email=" not in json.dumps(result)
                 with patch.object(CONFIG, "ncbi_api_key", "rotated-fixture-key"):
                     again = server.call_tool("clinvar_search", {"query": "HBB[gene]"}, None)
                 assert again["structuredContent"]["provenance"]["sources"][0]["from_cache"]
-                assert http.call_count == 1
+                assert http.call_count == 2  # metadata and data are both reusable after key rotation
                 urls = [row[0] for row in cache._db.execute("SELECT url FROM http")]
                 assert all("api_key=" not in url and "email=" not in url for url in urls)
         finally:
@@ -252,10 +255,10 @@ def test_text_exports_include_provenance_on_request():
 
 
 def test_dossier_distinguishes_missing_data_and_upstream_errors():
-    with patch.object(resources, "gene_record", return_value={"symbol": "HBB"}), \
-            patch.object(resources, "protein_lookup", side_effect=fetch.UpstreamError("fixture unavailable")), \
-            patch.object(resources, "gnomad_constraint", return_value={"found": False}), \
-            patch.object(resources, "fetch", return_value={"esearchresult": {"count": "0"}}):
+    with patch.object(dossiers, "gene_record", return_value={"symbol": "HBB"}), \
+            patch.object(dossiers, "protein_lookup", side_effect=fetch.UpstreamError("fixture unavailable")), \
+            patch.object(dossiers, "gnomad_constraint", return_value={"found": False}), \
+            patch.object(dossiers, "fetch", return_value={"esearchresult": {"count": "0"}}):
         result = server.handle("resources/read", {"uri": "bio://gene/HBB/record.json"}, [None])
         dossier = json.loads(result["contents"][0]["text"])
         components = dossier["components"]

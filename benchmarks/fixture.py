@@ -66,7 +66,7 @@ def build(store, database):
         # Isolate fixture identities and requests from deployment environment overrides.
         with patch.object(fetch, "_cache", cache), patch.object(fetch, "_http", side_effect=response), \
                 patch.multiple(CONFIG, ensembl_url="https://rest.ensembl.org", gnomad_dataset="gnomad_r4",
-                               ncbi_api_key="", contact_email=""):
+                               ncbi_api_key="", contact_email="", clinvar_index=None):
             return freeze(store, project=fixture_project(), data_origin="synthetic-fixture")
     finally:
         cache._db.close()
