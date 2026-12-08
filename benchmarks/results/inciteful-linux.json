@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-08",
+  "system": "Linux x86_64",
+  "acquisition": {
+    "provider": "Inciteful plugin / OpenAlex",
+    "public_endpoint": "https://incitefulmed.com/academic/mcp",
+    "sample": "sample/vep-mane.inciteful.json",
+    "release": "2026-12-08",
+    "files": {
+      "source.json": "sha256:9289917a7dad2fea995aa782a58b9fc78cefe987f4d2e6a7d7e5b2969fcc39a3"
+    },
+    "index_sha256": "sha256:90feb7abe096d29fabb22b5b0f74509e52493c57470c8f9d2268aaff20b422eb",
+    "seeds": [
+      "W2417483443",
+      "W4224014283"
+    ]
+  },
+  "upstream_important_graph": {
+    "papers": 9202,
+    "citations": 40637,
+    "depth": 2,
+    "prune_threshold": 10000,
+    "highly_cited_not_expanded": 0,
+    "seeds_not_expanded": 0,
+    "graph_snapshot": "2026-10-31",
+    "recent_tier": "2026-12-08"
+  },
+  "archived_subset": {
+    "unique_paper_ids": 54,
+    "ranked_rows": {
+      "similar": 12,
+      "network_similar": 12,
+      "important": 12,
+      "reviews": 8,
+      "recent": 8
+    },
+    "graph_similarity_title_any": [
+      "variant",
+      "transcript",
+      "annotation",
+      "genome"
+    ],
+    "resolved_metadata": 52,
+    "publication_gaps": {
+      "W2096465161": {
+        "bibtex": "not_found",
+        "papers": "not_found",
+        "ris": "not_found"
+      },
+      "W4400114956": {
+        "bibtex": "not_found",
+        "papers": "not_found",
+        "ris": "not_found"
+      }
+    },
+    "directed_edges": [
+      {
+        "cited": "W2417483443",
+        "citing": "W4224014283"
+      }
+    ]
+  },
+  "pubmed_crosscheck": {
+    "source": "NCBI Entrez E-utilities",
+    "date": "2026-12-08",
+    "papers": [
+      {
+        "pmid": "27268795",
+        "doi": "10.1186/s13059-016-0974-4",
+        "pmc": "PMC4893825",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/27268795/"
+      },
+      {
+        "pmid": "35388217",
+        "doi": "10.1038/s41586-022-04558-8",
+        "pmc": "PMC9007741",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/35388217/"
+      }
+    ],
+    "reference_list": {
+      "citing_pmid": "35388217",
+      "cited_pmid": "27268795",
+      "linkname": "pubmed_pubmed_refs",
+      "returned_refs": 36,
+      "matched": true
+    }
+  },
+  "offline_checks": {
+    "pytest_passed": 67,
+    "command": "unshare -Urn python -m pytest -q",
+    "fuse_command": "unshare -Urnm python tests/fuse_smoke.py --literature",
+    "fuse": {
+      "kernel_mount": true,
+      "network_namespace": "unshare -Urnm",
+      "tools_executed": 4,
+      "bibtex_entries": 52,
+      "ris_entries": 52,
+      "mount_ms": 367.1,
+      "first_network_read_ms": 13.86,
+      "egress_ledger_events": 0
+    },
+    "verified_rebuilt_index": true,
+    "repeat_freeze_same_id": true,
+    "snapshot_id": "3bbf65a72c54e41722c9651ba845f0e7e7410fc69a46d294f131f193d555ac6f",
+    "wheel": {
+      "file": "biomount-0.3.0.dev0-py3-none-any.whl",
+      "sha256": "7f6910d4fa399458ec14203271bce10e22a690c089a065a0db579735b012e147",
+      "runtime_dependencies": [],
+      "clean_venv_offline_import_verify_path": true
+    }
+  },
+  "native_online_capture": {
+    "status": "blocked_by_published_cloud_network_policy",
+    "proxy_connect_status": 403,
+    "tested_transport": "JSON and SSE, with a contract fixture",
+    "actual_data_route": "Inciteful plugin to versioned bundle to offline Linux import"
+  }
+}

@@ -1,0 +1,39 @@
+use strict;
+use warnings;
+use JSON::PP;
+use File::Temp qw(tempdir);
+use Bio::EnsEMBL::VEP::Runner;
+use Bio::EnsEMBL::VEP::Parser;
+use Bio::EnsEMBL::VEP::Constants;
+
+# Keep a single initialized cache, output factory and FASTA adaptor. A fresh
+# parser per message gives each finite VCF batch its own EOF and line numbers.
+my ($cache_dir, $fasta, $settings) = @ARGV;
+my $json = JSON::PP->new->utf8;
+my $options = $json->decode($settings);
+my $header = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
+my $config_dir = tempdir(CLEANUP => 1);
+delete @ENV{grep { /^VEP_/ } keys %ENV};
+my $runner = Bio::EnsEMBL::VEP::Runner->new({
+    %$options, offline => 1, cache => 1, dir => $config_dir, dir_cache => $cache_dir, fasta => $fasta,
+    input_data => $header, output_format => 'json',
+});
+$| = 1;
+$runner->init();
+my $version = join('.', $Bio::EnsEMBL::VEP::Constants::VEP_VERSION,
+                         $Bio::EnsEMBL::VEP::Constants::VEP_SUB_VERSION);
+print $json->encode({ready => $version}), "\n";
+while (my $line = <STDIN>) {
+    my $batch = $json->decode($line);
+    my $input = $header . join('', map { join("\t", split /\s+/, $_) . "\n" } @$batch);
+    open my $input_fh, '<', \$input or die "cannot open VCF batch";
+    my $parser = Bio::EnsEMBL::VEP::Parser->new({
+        config => $runner->config, format => 'vcf', file => $input_fh,
+        valid_chromosomes => $runner->valid_chromosomes,
+    });
+    $runner->get_InputBuffer->parser($parser);
+    my @records;
+    while (my $rec = $runner->next_output_line(1)) { push @records, $rec; }
+    print $json->encode(\@records), "\n";
+}
+$runner->finish();

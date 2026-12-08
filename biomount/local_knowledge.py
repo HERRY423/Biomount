@@ -4,11 +4,15 @@ import csv
 import hashlib
 import io
 import json
+from contextlib import closing
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .config import CONFIG
+from .local import selected
+from .local.indexes import hgnc_row
 from .fetch import LocalMiss, current
 
 
@@ -16,12 +20,15 @@ def data_file(name):
     return resources.files("biomount").joinpath("data").joinpath(name)
 
 
-def observe(name, url, artifact, value, **versions):
+def observe(name, url, artifact, value, *, dataset=None, release=None, files=None, **versions):
     """Capture the exact local extract used, including in an explicitly requested freeze."""
     ctx = current()
     body = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode()
     sha = hashlib.sha256(body).hexdigest()
     source = {"name": name, "url": url, "method": "LOCAL", "artifact": artifact, "response_sha256": sha}
+    source["backend"] = "local"
+    if dataset:
+        source.update(dataset=dataset, release=release, files=files)
     if source not in ctx.sources:
         if ctx.capture:
             ctx.capture(sha, body)
@@ -44,14 +51,9 @@ def _genes(path, modified, size):
     for row in table:
         if row.get("status", "Approved") != "Approved":
             continue
-        ensembl = [v for v in row["ensembl_gene_id"].split("|") if v]
-        record = {"symbol": row["symbol"], "name": row["name"], "hgnc_id": row["hgnc_id"],
-                  "entrez_id": int(row["entrez_id"]) if row["entrez_id"].isdigit() else None,
-                  "ensembl_gene_ids": ensembl, "ensembl_gene_id": ensembl[0] if len(ensembl) == 1 else None,
-                  "aliases": [v for v in (row.get("alias_symbol") or "").split("|") if v],
-                  "scope": "local_gene_identity"}
+        record = hgnc_row(row)
         records.append(record)
-        for key in (row["symbol"], row["hgnc_id"], row["entrez_id"], *ensembl):
+        for key in (row["symbol"], row["hgnc_id"], row["entrez_id"], *record["ensembl_gene_ids"]):
             if key:
                 identifiers.setdefault(key.upper(), []).append(record)
     if not records:
@@ -67,6 +69,26 @@ def catalog():
     return _genes(None, None, None)
 
 
+def gene_catalog_info():
+    ds = selected("hgnc")
+    if ds:
+        with closing(ds.connect()) as db:
+            count = db.execute("SELECT count(*) FROM records").fetchone()[0]
+        digest = next(iter(ds.meta["files"].values())).removeprefix("sha256:")
+        return count, digest
+    rows, _, digest, _, _ = catalog()
+    return len(rows), digest
+
+
+def prefer_snapshot():
+    return bool(CONFIG.l0_snapshot and (CONFIG.restricted or CONFIG.prefer != "remote"))
+
+
+def has_local_genes():
+    return CONFIG.restricted or (CONFIG.prefer != "remote" and
+                                 any((CONFIG.hgnc_tsv, CONFIG.l0_snapshot, selected("hgnc"), selected("mane"))))
+
+
 def _capture(rows):
     _, _, sha, provider, url = catalog()
     for row in rows:
@@ -75,10 +97,16 @@ def _capture(rows):
 
 
 def lookup(term):
-    _, by_id, _, _, _ = catalog()
     key = term.upper()
     if key.startswith("ENSG"):
         key = key.split(".")[0]
+    ds = selected("hgnc")
+    if ds:
+        _, matches = ds.lookup(key, 2)
+        if len(matches) != 1:
+            raise LocalMiss("No unique identity in the selected HGNC release.")
+        return matches[0]
+    _, by_id, _, _, _ = catalog()
     matches = by_id.get(key, [])
     if len(matches) != 1:
         raise LocalMiss("No unique identity in the selected gene catalog.")
@@ -87,16 +115,28 @@ def lookup(term):
 
 
 def search(term, size):
+    ds = selected("hgnc")
+    if ds:
+        with closing(ds.connect()) as db:
+            rows = db.execute("SELECT data FROM records JOIN names USING(id) WHERE "
+                              "instr(lower(id),lower(?)) OR instr(lower(name),lower(?)) OR "
+                              "id IN (SELECT id FROM identifiers WHERE term=upper(?)) "
+                              "ORDER BY id != upper(?), id LIMIT ?", (term, term, term, term, size))
+            hits = [json.loads(row[0]) for row in rows]
+        ds.record(hits)
+        if not hits:
+            raise LocalMiss("No matches in the selected HGNC release.")
+        return hits
     rows = catalog()[0]
     token = term.casefold()
     hits = [r for r in rows if token in r["symbol"].casefold() or token in r["name"].casefold()
             or token in {str(v).casefold() for v in (r["entrez_id"], r["hgnc_id"], *r["ensembl_gene_ids"], *r["aliases"])}]
     hits.sort(key=lambda r: (r["symbol"].casefold() != token, r["symbol"]))
-    selected = hits[:size]
-    if not selected:
+    page = hits[:size]
+    if not page:
         raise LocalMiss()
-    _capture(selected)
-    return selected
+    _capture(page)
+    return page
 
 
 @lru_cache(maxsize=2)
@@ -104,6 +144,8 @@ def _snapshot(directory, expected):
     from .snapshots import Snapshot
     snap = Snapshot(directory, expected)
     snap.verify()
+    if snap.manifest.get("sample_inputs_redacted"):
+        raise ValueError("a redacted snapshot has no identifiers for local lookups")
     index = json.loads(snap.read("evidence.json")[1])
     paths = {}
     for entry in index["records"]:
@@ -116,7 +158,7 @@ def _snapshot(directory, expected):
 
 
 def prepare():
-    catalog()
+    gene_catalog_info()
     if CONFIG.l0_snapshot:
         _snapshot(CONFIG.l0_snapshot, CONFIG.l0_snapshot_id)
 
@@ -133,15 +175,24 @@ def frozen_record(kind, key, assembly=None):
     body = snap.read(path)[1]
     record = json.loads(body)
     ctx = current()
-    for source in record.get("provenance", {}).get("sources", []):
+    for archived in record.get("provenance", {}).get("sources", []):
+        source = dict(archived)
+        source["origin_backend"] = source.get("backend", "local" if source.get("method") == "LOCAL" else "remote")
+        source["backend"] = "local"
+        if source["method"] != "LOCAL" and source.get("input_class") != "S0":
+            # Older snapshots predate field classification; preserve their response digest.
+            parts = urlsplit(source["url"])
+            source["url"] = parts._replace(path="", query="", fragment="", netloc=parts.netloc.rsplit("@", 1)[-1]).geturl()
+            source.pop("body", None)
+            source.pop("request_sha256", None)
         if source not in ctx.sources:
             sha = source["response_sha256"]
             if ctx.capture:
                 ctx.capture(sha, snap.read(f"sources/{sha}.bin")[1])
             ctx.sources.append(source)
     # Keep inherited versions scoped to their original record in a mixed local panel.
-    ctx.data_versions.setdefault("layer0_record_versions", {})[path] = record.get("provenance", {}).get("data_versions", {})
-    observe("Biomount snapshot", snap.prefix + path, "verified frozen record", body,
+    ctx.data_versions.setdefault("layer0_record_versions", {})[hashlib.sha256(body).hexdigest()] = record.get("provenance", {}).get("data_versions", {})
+    observe("Biomount snapshot", snap.prefix, "verified frozen record", body,
             layer0_snapshot_id=snap.id, layer0_data_origin=snap.manifest["data_origin"])
     if kind == "protein":
         fasta = snap.read(path.rsplit("/", 1)[0] + "/" + record["file"])[1]

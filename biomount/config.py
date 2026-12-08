@@ -50,6 +50,17 @@ def privacy_mode(value):
 
 class Config:
     private = privacy_mode(os.environ.get("BIOMOUNT_PRIVACY", "online"))
+    mode = os.environ.get("BIOMOUNT_MODE", "open")
+    local_hosts = {h.strip().lower() for h in os.environ.get("BIOMOUNT_LOCAL_HOSTS", "").split(",") if h.strip()}
+    data_dir = Path(os.environ.get("BIOMOUNT_DATA_DIR", Path.home() / ".local" / "share" / "biomount"))
+    prefer = os.environ.get("BIOMOUNT_PREFER", "local")
+    ledger_path = os.environ.get("BIOMOUNT_EGRESS_LEDGER")
+
+    @property
+    def restricted(self):
+        from .policy import current
+        return current().mode != "open"
+
     hgnc_tsv = os.environ.get("BIOMOUNT_HGNC_TSV")
     reference_dir = os.environ.get("BIOMOUNT_REFERENCE_DIR")
     l0_snapshot = os.environ.get("BIOMOUNT_L0_SNAPSHOT")

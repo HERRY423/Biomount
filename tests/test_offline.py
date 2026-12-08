@@ -200,7 +200,8 @@ def test_public_provenance_and_old_cache():
                 actual = http.call_args.args[0]
                 assert key not in actual.url and key in actual.wire_url() and quote(email, safe="") in actual.wire_url()
                 source = result["structuredContent"]["provenance"]["sources"][-1]
-                assert "term=HBB%5Bgene%5D" in source["url"] and source["method"] == "GET"
+                assert source["url"] == "https://eutils.ncbi.nlm.nih.gov" and source["method"] == "GET"
+                assert source["payload_mac"].startswith("hmac-sha256:")
                 assert source["response_sha256"] == hashlib.sha256(body).hexdigest()
                 assert key not in json.dumps(result) and "email=" not in json.dumps(result)
                 with patch.object(CONFIG, "ncbi_api_key", "rotated-fixture-key"):
@@ -214,7 +215,7 @@ def test_public_provenance_and_old_cache():
 
     error = HTTPError(original, 400, "Bad Request", {}, io.BytesIO(original.encode()))
     with patch.object(CONFIG, "ncbi_api_key", key), patch.object(CONFIG, "contact_email", email), \
-            patch.object(fetch, "_throttle"), patch.object(fetch.urllib.request, "urlopen", side_effect=error):
+            patch.object(fetch, "_throttle"), patch.object(fetch, "_open_request", side_effect=error):
         try:
             fetch._http(fetch.Request(original, "NCBI"))
         except fetch.UpstreamError as exc:

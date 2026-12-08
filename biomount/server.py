@@ -11,6 +11,9 @@ from __future__ import annotations
 import json
 import sys
 import threading
+from contextvars import copy_context
+
+from . import policy
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,7 +23,7 @@ from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentia
 from .resources import (
     TEMPLATES,
     ResourceNotFound,
-    list_resources,
+    list_resources, resource_page,
     list_skills,
     read_resource,
 )
@@ -30,7 +33,7 @@ SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 SKILLS_EXT = "io.modelcontextprotocol/skills"
 INSTRUCTIONS = (
     "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
-    "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature (PubMed). "
+    "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature (PubMed and installed Inciteful networks). "
     "If a tool answers BIOMOUNT_PENDING, retry with identical arguments after retry_after_s seconds."
 )
 
@@ -43,7 +46,7 @@ class RpcError(Exception):
 
 
 def log(*a):
-    if CONFIG.private:
+    if CONFIG.restricted:
         return
     print("[biomount]", *(redact_credentials(str(x)) for x in a), file=sys.stderr, flush=True)
 
@@ -56,14 +59,23 @@ def _tool_error(message: str) -> dict:
 
 
 def call_tool(name: str, arguments: dict, deadline: float | None, project=None) -> dict:
+    with policy.mount(project=project):
+        return _call_tool(name, arguments, deadline, project)
+
+
+def _call_tool(name, arguments, deadline, project):
     tool = TOOLS.get(name)
     if tool is None:
         raise RpcError(-32602, f"unknown tool: {name}")
-    ctx = start_call(deadline)
+    ctx = start_call(deadline, tool=name)
     try:
         args = dict(arguments or {})
+        if args.keys() & {"mode", "privacy", "input_class", "allow_public_ids", "sample_derived", "project"}:
+            raise ToolInputError("egress policy is fixed at mount time")
         if project is not None and "build" in tool.properties:
             args.setdefault("build", project.assembly)
+        if project is not None and name.startswith("literature_") and args.get("network") not in project.literature:
+            raise LocalMiss("The project did not select this literature network.")
         wrap_text = args.pop("with_provenance", False)
         if not isinstance(wrap_text, bool):
             raise ToolInputError("--with_provenance must be a boolean")
@@ -71,6 +83,9 @@ def call_tool(name: str, arguments: dict, deadline: float | None, project=None) 
     except Pending as exc:
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "pending",
                 "retry_after_s": exc.retry_after_s, "sources": exc.sources}}
+    except policy.PolicyDenied as exc:
+        return {**_tool_error(str(exc)), "_meta": {"biomount/status": "policy_denied",
+                "mode": exc.mode, "input_class": exc.input_class}}
     except LocalMiss as exc:
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "local_miss"}}
     except ToolInputError as exc:
@@ -97,6 +112,11 @@ def call_tool(name: str, arguments: dict, deadline: float | None, project=None) 
 
 
 def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None) -> dict:
+    with policy.mount(project=project):
+        return _handle(method, params, client_version, snapshot, project)
+
+
+def _handle(method, params, client_version, snapshot, project):
     if method == "initialize":
         requested = params.get("protocolVersion")
         version = requested if requested in SUPPORTED else SUPPORTED[0]
@@ -104,8 +124,9 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
         instructions = INSTRUCTIONS
         if snapshot:
             instructions = f"Offline snapshot {snapshot.id}. Read {snapshot.prefix}evidence.json for records and manifest.json for source hashes."
-        elif CONFIG.private:
-            instructions = "Local privacy mode. BIOMOUNT_LOCAL_MISS means local coverage is missing. No network retry."
+        elif CONFIG.restricted:
+            instructions = (f"{policy.current().mode} mount. BIOMOUNT_LOCAL_MISS means missing local coverage. "
+                            "BIOMOUNT_POLICY_DENIED means this mount forbids the request.")
         elif project:
             instructions = f"Read {project.prefix}evidence.json for this project's evidence records. " + INSTRUCTIONS
         return {
@@ -126,8 +147,13 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
     if method == "tools/call":
         if snapshot:
             raise RpcError(-32601, "offline snapshot provides resources only")
-        return call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project=project)
+        return _call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project)
     if method == "resources/list":
+        if not project and not snapshot:
+            try:
+                return resource_page(params.get("cursor"))
+            except ValueError as exc:
+                raise RpcError(-32602, str(exc)) from None
         return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
     if method == "resources/templates/list":
         return {"resourceTemplates": [] if snapshot or project else TEMPLATES}
@@ -139,6 +165,9 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
             mime, text = read_resource(uri, start_call(CONFIG.deadline_s), project)
         except ResourceNotFound as exc:
             raise RpcError(-32002, f"resource not found: {exc}") from None
+        except policy.PolicyDenied as exc:
+            raise RpcError(-32003, str(exc), {"status": "policy_denied", "mode": exc.mode,
+                                             "input_class": exc.input_class}) from None
         except LocalMiss as exc:
             raise RpcError(-32002, str(exc), {"status": "local_miss"}) from None
         except Pending as exc:
@@ -158,7 +187,14 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
 
 
 def serve_stdio(*, snapshot=None, project=None) -> None:
-    if CONFIG.private and not snapshot:
+    from .local.catalog import pin
+    from contextlib import nullcontext
+    with policy.mount(project=project), (nullcontext() if snapshot else pin()):
+        _serve(snapshot, project)
+
+
+def _serve(snapshot, project):
+    if CONFIG.restricted and not snapshot:
         from .local_knowledge import prepare
         prepare()
     for stream in (sys.stdin, sys.stdout):
@@ -204,7 +240,7 @@ def serve_stdio(*, snapshot=None, project=None) -> None:
             "variant_annotate", "gnomad_variant", "gnomad_constraint", "clinvar_search", "pubmed_search")
         slow_resource = method == "resources/read" and not snapshot and str(params.get("uri")).startswith(
             ("bio://gene/", "bio://project/", "bio://about/releases.json"))
-        (slow_pool if slow_tool or slow_resource else pool).submit(work, req)
+        (slow_pool if slow_tool or slow_resource else pool).submit(copy_context().run, work, req)
 
     mode = f"{len(TOOLS)} tools, {len(CONFIG.genes)} panel genes"
     if snapshot:

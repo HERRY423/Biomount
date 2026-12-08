@@ -17,7 +17,7 @@ def test_project_listing_and_selection():
                                       "variants": ["chr11:5227002:T:A", "11-5227002-T-A"]})
     assert project.genes == ("HBB",) and project.variants == ("11-5227002-T-A",)
     catalog = server.handle("resources/list", {}, [None], project=project)["resources"]
-    assert len(catalog) == 8 and all(r["uri"].startswith(project.prefix) for r in catalog)
+    assert len(catalog) == 9 and all(r["uri"].startswith(project.prefix) for r in catalog)
     assert server.handle("tools/list", {}, [None], project=project)["tools"]
     assert server.handle("skills/list", {}, [None], project=project)["skills"]
     read = lambda path: server.handle("resources/read", {"uri": project.prefix + path}, [None], project=project)["contents"][0]["text"]
@@ -57,5 +57,7 @@ def test_project_freezes_fasta_and_variant_evidence(tmp_path):
     assert record["sha256"] == hashlib.sha256(fasta).hexdigest()
     annotation = json.loads(snap.read("variant/GRCh38/11-5227002-T-A/annotation.json")[1])
     assert annotation["results"][0]["annotation_status"] == "ref_mismatch"
-    assert {s["url"].rsplit("/", 1)[-1] for s in annotation["provenance"]["sources"]} == {"data", "human"}
+    sources = annotation["provenance"]["sources"]
+    assert any(s["url"].endswith("/info/data") for s in sources)
+    assert any(s["input_class"] == "S2" and "body" not in s and s["payload_mac"] for s in sources)
     assert annotation["provenance"]["data_versions"]["ensembl_release"] == 113

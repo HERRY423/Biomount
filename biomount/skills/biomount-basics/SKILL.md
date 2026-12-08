@@ -9,12 +9,19 @@ Assume the mount is at `$BIO` (for example `export BIO=$HOME/bio`).
 ## 1. Discover
 
 Start with `ls "$BIO/resources/bio"`. A project mount exposes
-`project/<name>/evidence.json`, which maps its selected genes, variants and
-proteins to their records. A frozen mount exposes `snapshot/<id>/evidence.json`
+`project/<name>/evidence.json`, which maps its selected genes, variants, proteins
+and literature networks to their records. A frozen mount exposes `snapshot/<id>/evidence.json`
 and `snapshot/<id>/manifest.json`. The manifest maps evidence records to raw
 response files and pins the SOP digests. Use the protein evidence file to check
 the SHA-256 of the complete FASTA bytes. For a copied snapshot directory, run
 `biomount verify DIRECTORY --expect ID` using the ID supplied by the producer.
+
+For a project with a literature network, open `literature/<network>/network.json`
+or call `literature_network` for one ranking. Inspect its seeds, upstream method,
+filters and captured row count. Use `literature_paper` to check a DOI or PMID and
+publication status. In `literature_path`, follow `edges[].citing` to `edges[].cited`
+for citation direction. The adjacent BibTeX and RIS files cover the available
+entries, with missing papers listed in the network record's `publication_gaps`.
 
 The general-purpose live mount also supports these discovery commands.
 

@@ -17,6 +17,7 @@ from .assemblies import ToolInputError
 from .config import CONFIG
 from .fetch import LocalMiss, Request, UpstreamError, fetch
 from .local_knowledge import data_file, observe
+from .local import selected
 
 
 @dataclass(frozen=True)
@@ -136,11 +137,13 @@ class Sequence:
         self.spans = []
         self._observed = set()
 
-    def _local(self, start, sequence, name, url):
+    def _local(self, start, sequence, name, url, dataset=None):
         if self.capture and (start, len(sequence)) not in self._observed:
             observe(name, url, "reference sequence interval",
                     {"accession": self.contig.accession, "refget": self.contig.refget,
-                     "start": start, "sequence": sequence})
+                     "start": start, "sequence": sequence}, **(
+                         {"dataset": dataset.meta["dataset"], "release": dataset.meta["release"],
+                          "files": dataset.meta["files"]} if dataset else {}))
             self._observed.add((start, len(sequence)))
         self.spans.append((start, sequence))
 
@@ -153,14 +156,11 @@ class Sequence:
         for offset, bases in self.spans:
             if offset <= start and end <= offset + len(bases):
                 return bases[start-offset:end-offset]
-        for w in WINDOWS:
-            offset, bases = int(w["start"]), w["sequence"]
-            if (w["assembly"], w["chrom"]) == (c.assembly, c.chrom) and offset <= start and end <= offset + len(bases):
-                self._local(offset, bases, "UCSC Genome Browser", w["source"])
-                return bases[start-offset:end-offset]
         lo, hi = max(0, start - 128), min(c.length, end + 128)
-        if CONFIG.reference_dir:
-            path = Path(CONFIG.reference_dir) / c.refget
+        dataset = selected("reference:" + c.assembly)
+        directory = dataset.directory / "sequences" if dataset else CONFIG.reference_dir
+        if directory:
+            path = Path(directory) / c.refget
             if path.is_file():
                 with path.open("rb") as stream:
                     stamp = _file_stamp(stream)
@@ -169,13 +169,21 @@ class Sequence:
                     bases = stream.read(hi-lo).decode("ascii")
                     if _file_stamp(stream) != stamp:
                         raise ValueError("local reference changed during the read")
-                self._local(lo, bases, "RefSeq", "https://www.ncbi.nlm.nih.gov/nuccore/" + c.accession)
+                if dataset:
+                    dataset.track()
+                url = dataset.meta["source_url"] if dataset else "https://www.ncbi.nlm.nih.gov/nuccore/" + c.accession
+                self._local(lo, bases, "RefSeq", url, dataset)
                 return bases[start-lo:end-lo]
-        if not self.online or CONFIG.private:
+        for w in WINDOWS:
+            offset, bases = int(w["start"]), w["sequence"]
+            if (w["assembly"], w["chrom"]) == (c.assembly, c.chrom) and offset <= start and end <= offset + len(bases):
+                self._local(offset, bases, "UCSC Genome Browser", w["source"])
+                return bases[start-offset:end-offset]
+        if not self.online or CONFIG.restricted:
             raise LocalMiss("Reference sequence or flanking context is unavailable locally.")
         base = CONFIG.ensembl_grch37_url if c.assembly == "GRCh37" else CONFIG.ensembl_url
         region = f"{c.chrom}:{lo+1}..{hi}:1"
-        response = fetch(Request(f"{base}/sequence/region/human/{region}", "Ensembl REST",
+        response = fetch(Request(f"{base}/sequence/region/human/{region}", "Ensembl REST", input_class="S1",
                                  headers={"Accept": "text/plain", "Content-Type": "text/plain"}, parse="text"))
         bases = response.strip().upper()
         if len(bases) != hi-lo or not re.fullmatch("[ACGTRYSWKMBDHVN]+", bases):

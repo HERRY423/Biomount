@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "biomount"
 version = "0.3.0.dev0"
-description = "Biological databases (Ensembl, UniProt, ClinVar, gnomAD, VEP, PDB, AlphaFold, Reactome, PubChem, PubMed) as an MCP server for openai/mcpfs"
+description = "Biological databases (Ensembl, UniProt, ClinVar, gnomAD, VEP, PDB, AlphaFold, Reactome, PubChem, PubMed, Inciteful) as an MCP server for openai/mcpfs"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
@@ -15,7 +15,7 @@ dependencies = []  # standard library only
 biomount = "biomount.__main__:main"
 
 [tool.setuptools]
-packages = ["biomount"]
+packages = ["biomount", "biomount.local"]
 
 [tool.setuptools.package-data]
-biomount = ["source-notices.tsv", "data/*.tsv", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+biomount = ["local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]

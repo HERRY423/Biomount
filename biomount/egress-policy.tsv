@@ -1,0 +1,14 @@
+source	hosts	S0	S1	S2	S3
+MyGene.info	mygene.info	open,private	-	-	open
+Ensembl REST	rest.ensembl.org,grch37.rest.ensembl.org	open,private	open	open	open
+Ensembl VEP	rest.ensembl.org,grch37.rest.ensembl.org	-	-	open	-
+NCBI ClinVar	eutils.ncbi.nlm.nih.gov	open	-	-	open
+NCBI PubMed	eutils.ncbi.nlm.nih.gov	open	-	-	open
+Inciteful	incitefulmed.com	-	-	-	open
+UniProt REST	rest.uniprot.org	open,private	-	-	open
+gnomAD GraphQL	gnomad.broadinstitute.org	open	-	open	open
+RCSB PDB Search	search.rcsb.org	open,private	-	-	-
+RCSB PDB Data	data.rcsb.org	open,private	-	-	-
+AlphaFold DB	alphafold.ebi.ac.uk	open,private	-	-	-
+Reactome	reactome.org	open	-	-	-
+PubChem PUG REST	pubchem.ncbi.nlm.nih.gov	open,private	-	-	open

@@ -2,7 +2,10 @@
 
     biomount                     # serve MCP over stdio (what mcpfs launches)
     biomount --private call gene_lookup --gene HBB    # local knowledge only
-    biomount serve
+    biomount [--mode open|private|offline] serve [--project FILE]
+    biomount check --mode private
+    biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
+    biomount data list | install | pull | use | verify
     biomount tools               # list tools
     biomount call TOOL --key value ... | 'JSON'   # run a tool directly, no 5 s deadline
     biomount call TOOL --wait SECONDS --key value   # bounded wait, exit 75 on timeout
@@ -17,6 +20,12 @@
     biomount freeze --store DIR --project FILE
     biomount warm [GENE ...]     # prefetch gene dossiers into the cache
     biomount warm --project FILE # prefetch every selected resource group
+    biomount data build-catalog   # materialize protein-coding gene records
+    biomount data slice gnomad --help
+    biomount data configure-vep --help
+    biomount data capture-inciteful --help
+    biomount data import-inciteful --input BUNDLE --release TAG
+    biomount data list-networks
     biomount index-clinvar --input variant_summary.txt.gz --output counts.sqlite
     biomount check               # reachability/latency of every upstream
 """
@@ -64,13 +73,56 @@ def _parse_tool_args(argv: list[str], schema: dict) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["--private"]:
-        argv.pop(0)
-        os.environ["BIOMOUNT_PRIVACY"] = "local"
-        from .config import CONFIG
-        CONFIG.private = True
+    from . import policy
+    from .projects import Project
+    prefix = []
+    mode, legacy = None, False
+    while argv and (argv[0] in ("--private", "--mode") or argv[0].startswith("--mode=")):
+        arg = argv.pop(0)
+        if arg == "--private":
+            legacy = True
+        elif arg == "--mode" and not argv:
+            raise SystemExit("--mode requires open, private or offline")
+        else:
+            mode = arg.split("=", 1)[1] if "=" in arg else argv.pop(0)
     cmd = argv.pop(0) if argv else "serve"
+    if cmd == "check":
+        opts = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        opts.add_argument("--mode", choices=policy.MODES)
+        args, argv = opts.parse_known_args(argv)
+        if args.mode:
+            if mode is not None and mode not in policy.MODES:
+                opts.error("--mode must be open, private or offline")
+            mode = max(filter(None, (mode, args.mode)), key=policy.MODES.index)
+    if legacy:
+        prefix.append("--private")
+    if mode:
+        prefix.extend(("--mode", mode))
+    try:
+        project = None
+        if cmd in ("call", "read", "serve", "stdio", "list", "freeze", "warm", "check", "data"):
+            select = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+            select.add_argument("--project")
+            select.add_argument("--snapshot")
+            options, rest = select.parse_known_args(argv)
+            path = options.project or (None if options.snapshot else os.environ.get("BIOMOUNT_PROJECT"))
+            if path:
+                project = Project.load(path)
+            if cmd in ("call", "check", "data") and options.snapshot:
+                raise ValueError("--snapshot is for resource reads")
+            if cmd == "data":
+                argv = rest
+        with policy.mount(mode, project, legacy):
+            return _main(cmd, argv, project, prefix)
+    except policy.PolicyDenied as exc:
+        print(str(exc), file=sys.stderr)
+        return 77
+    except (ValueError, OSError, KeyError) as exc:
+        print(f"biomount: {exc}", file=sys.stderr)
+        return 1
 
+
+def _main(cmd, argv, selected_project, prefix):
     if cmd in ("call", "read"):
         limit = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         limit.add_argument("--wait", type=float)
@@ -81,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             # A Python interpreter joins its HTTP workers on exit. Supervise the CLI
             # process so a slow socket cannot extend the workflow's wall-clock budget.
             try:
-                child = subprocess.run([sys.executable, "-m", "biomount", cmd, *argv],
+                child = subprocess.run([sys.executable, "-m", "biomount", *prefix, cmd, *argv],
                                        capture_output=True, timeout=wait.wait)
             except subprocess.TimeoutExpired:
                 print(f"BIOMOUNT_PENDING: CLI wait budget of {wait.wait:g}s expired. "
@@ -93,6 +145,29 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     stream.write(data.decode("utf-8", "replace"))
             return child.returncode
+
+    if cmd == "audit":
+        from .ledger import report
+        parser = argparse.ArgumentParser(prog="biomount audit")
+        parser.add_argument("kind", choices=["egress"])
+        parser.add_argument("--since")
+        parser.add_argument("--check-variant")
+        parser.add_argument("--expect-head")
+        opts = parser.parse_args(argv)
+        result = report(verify=True, since=opts.since, variant=opts.check_variant)
+        if opts.expect_head and opts.expect_head != result["head"]:
+            raise ValueError("egress ledger differs from the expected head")
+        print(json.dumps(result, indent=2))
+        return 0
+
+    if cmd == "data":
+        from .fetch import UpstreamError
+        from .local import data_command
+        try:
+            return data_command(argv, selected_project)
+        except UpstreamError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
 
     if cmd == "eval":
         from pathlib import Path
@@ -145,7 +220,6 @@ def main(argv: list[str] | None = None) -> int:
     if cmd in ("serve", "stdio", "read", "list", "freeze", "verify"):
         from .config import CONFIG
         from .fetch import UpstreamError, start_call
-        from .projects import Project
         from .resources import ResourceNotFound, list_resources, read_resource
         from .snapshots import Snapshot, freeze
 
@@ -159,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.add_argument("uri")
         if cmd == "freeze":
             parser.add_argument("--store", required=True)
+            parser.add_argument("--redact-sample", action="store_true")
             mode.add_argument("--genes", nargs="+")
         if cmd == "verify":
             parser.add_argument("directory")
@@ -176,11 +251,13 @@ def main(argv: list[str] | None = None) -> int:
                     snapshot_path = os.environ.get("BIOMOUNT_SNAPSHOT")
             if project_path and snapshot_path:
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
-            project = Project.load(project_path) if project_path else None
+            project = selected_project if project_path else None
             if cmd == "freeze":
                 genes = None if project else (opts.genes or CONFIG.genes)
-                receipt = freeze(opts.store, genes, project=project)
+                receipt = freeze(opts.store, genes, project=project, redact_sample=opts.redact_sample)
                 print(json.dumps(receipt, indent=2))
+                if opts.redact_sample or (project and project.sample_derived):
+                    print("contains_sample_data: true. This snapshot contains sample-derived records.", file=sys.stderr)
                 if receipt["source_providers"]:
                     print("Raw source evidence from " + ", ".join(receipt["source_providers"])
                           + ". Review manifest.json source_notices before redistribution.", file=sys.stderr)
@@ -222,6 +299,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "call":
         from .server import call_tool
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--project")
+        _, argv = parser.parse_known_args(argv)
 
         if not argv:
             raise SystemExit("usage: biomount call TOOL [--name value ...]")
@@ -232,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(TOOLS[name].schema(), indent=2))
             return 0
         args = _parse_tool_args(argv, TOOLS[name].schema()["inputSchema"])
-        res = call_tool(name, args, deadline=None)
+        res = call_tool(name, args, deadline=None, project=selected_project)
         if "structuredContent" in res:
             print(json.dumps(res["structuredContent"], indent=2, ensure_ascii=False))
         else:
@@ -241,12 +321,15 @@ def main(argv: list[str] | None = None) -> int:
                 print()
         if res.get("_meta", {}).get("biomount/status") == "pending":
             return 75
+        if res.get("_meta", {}).get("biomount/status") == "policy_denied":
+            return 77
         return 1 if res.get("isError") else 0
 
     if cmd == "warm":
         from .config import CONFIG
         from .fetch import start_call
-        from .projects import Project, acquire
+        from .projects import acquire
+        from .policy import PolicyDenied
 
         parser = argparse.ArgumentParser(prog="biomount warm")
         parser.add_argument("--project")
@@ -255,11 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         if opts.genes and opts.project:
             parser.error("choose either positional genes or --project")
         project_file = opts.project or (os.environ.get("BIOMOUNT_PROJECT") if not opts.genes else None)
-        try:
-            project = Project.load(project_file) if project_file else None
-        except (ValueError, OSError) as exc:
-            print(f"biomount: {exc}", file=sys.stderr)
-            return 1
+        project = selected_project if project_file else None
         if project:
             work = [(kind, key) for kind, key, _ in project.groups()]
         else:
@@ -278,23 +357,30 @@ def main(argv: list[str] | None = None) -> int:
                     failures = [name for name, entry in value["components"].items()
                                 if entry["status"] in ("upstream_error", "error")]
                 status = "error: " + ", ".join(failures) if failures else "ok"
+            except PolicyDenied as exc:
+                return kind, key, str(exc), time.monotonic() - t, 77
             except Exception as exc:  # noqa: BLE001
                 status = f"error: {exc}"
-            return kind, key, status, time.monotonic() - t
+            return kind, key, status, time.monotonic() - t, int(status != "ok")
 
-        failed = False
+        code = 0
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for kind, key, status, dt in pool.map(one, work):
+            from contextvars import copy_context
+            jobs = [pool.submit(copy_context().run, one, group) for group in work]
+            for kind, key, status, dt, result_code in (job.result() for job in jobs):
                 print(f"{kind} {key}  {status} ({dt:.1f}s)", flush=True)
-                failed |= status != "ok"
-        return int(failed)
+                code = max(code, result_code)
+        return code
 
     if cmd == "check":
+        parser = argparse.ArgumentParser(prog="biomount check")
+        parser.add_argument("--project")
+        parser.parse_args(argv)
         from .fetch import Request, start_call, fetch
         from .config import CONFIG
-        if CONFIG.private:
-            from .local_knowledge import catalog
-            print(f"Local privacy mode: {len(catalog()[0])} gene identities available; network probes disabled.")
+        if CONFIG.restricted:
+            from .local import readiness
+            print(json.dumps(readiness(selected_project), indent=2))
             return 0
 
         probes = [
@@ -313,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
             start_call(None)
             t = time.time()
             try:
-                fetch(Request(url, name, body=body, ttl=0, parse="text"))
+                fetch(Request(url, name, input_class="S0", body=body, ttl=0, parse="text"))
                 print(f"OK    {name:18s} {time.time() - t:5.2f}s")
             except Exception as exc:  # noqa: BLE001
                 bad += 1

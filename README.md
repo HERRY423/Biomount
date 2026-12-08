@@ -11,12 +11,13 @@ shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI 
 ```text
 ~/bio/
 ├── search                                   # 离线检索工具、资源、skill 的名称和描述
-├── tools/                                   # 14 个可执行查询（--help 查看 schema）
+├── tools/                                   # 18 个可执行查询（--help 查看 schema）
 │   ├── gene_lookup  gene_search
 │   ├── protein_lookup  protein_sequence  structure_search  pathways
 │   ├── region_sequence
 │   ├── variant_normalize  variant_annotate  clinvar_search  gnomad_variant  gnomad_constraint
-│   └── compound_lookup  pubmed_search
+│   ├── compound_lookup  pubmed_search
+│   └── literature_network  literature_paper  literature_path  literature_export
 ├── resources/bio/
 │   ├── about/{README.md,status.json,releases.json}
 │   ├── panel/genes.tsv
@@ -46,6 +47,94 @@ python -m biomount --private call variant_normalize --variant "11-5227002-T-A,NC
 
 Linux 挂载可用 `BIOMOUNT_PRIVACY=local scripts/mount.sh ~/bio`。Windows PowerShell 可用 `$env:BIOMOUNT_PRIVACY = "local"`。此设置约束 Biomount 的网络访问。宿主 agent 的联网权限由运行环境控制。显式运行 `freeze`、保存 CLI 输出或使用 shell 历史都会在本地留下相应内容。
 
+## 设置挂载出口和按需安装数据
+
+通过 `BIOMOUNT_MODE` 或子命令前的 `--mode` 选择模式。项目可以设置 `privacy`，挂载采用较严格的一方。项目的 `sample_derived` 接受 `genes`、`variants`、`proteins`、`literature`。非空声明至少启用 `private`。CLI 的 `call --project`、MCP 工具、资源读取、预热和冻结遵循同一策略。
+
+| 模式 | 可用数据及外部请求 |
+| --- | --- |
+| `open`（默认） | 优先使用已启用且覆盖该查询的本地数据。公共查询可以访问已登记的上游。`BIOMOUNT_PREFER=remote` 选择原有在线查询路径。 |
+| `private` | 使用本地数据。项目显式设置 `"allow_public_ids": true` 后，可向指定上游发送校验过的公共标识，例如向 PubChem 查询 CID，向 MyGene 补充 RefSeq 摘要。基因或蛋白本身被声明为样本来源时，同一项目关闭这项补充。参考坐标、等位基因、自由文本均禁止发往公共服务。 |
+| `offline` | 全部 HTTP 请求都被拒绝，包括访问本地 HTTP 镜像。数据库文件、内置参考区间和已验证快照可用。 |
+
+`private` 下可显式配置本地 Ensembl REST。回环 IP 和宿主机登记在 `BIOMOUNT_LOCAL_HOSTS` 中的内网主机可用。多个主机名用逗号分隔。显式把 `BIOMOUNT_ENSEMBL_URL` 或 `BIOMOUNT_ENSEMBL_GRCH37_URL` 设为公网地址会使受限模式启动失败。本地 VEP REST 收到坐标变异前，Biomount 会用磁盘上的同组装参考核对 REF。缺失参考时该记录返回 `ref_unavailable`。公共 ID 的查询顺序也会披露研究兴趣，需要完全隔离时可选择 `offline`。旧的 `--private` 和 `BIOMOUNT_PRIVACY=local` 保留原有的零 HTTP、零共享缓存和 `local_miss` 行为。
+
+~~~bash
+python -m biomount check --mode private --project examples/hematology.project.json
+python -m biomount --mode offline call gene_lookup --gene HBB
+~~~
+
+**本地数据目录**由 `BIOMOUNT_DATA_DIR` 指定，默认是 `~/.local/share/biomount`。`data install` 导入已有文件，`data pull` 在联网的维护环境按名称下载。下载前会展示来源条款。对于滚动发布的文件，填入原始文件的发布标识，使用 `--sha256` 可校验已知摘要。UniProt 可从响应头取得发行版本。以 HGNC 为例，以下命令中的文件、版本和网址对应操作者选定的同一份发布物。
+
+~~~bash
+python -m biomount data install hgnc --input "$HGNC_TSV" --release "$HGNC_RELEASE" --source-url "$HGNC_URL"
+python -m biomount data list
+python -m biomount data verify hgnc
+python -m biomount data use hgnc "$HGNC_RELEASE"
+~~~
+
+| 数据集名称 | 可离线完成的查询 |
+| --- | --- |
+| `hgnc`、`mane` | HGNC 名称、别名、旧名和交叉 ID，GRCh38 上由 MANE 发布的转录本对。RefSeq 摘要缺失会在 `components` 标明。 |
+| `inciteful` | 按项目读取已采集的论文排名、书目元数据和引用路径，导出 BibTeX 或 RIS。支持 OpenAlex、DOI、PMID 和 PMCID。 |
+| `gnomad-constraint` | gnomAD v4 格式的 GRCh38 canonical 转录本约束指标，包括 pLI 和 LOEUF。导入时指定所选发布的 URL，例如 v4.1.2 的约束表。 |
+| `clinvar` | 从 `variant_summary` 建立分类计数和检索索引。支持基因符号、`HBB[gene]`、rsID、VariationID 和无版本 VCV。自由文本的 Entrez 查询须使用在线模式。 |
+| `uniprot-human` | 审核过的人类蛋白身份、名称、长度和重建的 FASTA。可用 accession 或唯一主基因名查询。未收录的功能和结构域标为 `not_local`。 |
+| `reactome` | 从 `UniProt2Reactome_All_Levels.txt` 读取人类蛋白的通路。使用 accession 可直接查询，已安装的 HGNC 或 UniProt 可解析基因符号。 |
+| `reference:GRCh37`、`reference:GRCh38` | 导入选定组装的普通或 gzip FASTA，按完整染色体校验版本化 refget 摘要，支持区间读取和 REF 校验。可按需只安装部分染色体。 |
+
+安装成功后原子切换活动版本，正在执行的查询继续使用已经选定的版本。原文件、索引和 SHA-256 保存在发布目录。`data verify` 会重算文件摘要并重建索引。查询的 `provenance.data_versions.datasets` 和快照的 `data_versions.by_record` 引用实际使用的发布物。默认安装的基因面板仍含 40 个标识。可用 `check --mode private` 查看当前项目组装下各工具的覆盖范围。
+
+### 在 Linux 上启用本地变异注释和基因目录
+
+**VEP** 使用 Ensembl 的 Perl API 常驻处理分批 VCF。先准备同一组装的离线 cache、已用 `samtools faidx` 建索引的 FASTA，以及 Biomount 做 REF 校验所需的本地参考区间或染色体。以下变量分别指向 cache 根目录、FASTA、cache 发布号和本机已有的官方镜像。在原生 Perl 环境已安装 Ensembl VEP 模块时，可以省略 `--image`。
+
+~~~bash
+python -m biomount --mode offline data configure-vep --build GRCh38 \
+  --release "$VEP_CACHE_RELEASE" --cache-dir "$VEP_CACHE_ROOT" \
+  --fasta "$VEP_FASTA" --image "$VEP_IMAGE"
+python -m biomount --mode offline data verify vep
+python -m biomount --mode offline call variant_annotate --variant 11-5227002-T-A
+~~~
+
+登记时会启动引擎，检查人类组装并记录 cache、FASTA 和索引的 SHA-256 指纹。镜像固定到本地 image ID，容器以只读方式挂载输入并关闭网络。登记后的 cache 和 FASTA 应按不可变发布物管理。MCP 服务复用同一 worker，超过调用预算时返回 `BIOMOUNT_PENDING`，以相同参数重试即可取得后台结果。一次性 CLI 调用等到本批处理结束。坐标输入、版本化 SPDI 和主染色体基因组 HGVS 单碱基替换可进入 worker。查询超出已登记的 VEP 转录本缓存区间时，保留已经验证的等位基因身份，并返回 `local_miss`。本地 gnomAD 切片能唯一定位的 rsID 也可注释，多义 rsID 会报告 `ambiguous_rsid`。缺少本地映射的 rsID 和转录本 HGVS 在受限模式查找已选快照，缺失时返回 `local_miss`。注释的 `provenance.data_versions.local_vep` 包含引擎、cache、参数、插件和输入指纹。
+
+**gnomAD 位点**按项目或 BED 从已有的人类 sites-only VCF、gzip 或 BGZF 文件建立 SQLite 切片。BED 使用 0-based 半开区间，按 VCF 的 POS 锚点筛选。项目基因优先采用 GRCh38 的基因 GTF 跨度，其次采用本地 MANE 转录本跨度。精确的外显子或捕获范围可通过 BED 给出。每次导入一种统计分层，`--data-version` 标识提供方版本，`--release` 标识这个本地切片。
+
+~~~bash
+python -m biomount --mode offline data slice gnomad --dataset gnomad_r4 --stratum exome \
+  --release panel-v4.1 --data-version 4.1 --input "$GNOMAD_SITES_VCF" \
+  --source-url "$GNOMAD_SITES_URL" --bed "$PANEL_BED"
+python -m biomount --mode offline data verify gnomad-sites:gnomad_r4:exome
+python -m biomount --mode offline call gnomad_variant --variant 11-5227002-T-A
+~~~
+
+项目筛选可将 `--bed "$PANEL_BED"` 换为 `--project examples/hematology.project.json`。切片保留各 ALT 的 AC、AN、AF、纯合计数、FILTER 和输入提供的 FAF95。v4 联合计数来自 VCF 中的 `AC_joint/AN_joint` 或独立 joint 文件。缺数显示为 `null`。默认把未收录的位点视为覆盖缺口。只有确认 VCF 含有所选范围和分层的全部记录时才传入 `--complete-regions`。查询结果会报告各分层覆盖状况，原始 VCF 的 SHA-256 保存在切片的 `source.jsonl` 首行和查询证据中。
+
+**全基因组目录**用已安装的 HGNC complete set 构建。额外安装 `gene-spans:GRCh38`、`mane`、`gnomad-constraint`、`clinvar`、`uniprot-human` 后重新构建，可加入基因坐标、转录本、约束、分类计数和蛋白功能。基因坐标来自 GTF 的 gene 行，采用 1-based 闭区间。仅有 HGNC 时可使用其 `mane_select` 字段中的版本化转录本对。该字段的来源写入记录。
+
+~~~bash
+python -m biomount --mode offline data install gene-spans:GRCh38 \
+  --input "$ENSEMBL_GTF" --release "$ENSEMBL_RELEASE" --source-url "$ENSEMBL_GTF_URL"
+python -m biomount --mode offline data build-catalog
+python -m biomount --mode offline read bio://gene/HBB/record.json
+scripts/mount.sh ~/bio --mode offline
+~~~
+
+`record.json` 和 `summary.md` 在构建时生成，MCP 分页列目录并返回准确字节数。重建后重新挂载可采用新的目录版本。使用项目挂载时，面板中的基因另有 `live.json`，可按挂载策略补充 RefSeq 摘要。全基因组挂载需要用 `scripts/install_mcpfs.sh` 构建仓库固定版本的驱动。脚本为显式启用的本地目录提供 256 MiB 发现预算，普通面板使用上游的 64 MiB 预算。可在 Linux 运行 `python tests/fuse_smoke.py --catalog`，测量挂载时间、冷读 p95、递归遍历及外网套接字操作数。[Linux 验收记录](benchmarks/results/linux-local.json)
+
+**出口台账**默认写入缓存目录下的 `audit/egress.jsonl`，可以用 `BIOMOUNT_EGRESS_LEDGER` 改路径。每次实际 HTTP 尝试前记录放行，拒绝在缓存、版本探测和后台调度之前记录。缓存命中和纯本地查询不增加外发次数。受限模式的 HTTP 缓存单独放在权限为 `0700` 的 `private/` 目录。
+
+~~~bash
+python -m biomount audit egress
+python -m biomount audit egress --since 2026-12-01T00:00:00Z
+python -m biomount audit egress --check-variant rs334
+~~~
+
+查询内容以 HMAC 入账。审计会校验整条链及其尾部检查点。`--check-variant` 统计已标记的 VEP 和 gnomAD 等位基因请求中该输入的决策次数。放行次数表示获准尝试传输，不能据此确认上游收到了数据。可在独立位置保存已核验的 `head`，再用 `audit egress --expect-head "$HEAD_DIGEST"` 对照同一份封存的台账。密钥由 `BIOMOUNT_LEDGER_KEY` 提供，或在台账旁自动生成权限为 `0600` 的密钥文件。轮换时启用新的台账路径和密钥，保留旧台账及对应密钥以供复核。
+
+常规状态资源 `bio://about/status.json` 及项目的 `status.json` 提供模式和逐主机统计。策略拒绝在 MCP 中标识为 `policy_denied`，CLI 返回 77。项目含样本来源时，`freeze` 的清单带有 `contains_sample_data`。使用 `freeze --redact-sample` 可导出按序号组织的精选注释，包括变异的注释状态与影响等级、基因组件状态或蛋白长度。此选项覆盖整个项目，省去标识、坐标、序列、自由文本、原始响应及含示例的 SOP。导出的注释仍带样本衍生标记。
+
 ## 用等位基因身份归并证据
 
 `variant_normalize` 接受 GRCh37/GRCh38 主染色体上的显式小变异。VCF 风格输入使用 1 基坐标，SPDI 使用带版本的 RefSeq accession 和 0 基碱基间坐标，支持按序列或长度指定删除。通过参考校验后，输出同一参考序列上的 contextual SPDI、GA4GH VRS 2.0 Allele 对象及其 ID。重复区 indel 展开到完整歧义区间。REF 不符、参考缺失或歧义未消除的输入在结果中保留原因，且没有标准身份。跨组装映射、结构变异和跨线粒体原点的 indel 超出此实现范围。
@@ -63,6 +152,47 @@ python -m benchmarks.snapshot_eval --route mcp --store ./audit-demo
 运行结果给出 `directory`、`snapshot_id` 和 `submission`。用 `biomount eval --snapshot DIR --expect ID --describe` 读取任务和提交 schema。用 `biomount eval --snapshot DIR --expect ID --submission answer.json` 对自己的答案评分。评分检查快照完整性、提交结构、逐行字段值、引用路径与文件摘要。退出码 0 表示通过，1 表示提交未通过，2 表示无法评分。既有快照仍可验证和读取，运行此评测需要含评分规则的新快照。
 
 在已安装 mcpfs 且有 FUSE 的 Linux 主机上，改用 `--route mcpfs` 即可通过实际挂载读取同一任务，也可以用 `--snapshot DIR` 复用现有快照。规则和 schema 随 variant-annotation skill 一起冻结。此演示衡量固定证据的读取与报告准确性。
+
+## Inciteful 文献网络
+
+仓库附带一份由 Inciteful 实际返回的 VEP 与 MANE 文献样本。它包含五个排名视图、一次路径查询和 54 个不同的论文 ID。52 篇有书目和可导出的引用，另外两篇在图上有记录，上游书目服务返回了 `not_found`。示例项目只选择 `vep-mane` 这一网络。[数据样本](sample/vep-mane.inciteful.json) · [项目配置](examples/vep-mane.project.json)
+
+~~~bash
+python -m biomount --mode offline data import-inciteful --input sample/vep-mane.inciteful.json --release 2026-12-08
+python -m biomount --mode offline data verify inciteful
+python -m biomount --mode offline data list-networks
+python -m biomount call --project examples/vep-mane.project.json literature_network \
+  --network vep-mane --analysis network_similar --limit 5
+python -m biomount call --project examples/vep-mane.project.json literature_path \
+  --network vep-mane --from_paper W2417483443 --to_paper W4224014283
+python -m biomount read --project examples/vep-mane.project.json \
+  bio://project/annotation-methods/literature/vep-mane/references.bib
+~~~
+
+| 视图 | 解释 |
+| --- | --- |
+| `similar` | 深度 1 的快速相似度。示例使用两个种子，Inciteful 合并每个种子的排名；其中出现了地质学论文，需要结合题名判断相关性。 |
+| `network_similar` | 在深度 2 的图上按共享引用关系排序。示例使用英文题名过滤词 `variant`、`transcript`、`annotation`、`genome`，过滤条件保存在 `upstream.filters`。 |
+| `important`、`recent` | 网络内 PageRank，以及上游近三年窗口内的 PageRank。 |
+| `reviews` | 按论文引用了多少篇图内文献排序，可用于寻找综述候选。文章类型和撤稿标记见 `bibliographic_metadata`。 |
+| `references`、`citations` | 可按需采集种子引用的论文和引用种子的论文，按 OpenAlex 全局被引次数排序。 |
+
+每个视图保存上游方法、图快照日期、近期覆盖日期、过滤条件、诊断和截断标记。示例的深度 2 图有 9,202 篇论文、40,637 条引用；`captured_count` 是该视图实际归档的行数，`returned_count` 是本次读取的行数。快速视图上游未报告的图规模保留为 `null`。各视图的分数只解释对应排序，`bibliographic_metadata.cited_by_count` 则是书目记录上的全局被引数。
+
+路径的 `paths` 按查询起终点排列，`edges` 始终按 `citing → cited` 表示引用方向。示例从 VEP 查到 MANE 时，真实引用边为 MANE → VEP。已采集但未找到路径的查询返回空路径；未采集的论文对返回 `local_miss`。[VEP 原文](https://doi.org/10.1186/s13059-016-0974-4) · [MANE 原文](https://doi.org/10.1038/s41586-022-04558-8)
+
+有官方服务访问权限的机器可显式采集其他公开论文。`pubmed_search` 返回的 DOI 或 PMID 可以直接作为 `--seed`。以下示例使用开放模式更新公开图，再将输出带回离线机。每次导入定义一个完整活动版本，可重复传入 `--input` 合并多个命名网络。
+
+~~~bash
+python -m biomount --mode open data capture-inciteful --name annotation-update \
+  --seed W2417483443 --seed W4224014283 --analysis network_similar --analysis important \
+  --title-any variant --title-any transcript --connect W2417483443 W4224014283 \
+  --limit 12 --output annotation-update.json
+python -m biomount --mode offline data import-inciteful --release annotation-v2 \
+  --input sample/vep-mane.inciteful.json --input annotation-update.json
+~~~
+
+采集使用固定的 Inciteful MCP 地址，种子组合和标题词按 S3 管理。文献资源和四个文献查询工具只访问本地版本。项目的 `literature` 字段选定可查询的网络，挂载或冻结后可读取 `literature/<网络名>/network.json`、`references.bib` 和 `references.ris`。网络记录的 `publication_gaps` 列出缺项，指定论文的导出遇到缺项会返回 `local_miss`。跨批次重名的 BibTeX 键会附加 OpenAlex ID，并在 `bibtex_key_changes` 记录对应关系。脱敏快照省略项目的文献选择和书目。[Inciteful MCP](https://incitefulmed.com/academic/mcp)
 
 ## 项目面板与离线快照
 
@@ -111,8 +241,10 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 | `pathways` | Reactome | 蛋白所在通路 |
 | `compound_lookup` | PubChem | CID、分子式、分子量、SMILES、InChIKey、理化性质 |
 | `pubmed_search` | PubMed | PMID、标题、期刊、年份、作者、DOI |
+| `literature_network`、`literature_paper` | 本地 Inciteful / OpenAlex 发布 | 读取按种子生成的排名、论文标识、文献类型、撤稿状态和全局被引数 |
+| `literature_path`、`literature_export` | 本地 Inciteful / OpenAlex 发布 | 查询已采集的引用路径，按给定论文顺序导出 BibTeX 或 RIS |
 
-查询结果的 `provenance` 记录脱敏后的请求 URL、方法、请求体（如有）、获取时间、缓存命中和原始响应的 SHA-256。列表类工具支持 `--format tsv`。对 TSV 或 FASTA 查询加 `--with_provenance`，可把原样文本和溯源一起导出为 JSON。
+查询结果的 `provenance` 记录后端、获取时间、缓存命中和原始响应的 SHA-256。公共标识请求可包含已登记的公开参数。参考区间、个体数据和自由文本请求只记录目标来源和负载 HMAC。列表类工具支持 `--format tsv`。对 TSV 或 FASTA 查询加 `--with_provenance`，可把原样文本和溯源一起导出为 JSON。
 
 ```bash
 python -m biomount call variant_annotate --variant 17-7674220-C-T --format tsv --with_provenance > annotation.json

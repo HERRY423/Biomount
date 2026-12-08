@@ -1,5 +1,6 @@
 """Exercise the kernel FUSE mount with deterministic upstream responses (Linux)."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -30,7 +31,26 @@ def serve_fixture(gate):
         server.serve_stdio()
 
 
-def smoke():
+def check_literature(mount, env):
+    root = mount / "resources/bio/project/annotation-methods/literature/vep-mane"
+    network = json.loads((root / "network.json").read_bytes())
+    assert network["captured_papers"] == 54 and len(network["publication_gaps"]) == 2
+    for file, prefix in (("references.bib", "@"), ("references.ris", "TY  - ")):
+        assert sum(line.startswith(prefix) for line in (root / file).read_text().splitlines()) == 52
+
+    def call(tool, *args):
+        return subprocess.check_output([str(mount / "tools" / tool), "--network", "vep-mane", *args],
+                                       env=env, text=True, timeout=10)
+
+    assert len(json.loads(call("literature_network", "--analysis", "network_similar", "--limit", "2"))["rows"]) == 2
+    assert json.loads(call("literature_paper", "--paper", "27268795"))["metadata_resolved"]
+    relation = json.loads(call("literature_path", "--from_paper", "27268795", "--to_paper", "35388217"))
+    assert relation["edges"] == [{"citing": "W4224014283", "cited": "W2417483443"}]
+    assert "10.1038/s41586-022-04558-8" in call("literature_export", "--papers", "35388217", "--format", "ris")
+    assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
+
+
+def smoke(literature=False):
     binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
     unmount = shutil.which("fusermount3")
     if sys.platform != "linux" or not Path("/dev/fuse").exists() or not unmount or not os.access(binary, os.X_OK):
@@ -43,9 +63,15 @@ def smoke():
         env = {**os.environ, "BIOMOUNT_CACHE_DIR": str(work / "cache"), "BIOMOUNT_DEADLINE": "0.25",
                "BIOMOUNT_GENES": "HBB", "NCBI_API_KEY": "", "BIOMOUNT_EMAIL": "",
                "PATH": str(Path(binary).resolve().parent) + os.pathsep + os.environ["PATH"]}
+        backend = [sys.executable, str(Path(__file__).resolve()), "--serve", str(gate)]
+        if literature:
+            env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
+            cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
+            subprocess.run([*cli, "data", "import-inciteful", "--input", "sample/vep-mane.inciteful.json",
+                            "--release", "fixture"], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
+            backend = [*cli, "serve", "--project", str(ROOT / "examples/vep-mane.project.json")]
         with (work / "mount.log").open("w+b") as log:
-            proc = subprocess.Popen([binary, "mount", "stdio://", str(mount), "--", sys.executable,
-                                     str(Path(__file__).resolve()), "--serve", str(gate)],
+            proc = subprocess.Popen([binary, "mount", "stdio://", str(mount), "--", *backend],
                                     cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 end = time.monotonic() + 15
@@ -53,6 +79,10 @@ def smoke():
                     if proc.poll() is not None or time.monotonic() >= end:
                         raise RuntimeError("kernel mount did not become ready")
                     time.sleep(.05)
+                if literature:
+                    check_literature(mount, env)
+                    print("Offline FUSE literature resources, four tools and zero egress events verified.")
+                    return 0
                 listing = subprocess.check_output(["ls", str(mount / "tools")], timeout=10)
                 assert b"protein_sequence" in listing.splitlines()
                 panel = subprocess.check_output(["cat", str(mount / "resources/bio/panel/genes.tsv")], timeout=10)
@@ -89,5 +119,10 @@ def smoke():
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--serve":
         serve_fixture(Path(sys.argv[2]))
+    elif sys.argv[1:] == ["--catalog"]:
+        from benchmarks.genome_catalog import run
+        run()
+    elif sys.argv[1:] == ["--literature"]:
+        raise SystemExit(smoke(literature=True))
     else:
         raise SystemExit(smoke())

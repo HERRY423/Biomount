@@ -8,6 +8,8 @@
 #   BIOMOUNT_PYTHON          python interpreter (default: python3)
 #   BIOMOUNT_GENES           gene panel to project, e.g. "TP53 BRCA1 EGFR"
 #   BIOMOUNT_GENES_FILE      file with one symbol per line
+#   BIOMOUNT_MODE            open, private or offline
+#   BIOMOUNT_DATA_DIR        versioned local datasets
 #   BIOMOUNT_PROJECT         JSON project file (absolute path recommended)
 #   BIOMOUNT_SNAPSHOT        frozen snapshot directory (absolute path recommended)
 #   NCBI_API_KEY, BIOMOUNT_EMAIL, BIOMOUNT_CACHE_DIR, HTTPS_PROXY ...  (see README)
@@ -17,10 +19,16 @@ ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
 MNT="${1:-$HOME/bio}"
 [[ $# -gt 0 ]] && shift
 BACKGROUND=false
+MODE_ARGS=()
 EXTRA=()
 while (( $# )); do
   case $1 in
     --background) BACKGROUND=true ;;
+    --mode)
+      case ${2:-} in
+        open|private|offline) MODE_ARGS=(--mode "$2"); shift ;;
+        *) echo "--mode requires open, private or offline" >&2; exit 2 ;;
+      esac ;;
     --resource) EXTRA+=(--resource "$2"); shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -49,9 +57,14 @@ fi
 PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -c "import biomount.server" \
   || { echo "cannot import biomount with $PY" >&2; exit 1; }
 
+if [[ -z ${BIOMOUNT_PROJECT:-} && -z ${BIOMOUNT_SNAPSHOT:-} &&
+      -f ${BIOMOUNT_DATA_DIR:-$HOME/.local/share/biomount}/gene-catalog/active.json ]]; then
+  export MCPFS_BIOMOUNT_GENE_CATALOG=1
+fi
 CMD=("$FUSEFS" mount stdio:// "$MNT" ${EXTRA[@]+"${EXTRA[@]}"} -- \
-     env PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m biomount serve)
+     env PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m biomount "${MODE_ARGS[@]}" serve)
 
+echo "For hosts running updatedb, include $MNT in PRUNEPATHS in /etc/updatedb.conf." >&2
 if [[ $BACKGROUND == true ]]; then
   LOG="${XDG_STATE_HOME:-$HOME/.local/state}/biomount/mount.log"
   mkdir -p "$(dirname "$LOG")"

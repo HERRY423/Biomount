@@ -1,0 +1,7 @@
+{
+  "format": "biomount.project.v1",
+  "name": "annotation-methods",
+  "assembly": "GRCh38",
+  "privacy": "offline",
+  "literature": ["vep-mane"]
+}

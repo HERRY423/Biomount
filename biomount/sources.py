@@ -1,10 +1,15 @@
 """Public request parameters and usage notices for Biomount's upstream sources."""
 
 import csv
+import re
 from importlib import resources
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from .config import CONFIG
+
+UNIPROT_ACC = re.compile(
+    r"^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})(-[0-9]{1,4})?$"
+)
 
 NCBI_HOST = "eutils.ncbi.nlm.nih.gov"
 PUBLIC_QUERY = {

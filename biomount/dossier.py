@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from .config import CONFIG
+from .local import selected
+from .local_knowledge import prefer_snapshot
+from .policy import PolicyDenied
 from .clinvar_index import gene_counts
 from .fetch import LocalMiss, NotFound, Request, UpstreamError, fetch, ncbi, parallel, redact_credentials
 from .tools import gene_record, gnomad_constraint, protein_lookup
@@ -14,21 +17,27 @@ class ResourceNotFound(KeyError):
 
 def gene_dossier(symbol: str, build=None) -> dict:
     sym = symbol.upper()
-    if CONFIG.private and CONFIG.l0_snapshot:
+    if prefer_snapshot():
         from .assemblies import assembly_name
         from .local_knowledge import frozen_record
         frozen = frozen_record("gene", sym, assembly_name(build))
         if frozen is not None:
             return frozen
 
+    clinvar_db = selected("clinvar")
+
     def clinvar_counts():
+        if clinvar_db:
+            counts = gene_counts(clinvar_db.index, sym)
+            clinvar_db.record(counts)
+            return counts
         if CONFIG.clinvar_index:
             return gene_counts(CONFIG.clinvar_index, sym)
         counts = {}
         for label, prop in (("pathogenic", "clinsig pathogenic"), ("likely_pathogenic", "clinsig likely pathogenic"),
                             ("vus", "clinsig vus")):
             d = fetch(Request(ncbi("esearch.fcgi", db="clinvar", term=f'{sym}[gene] AND "{prop}"[Properties]',
-                                   retmode="json", retmax=0), "NCBI ClinVar", ttl=CONFIG.clinvar_counts_ttl_s))
+                                   retmode="json", retmax=0), "NCBI ClinVar", input_class="S3", ttl=CONFIG.clinvar_counts_ttl_s))
             counts[label] = int(d["esearchresult"]["count"])
         return counts
 
@@ -49,6 +58,8 @@ def gene_dossier(symbol: str, build=None) -> dict:
         if isinstance(result, Exception):
             if isinstance(result, LocalMiss):
                 status = "local_miss"
+            elif isinstance(result, PolicyDenied):
+                status = "policy_denied"
             elif isinstance(result, NotFound):
                 status = "not_found"
             elif isinstance(result, UpstreamError):
@@ -62,6 +73,8 @@ def gene_dossier(symbol: str, build=None) -> dict:
             parts[name] = None
         else:
             statuses[name] = {"status": "ok"}
+            if result.get("components"):
+                statuses[name]["components"] = result["components"]
     if parts["protein"]:
         keys = ("accession", "protein_name", "length", "function", "subcellular_location", "diseases",
                 "pdb_count", "alphafold", "url")
@@ -70,7 +83,7 @@ def gene_dossier(symbol: str, build=None) -> dict:
         keys = ("pLI", "LOEUF", "oe_lof", "mis_z", "obs_lof", "exp_lof", "reference_genome", "gnomad_constraint_release")
         parts["gnomad_constraint"] = {key: parts["gnomad_constraint"].get(key) for key in keys}
     return {"gene": gene, **parts, "components": statuses,
-            "clinvar_count_method": "variant_summary_exact_class" if CONFIG.clinvar_index else "entrez_properties"}
+            "clinvar_count_method": "variant_summary_exact_class" if clinvar_db or CONFIG.clinvar_index else "entrez_properties"}
 
 
 def _fmt(x, digits=3):
@@ -93,7 +106,8 @@ def dossier_markdown(d: dict, provenance: dict) -> str:
         f"| Aliases | {', '.join(g.get('aliases') or []) or 'NA'} |",
         f"| Type | {g.get('type') or 'NA'} |",
         f"| Location ({loc.get('assembly')}) | chr{loc.get('chrom')}:{loc.get('start')}-{loc.get('end')} "
-        f"(strand {loc.get('strand')}), {g.get('cytoband') or ''} |",
+        f"(strand {loc.get('strand')}), {g.get('cytoband') or ''} |" if loc.get("chrom") else
+        f"| Location | {g.get('cytoband') or 'NA'} |",
         f"| IDs | Ensembl {g.get('ensembl_gene_id')} · Entrez {g.get('entrez_id')} · {g.get('hgnc_id')} · OMIM {g.get('omim_id')} |",
         f"| Canonical transcript | {g.get('canonical_transcript')} |",
         f"| MANE | {mane} |",
@@ -130,7 +144,9 @@ def dossier_markdown(d: dict, provenance: dict) -> str:
             lines.append(f"- {name}: {result['status']}. {message}")
         lines.append("")
     lines += ["## Provenance", ""]
-    if "generated_at" in provenance:
+    if provenance.get("artifact") == "local_gene_catalog":
+        lines += ["Materialized from the releases listed in record.json.", ""]
+    elif "generated_at" in provenance:
         lines += [f"Generated {provenance['generated_at']} by {provenance['server']}.", ""]
     else:
         lines += [f"Frozen with {provenance['server']}. See record.json for the source response digests.", ""]

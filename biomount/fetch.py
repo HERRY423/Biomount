@@ -26,18 +26,20 @@ import urllib.request
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
-from . import __version__
+from . import __version__, ledger, policy
 from .config import CONFIG
 from .sources import NCBI_HOST, PUBLIC_POST_FIELDS, allowed_query, ensembl_release, entrez_info, public_url
 from .upstreams import UPSTREAMS
 
 USER_AGENT = f"biomount/{__version__} (+https://github.com/openai/mcpfs; MCP bio database mount)"
 PENDING_MARK = "BIOMOUNT_PENDING"
+MCP_HTTP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
 
 @dataclass(frozen=True)
@@ -184,11 +186,19 @@ class Cache:
 
 _cache: Cache | None = None
 _cache_lock = threading.Lock()
+_private_cache = None
 
 
 def cache() -> Cache:
-    global _cache
+    global _cache, _private_cache
     with _cache_lock:
+        if CONFIG.restricted:
+            if _private_cache is None:
+                directory = CONFIG.cache_dir / "private"
+                directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+                directory.chmod(0o700)
+                _private_cache = Cache(directory / "http-cache.sqlite")
+            return _private_cache
         if _cache is None:
             _cache = Cache(CONFIG.cache_dir / "http-cache.sqlite")
         return _cache
@@ -206,13 +216,20 @@ class CallContext:
     capture: Callable[[str, bytes], None] | None = None
     data_versions: dict = field(default_factory=dict)
 
+    tool: str = "resource"
+    datasets: dict | None = None
+    dataset_root: Path | None = None
+    dataset_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
     def remaining(self) -> float | None:
         if self.deadline is None:
             return None
         return max(0.0, self.deadline - time.monotonic())
 
     def provenance(self) -> dict:
+        kinds = {s.get("backend", "local" if s.get("method") == "LOCAL" else "remote") for s in self.sources}
         return {
+            "backend": next(iter(kinds)) if len(kinds) == 1 else ("mixed" if kinds else None),
             "server": f"biomount {__version__}",
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sources": self.sources,
@@ -231,8 +248,8 @@ def current() -> CallContext:
     return ctx
 
 
-def start_call(deadline_s: float | None, capture=None) -> CallContext:
-    ctx = CallContext(deadline=None if deadline_s is None else time.monotonic() + deadline_s, capture=capture)
+def start_call(deadline_s: float | None, capture=None, *, tool="resource") -> CallContext:
+    ctx = CallContext(deadline=None if deadline_s is None else time.monotonic() + deadline_s, capture=capture, tool=tool)
     _ctx.set(ctx)
     return ctx
 
@@ -257,14 +274,24 @@ class Request:
     secret_headers: dict[str, Secret] = field(default_factory=dict, repr=False)
     version: str | None = None  # release-dependent cache partition (e.g. ClinVar counts)
 
+    # Old extension adapters default to free text until explicitly classified.
+    input_class: str = "S3"
+    audit_inputs: tuple = field(default=(), repr=False)
+
     def __post_init__(self):
+        if self.input_class not in policy.CLASSES:
+            raise ValueError("unknown egress input class")
         parts = urllib.parse.urlsplit(self.url)
-        if parts.scheme == "https" and parts.netloc == NCBI_HOST:
+        if parts.scheme == "https" and parts.netloc == NCBI_HOST and not self.source.startswith("bulk:"):
             auth = {"api_key": CONFIG.ncbi_api_key, "email": CONFIG.contact_email}
             self.secrets = {**{k: Secret(v) for k, v in auth.items() if v}, **self.secrets}
         if (self.secrets or self.secret_headers) and (parts.scheme != "https" or parts.username is not None):
             raise ValueError("secret injection requires an HTTPS origin without userinfo")
-        if any(k.lower() not in {"accept", "content-type"} for k in self.headers):
+        public_headers = {"accept", "content-type"}
+        if self.source == "Inciteful" and all(v in MCP_HTTP_VERSIONS
+                                             for k, v in self.headers.items() if k.lower() == "mcp-protocol-version"):
+            public_headers.add("mcp-protocol-version")
+        if any(k.lower() not in public_headers for k in self.headers):
             raise ValueError("use secret_headers for private HTTP headers")
         if any(not isinstance(v, Secret) for v in (*self.secrets.values(), *self.secret_headers.values())):
             raise TypeError("request credentials must be Secret values")
@@ -283,7 +310,11 @@ class Request:
 
     @property
     def recorded_url(self):
-        return redact_credentials(public_url(self.url), self.private_values())
+        url = public_url(self.url)
+        if self.input_class in ("S1", "S2", "S3"):
+            parts = urllib.parse.urlsplit(url)
+            url = parts._replace(path="", query="", fragment="").geturl()
+        return redact_credentials(url, self.private_values())
 
     def check_response(self, body):
         if any(v.encode() in body for v in _secret_forms([*self.private_values(), CONFIG.ncbi_api_key, CONFIG.contact_email])):
@@ -323,7 +354,11 @@ class Request:
         source["headers"] = self.http_headers(public=True)
         if self.secrets or self.secret_headers:
             source["credential_names"] = sorted(set(self.secrets) | set(self.secret_headers))
-        if self.body is not None:
+        source["input_class"] = self.input_class
+        source["backend"] = "local" if policy.local_host(urllib.parse.urlsplit(self.url).hostname) else "remote"
+        if self.input_class in ("S1", "S2", "S3"):
+            source["payload_mac"] = ledger.request_mac(self)
+        elif self.body is not None:
             # Only the protocols used by the registered POST adapters publish their request bodies.
             fields = PUBLIC_POST_FIELDS.get(self.source)
             source["request_sha256"] = hashlib.sha256(self.body).hexdigest()
@@ -342,7 +377,7 @@ class Request:
             headers.setdefault("content-type", "application/json")
         if public:
             return {k: redact_credentials(v, self.private_values()) for k, v in headers.items()
-                    if k in {"accept", "content-type"}}
+                    if k in {"accept", "content-type", "mcp-protocol-version"}}
         return headers
 
 
@@ -364,18 +399,37 @@ class HttpResponse:
     versions: dict
 
 
+def _open_request(req, wire):
+    class Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, original, fp, code, msg, headers, newurl):
+            redirected = super().redirect_request(original, fp, code, msg, headers, newurl)
+            if redirected is not None:
+                target = replace(req, url=redirected.full_url, body=redirected.data, secrets={}, secret_headers={})
+                different_origin = urllib.parse.urlsplit(req.url)[:2] != urllib.parse.urlsplit(newurl)[:2]
+                policy.check(target, sending=True, redirected=CONFIG.restricted or
+                             (different_origin and bool(req.secrets or req.secret_headers)))
+            return redirected
+
+    handlers = [Redirect()]
+    if CONFIG.restricted and policy.local_host(urllib.parse.urlsplit(req.url).hostname):
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(wire, timeout=CONFIG.http_timeout_s)
+
+
+def open_stream(req):
+    policy.check(req, sending=True)
+    wire = urllib.request.Request(req.wire_url(), data=req.body, headers=req.http_headers())
+    for name, secret in req.secret_headers.items():
+        wire.add_unredirected_header(name, secret.value)
+    return _open_request(req, wire)
+
+
 def _http(req: Request) -> HttpResponse:
-    if CONFIG.private:
-        raise LocalMiss()
-    headers = req.http_headers()
     last: Exception | None = None
     for attempt in range(3):
         _throttle(req.url)
-        r = urllib.request.Request(req.wire_url(), data=req.body, headers=headers)
-        for name, secret in req.secret_headers.items():
-            r.add_unredirected_header(name, secret.value)
         try:
-            with urllib.request.urlopen(r, timeout=CONFIG.http_timeout_s) as resp:
+            with open_stream(req) as resp:
                 versions = {}
                 if urllib.parse.urlsplit(req.url).hostname == "rest.uniprot.org":
                     release = resp.headers.get("X-UniProt-Release", "")
@@ -422,7 +476,7 @@ def _run(req: Request):
         raise
     finally:
         with _inflight_lock:
-            _inflight.pop(key, None)
+            _inflight.pop((policy.current().mode, key), None)
 
 
 def _decode(req: Request, body: bytes):
@@ -436,23 +490,23 @@ def _decode(req: Request, body: bytes):
 
 def submit(req: Request) -> Future | tuple:
     """Return the cached timestamp, raw response and versions, or an in-flight future."""
-    if CONFIG.private:
-        raise LocalMiss()
+    policy.check(req)
     ttl = CONFIG.cache_ttl_s if req.ttl is None else req.ttl
     local, key = cache(), req.key
     hit = local.get(key, ttl)
     if hit is not None:
         return hit
+    work_key = (policy.current().mode, key)
     with _inflight_lock:
-        fut = _inflight.get(key)
+        fut = _inflight.get(work_key)
         if fut is None:
             local.check_failure(key)
             # A worker may have populated the cache between our first read and this lock.
             hit = local.get(key, ttl)
             if hit is not None:
                 return hit
-            fut = UPSTREAMS.submit(req.source, _run, req)
-            _inflight[key] = fut
+            fut = UPSTREAMS.submit(req.source, copy_context().run, _run, req)
+            _inflight[work_key] = fut
     return fut
 
 
@@ -497,13 +551,13 @@ def _release_probe(req):
     if req.source in ("Ensembl REST", "Ensembl VEP"):
         for base in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url):
             if req.url.startswith(base + "/") and req.url != base + "/info/data":
-                return "ensembl_release", Request(base + "/info/data", "Ensembl REST", ttl=86400,
+                return "ensembl_release", Request(base + "/info/data", "Ensembl REST", input_class="S0", ttl=86400,
                                                    headers={"Content-Type": "application/json"})
     if parts.hostname == NCBI_HOST and not parts.path.endswith("/einfo.fcgi"):
         db = urllib.parse.parse_qs(parts.query).get("db", [None])[0]
         if db in ("clinvar", "pubmed"):
             return db + "_last_update", Request(ncbi("einfo.fcgi", db=db, retmode="json"),
-                                                 f"NCBI {db}", ttl=86400)
+                                                 f"NCBI {db}", input_class="S0", ttl=86400)
     return None
 
 
@@ -518,8 +572,9 @@ def _observed_release(key, req):
 
 
 def fetch_many(reqs: list[Request]) -> list:
-    if CONFIG.private and reqs:
-        raise LocalMiss()
+    # Validate the entire batch before a release probe, cache access or submission.
+    for req in reqs:
+        policy.check(req)
     ctx = current()
     resolved = []
     for req in reqs:

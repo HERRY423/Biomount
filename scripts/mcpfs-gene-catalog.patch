@@ -1,0 +1,13 @@
+diff --git a/vfs/src/catalog_budget.rs b/vfs/src/catalog_budget.rs
+index 90a39ec..f95483b 100644
+--- a/vfs/src/catalog_budget.rs
++++ b/vfs/src/catalog_budget.rs
+@@ -14,5 +14,7 @@ pub(crate) struct CatalogBudget(Arc<Mutex<usize>>);
+ impl Default for CatalogBudget {
+     fn default() -> Self {
+-        Self::with_limit(MAX_CATALOG_BYTES)
++        // BioMount's explicitly materialized local human gene catalog.
++        let large = std::env::var_os("MCPFS_BIOMOUNT_GENE_CATALOG").is_some_and(|v| v == "1");
++        Self::with_limit(if large { 256 * 1024 * 1024 } else { MAX_CATALOG_BYTES })
+     }
+ }

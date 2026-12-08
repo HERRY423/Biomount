@@ -11,8 +11,9 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import urlsplit
 
-from . import __version__
+from . import __version__, policy
 from .config import CONFIG
 from .fetch import start_call
 from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
@@ -182,13 +183,41 @@ class SnapshotWriter:
         self.observations[path] = sorted(ctx.sources, key=json_bytes)
         stable = [{k: v for k, v in source.items() if k not in ("from_cache", "retrieved_at", "credential_names")}
                   for source in ctx.sources]
-        return result, {"server": f"biomount {__version__}", "sources": sorted(stable, key=json_bytes),
+        return result, {"server": f"biomount {__version__}", "backend": ctx.provenance()["backend"],
+                        "sources": sorted(stable, key=json_bytes),
                         "data_versions": dict(ctx.data_versions)}
 
 
-def freeze(store, genes=None, *, project=None, data_origin=None):
+def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False):
+    with policy.mount(mode="private" if redact_sample else None, project=project):
+        return _freeze(store, genes, project, data_origin, redact_sample)
+
+
+def _redacted_record(kind, value):
+    # Publish controlled annotation categories only. Raw evidence, free text and
+    # even filenames from this acquisition can contain input identifiers.
+    if kind == "gene":
+        statuses = {"ok", "not_found", "not_local", "local_miss", "policy_denied", "upstream_error", "error"}
+        return {"components": {k: v["status"] for k, v in value["components"].items()
+                               if k in ("gene", "protein", "gnomad_constraint", "clinvar_counts")
+                               and v.get("status") in statuses}}
+    if kind == "protein":
+        return {"sequence_length": sum(len(line) for line in value.splitlines() if not line.startswith(">"))}
+    statuses = {"annotated", "no_annotation", "ref_mismatch", "ref_unavailable", "local_miss"}
+    result = []
+    for row in value["results"]:
+        impacts = {t.get("impact") for t in row.get("transcripts", [])}
+        status = row.get("annotation_status")
+        result.append({"annotation_status": status if status in statuses else "unavailable",
+                       "impacts": sorted(impacts & {"HIGH", "MODERATE", "LOW", "MODIFIER"})})
+    return {"results": result}
+
+
+def _freeze(store, genes, project, data_origin, redact_sample):
     if data_origin is None:
-        data_origin = "local-knowledge" if CONFIG.private else "upstream-or-cache"
+        can_query = policy.current().mode == "private" and (policy.current().public_ids or any(
+            policy.local_host(urlsplit(url).hostname) for url in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url)))
+        data_origin = "local-knowledge" if CONFIG.restricted and not can_query else "upstream-or-cache"
     store = Path(store).resolve()
     if project is None:
         project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
@@ -199,10 +228,26 @@ def freeze(store, genes=None, *, project=None, data_origin=None):
         stage = Path(tmp) / "tree"
         stage.mkdir()
         writer = SnapshotWriter(stage)
-        writer.put("project.json", json_bytes(project.spec()), JSON)
+        spec = {"format": "biomount.redacted-project.v1", "assembly": project.assembly} if redact_sample else project.spec()
+        writer.put("project.json", json_bytes(spec), JSON)
+        redacted_records = []
         evidence, versions, record_versions, names = {}, {}, {}, set()
         observed_alleles = {}
         for kind, key, files in project.groups():
+            if redact_sample:
+                if kind in ("releases", "literature"):
+                    continue
+                ctx = start_call(None, tool="freeze")
+                value = acquire(kind, key, project.assembly)
+                record = f"records/{len(redacted_records) + 1:05}.json"
+                # A release label and source URL can also contain an operator's private text.
+                datasets = {name: details["files"] for name, details in ctx.data_versions.get("datasets", {}).items()}
+                record_versions[record] = {"reference_assembly": project.assembly, "dataset_files": datasets}
+                evidence[record] = []
+                provenance = {"server": f"biomount {__version__}", "sources": [], "data_versions": record_versions[record]}
+                writer.put(record, json_bytes({**_redacted_record(kind, value), "provenance": provenance}), JSON)
+                redacted_records.append({"kind": kind, "path": record})
+                continue
             record = next(path for path in files if path.endswith(".json"))
             value, provenance = writer.observe(record, lambda: acquire(kind, key, project.assembly))
             provenance["data_origin"] = data_origin
@@ -219,14 +264,19 @@ def freeze(store, genes=None, *, project=None, data_origin=None):
             evidence[record] = sorted({f"sources/{s['response_sha256']}.bin" for s in provenance["sources"]})
             for path, mime in files.items():
                 writer.put(path, render(kind, key, path, value, provenance), mime)
-        writer.put("evidence.json", json_bytes(project.evidence_index(observed_alleles)), JSON)
-        for skill in SKILLS:
+        index = {"records": redacted_records} if redact_sample else project.evidence_index(observed_alleles)
+        writer.put("evidence.json", json_bytes(index), JSON)
+        for skill in ([] if redact_sample else SKILLS):
             for item in skill["files"]:
                 writer.put("skills/" + item["uri"][len("skill://"):], item["text"].encode(), item["mimeType"])
-        manifest = {"format": FORMAT, "biomount_version": __version__, "project": project.name,
+        manifest = {"format": FORMAT, "biomount_version": __version__, "project": "redacted" if redact_sample else project.name,
                     "assembly": project.assembly, "data_origin": data_origin, "evidence": evidence,
                     "data_versions": {**versions, "by_record": record_versions}, "source_notices": usage_notices(names),
-                    "skills": list_skills(), "files": writer.files}
+                    "skills": [] if redact_sample else list_skills(), "files": writer.files}
+        if redact_sample:
+            manifest["sample_inputs_redacted"] = True
+        if project.sample_derived or redact_sample:
+            manifest["contains_sample_data"] = True
         identifier = digest(json_bytes(manifest))
         manifest["snapshot_id"] = identifier
         (stage / "manifest.json").write_bytes(json_bytes(manifest))

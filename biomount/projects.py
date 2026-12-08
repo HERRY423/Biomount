@@ -58,9 +58,14 @@ class Project:
     variants: tuple
     proteins: tuple
 
+    privacy: str = "open"
+    sample_derived: tuple = ()
+    allow_public_ids: bool = False
+    literature: tuple = ()
+
     @classmethod
     def parse(cls, spec):
-        fields = {"format", "name", "assembly", "genes", "variants", "proteins"}
+        fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature"}
         if not isinstance(spec, dict) or set(spec) - fields or spec.get("format") != PROJECT_FORMAT:
             raise ValueError(f"expected {PROJECT_FORMAT} and known project fields")
         name, assembly = spec.get("name"), spec.get("assembly")
@@ -76,16 +81,33 @@ class Project:
             if not isinstance(values, list):
                 raise ValueError(f"{kind} must be an array")
             selections.append(tuple(sorted({_identifier(kind, raw, assembly) for raw in values})))
-        if not any(selections):
-            raise ValueError("a project must select at least one gene, variant or protein")
-        return cls(name, assembly, *selections)
+        from .local.literature import network_name
+        literature = spec.get("literature", [])
+        if not isinstance(literature, list):
+            raise ValueError("literature must be an array of network names")
+        literature = tuple(sorted({network_name(value) for value in literature}))
+        if not any(selections) and not literature:
+            raise ValueError("a project must select at least one gene, variant, protein or literature network")
+        from .policy import mode_name
+        privacy = mode_name(spec.get("privacy", "open"))
+        sample = spec.get("sample_derived", [])
+        if not isinstance(sample, list) or any(k not in ("genes", "variants", "proteins", "literature") for k in sample):
+            raise ValueError("sample_derived must list genes, variants, proteins or literature")
+        public = spec.get("allow_public_ids", False)
+        if not isinstance(public, bool):
+            raise ValueError("allow_public_ids must be a boolean")
+        return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature)
 
     @classmethod
     def load(cls, path):
         return cls.parse(json.loads(Path(path).read_text(encoding="utf-8-sig")))
 
     def spec(self):
-        return {"format": PROJECT_FORMAT, "name": self.name, "assembly": self.assembly,
+        return {**({"privacy": self.privacy} if self.privacy != "open" else {}),
+                **({"sample_derived": list(self.sample_derived)} if self.sample_derived else {}),
+                **({"allow_public_ids": True} if self.allow_public_ids else {}),
+                **({"literature": list(self.literature)} if self.literature else {}),
+                "format": PROJECT_FORMAT, "name": self.name, "assembly": self.assembly,
                 "genes": list(self.genes), "variants": list(self.variants), "proteins": list(self.proteins)}
 
     @property
@@ -115,6 +137,11 @@ class Project:
         for accession in self.proteins:
             base = f"protein/{accession}/"
             yield "protein", accession, {base + "sequence.fasta": "text/x-fasta", base + "evidence.json": JSON}
+        from .local.literature import MIME
+        for name in self.literature:
+            base = f"literature/{name}/"
+            yield "literature", name, {base + "network.json": JSON, base + "references.bib": MIME["bibtex"],
+                                       base + "references.ris": MIME["ris"]}
 
     def evidence_index(self, observed=None):
         records, identities = [], {}
@@ -137,19 +164,53 @@ class Project:
         return {"project": self.name, "assembly": self.assembly, "records": records, "alleles": identities}
 
     def list_resources(self):
-        files = {"project.json": JSON, "evidence.json": JSON}
+        files = {"project.json": JSON, "evidence.json": JSON, "status.json": JSON}
+        from .local.catalog import current_catalog
+        if current_catalog() and self.assembly == "GRCh38":
+            files.update({f"gene/{sym}/live.json": JSON for sym in self.genes})
         for _, _, group in self.groups():
             files.update(group)
         return [{"uri": self.prefix + path, "name": path, "mimeType": mime} for path, mime in files.items()]
 
     def read(self, uri, ctx):
+        from .policy import mount
+        with mount(project=self):
+            return self._read(uri, ctx)
+
+    def _read(self, uri, ctx):
         if not uri.startswith(self.prefix):
             raise ResourceNotFound(uri)
         path = uri[len(self.prefix):]
+        if path == "status.json":
+            from .resources import _status
+            return JSON, json_bytes(_status()).decode()
         if path == "project.json":
             return JSON, json_bytes(self.spec()).decode()
         if path == "evidence.json":
             return JSON, json_bytes(self.evidence_index()).decode()
+        from .local import catalog
+        match = re.fullmatch(r"gene/([^/]+)/(record\.json|summary\.md|live\.json)", path)
+        local = catalog.current_catalog() if match and self.assembly == "GRCh38" else None
+        if local and match[1] in self.genes:
+            if match[2] != "live.json":
+                try:
+                    return catalog.read(local, match[1], match[2])
+                except ResourceNotFound:
+                    return self._gene_file(match[1], match[2], ctx)
+            value = acquire("gene", match[1], self.assembly)
+            if not value["gene"].get("summary"):
+                from . import policy
+                from .tools import gene_class
+                from .fetch import Request, fetch, q
+                mounted = policy.current()
+                sensitivity = gene_class(match[1])
+                if mounted.mode == "open" or (mounted.mode == "private" and mounted.public_ids and sensitivity == "S0"):
+                    result = fetch(Request(q("https://mygene.info/v3/query", q="symbol:" + match[1], species="human",
+                                             fields="symbol,summary", size=1), "MyGene.info", input_class=sensitivity))
+                    hit = next((h for h in result.get("hits", []) if h.get("symbol") == match[1]), {})
+                    value["gene"]["summary"] = hit.get("summary")
+                    value["gene"].setdefault("components", {})["refseq_summary"] = {"status": "ok" if hit.get("summary") else "not_found"}
+            return JSON, json_bytes({**value, "provenance": ctx.provenance()}).decode()
         for kind, key, files in self.groups():
             if path in files:
                 value = acquire(kind, key, self.assembly)
@@ -157,18 +218,37 @@ class Project:
                 return files[path], rendered.decode("utf-8")
         raise ResourceNotFound(uri)
 
+    def _gene_file(self, symbol, file, ctx):
+        value = gene_dossier(symbol, self.assembly)
+        mime = JSON if file == "record.json" else "text/markdown"
+        return mime, render("gene", symbol, file, value, ctx.provenance()).decode()
+
 
 def acquire(kind, key, assembly):
     if kind == "gene":
+        from .local import catalog
+        path = catalog.current_catalog() if assembly == "GRCh38" else None
+        if path:
+            try:
+                return catalog.dossier(path, key)
+            except ResourceNotFound:
+                pass
         return gene_dossier(key, assembly)
     if kind == "variant":
         return variant_annotate({"variant": key, "build": assembly})
     if kind == "protein":
         return protein_sequence({"protein": key}).text
+    if kind == "literature":
+        from .local.literature import project_files
+        return project_files(key)
     return _releases(assembly)
 
 
 def render(kind, key, path, value, provenance):
+    if kind == "literature":
+        if path.endswith((".bib", ".ris")):
+            return value["ris" if path.endswith(".ris") else "bibtex"].encode("utf-8")
+        value = value["record"]
     if path.endswith("summary.md"):
         return dossier_markdown(value, provenance).encode("utf-8")
     if kind == "protein":

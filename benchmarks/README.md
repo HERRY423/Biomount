@@ -40,3 +40,25 @@ python -m benchmarks.compare --output results/model.json --model MODEL_ID --mode
 ~~~
 
 需要鉴权时由运行环境提供 `BIOMOUNT_MODEL_KEY`。每个入口完成实际人工试验后，可用 `--operator-log events.json` 合并操作员记录。文件按入口列出事件字符串数组，例如 `{"mcp":["手动纠正一次证据文件选择"]}`。未提交记录的入口保留“未测”。固定脚本的 API 调用次数只表示自动操作。当前 Windows 结果只覆盖三条可运行路径的固定脚本，真实挂载、独立模型会话、人工纠错和第二台机器均尚无实测值。
+
+### Linux 本地数据验收
+
+`BIOMOUNT_DATA_DIR` 指向已构建基因目录的数据根目录。以下命令使用当前 Python 环境和仓库固定版本的 FUSE 驱动。在支持无特权用户命名空间的 Linux 上可直接断网运行。
+
+~~~bash
+unshare -Urn python -m pytest -q
+unshare -Urnm python tests/fuse_smoke.py
+unshare -Urnm python tests/fuse_smoke.py --catalog
+~~~
+
+目录基准以 open 模式启动 Biomount，在系统层隔离外网，记录 Python 进程的 DNS 与 IPv4/IPv6 套接字连接尝试。它抽查 100 份 JSON 的标识与字节长度，再用 GNU grep 读取整个 `resources/bio`。内存指标是 FUSE 驱动及其子进程各自 VmHWM 的和。
+
+VEP 对照接受 CLI 的 JSON 文件或带有 `structuredContent` 的 MCP 响应。两次查询使用相同的公开坐标、组装和 `--all_transcripts`。本地命令使用 `--mode offline`，远程对照使用 `BIOMOUNT_PREFER=remote`。公开测试位点为 `21-25585733-C-T,21-25587701-T-C`。比较器按输入、ALT 和稳定转录本 ID 配对，逐项列出 HGVS、MANE、后果及转录本集合的差异。
+
+~~~bash
+python -m benchmarks.vep_parity local-vep.json remote-vep.json
+~~~
+
+[本次 Linux 实测结果及数据来源](results/linux-local.json)
+
+Inciteful 文献验收使用仓库附带的 VEP、MANE 实际采集包。在 Linux 无网命名空间中运行 `unshare -Urnm python tests/fuse_smoke.py --literature`，可从空目录导入样本，并通过内核挂载检查四个文献工具、两个书目文件和出口台账。[文献验收记录](results/inciteful-linux.json)

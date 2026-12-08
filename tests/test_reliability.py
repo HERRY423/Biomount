@@ -67,13 +67,16 @@ def test_gnomad_rejects_conflicts_and_checks_returned_evidence(monkeypatch):
 
 
 def test_canary_all_tools_cache_logs_and_snapshot(cache, tmp_path, monkeypatch, capsys):
+    from biomount.local.literature import install
+    monkeypatch.setattr(CONFIG, "data_dir", tmp_path / "data")
+    install([Path(__file__).resolve().parents[1] / "sample" / "vep-mane.inciteful.json"], "canary-test")
     key, email = "canary+7F/secret!", "canary+test@example.invalid"
     monkeypatch.setattr(CONFIG, "ncbi_api_key", key)
     monkeypatch.setattr(CONFIG, "contact_email", email)
     monkeypatch.setattr(fetch, "_throttle", lambda url: None)
     ncbi_calls = []
 
-    def wire(request, **_):
+    def wire(req, request):
         parts = urlsplit(request.full_url)
         params = parse_qs(parts.query)
         obj = None
@@ -101,14 +104,17 @@ def test_canary_all_tools_cache_logs_and_snapshot(cache, tmp_path, monkeypatch, 
         res.headers = {"X-UniProt-Release": "2026_04"} if parts.hostname == "rest.uniprot.org" else {}
         return res
 
-    monkeypatch.setattr(fetch.urllib.request, "urlopen", wire)
+    monkeypatch.setattr(fetch, "_open_request", wire)
     cases = {"gene_lookup": {"gene": "HBB"}, "gene_search": {"query": "HBB"},
              "protein_lookup": {"protein": "P68871"}, "protein_sequence": {"protein": "P68871"},
              "region_sequence": {"region": "11:1-2"}, "variant_annotate": {"variant": "11-5227002-T-A"},
              "variant_normalize": {"variant": "NC_000011.10:5227001:T:A"},
              "clinvar_search": {"query": "HBB"}, "gnomad_variant": {"variant": "rs334"},
              "gnomad_constraint": {"gene": "HBB"}, "structure_search": {"protein": "P68871"},
-             "pathways": {"protein": "P68871"}, "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "HBB"}}
+             "pathways": {"protein": "P68871"}, "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "HBB"},
+             "literature_network": {"network": "vep-mane"}, "literature_paper": {"network": "vep-mane", "paper": "27268795"},
+             "literature_path": {"network": "vep-mane", "from_paper": "27268795", "to_paper": "35388217"},
+             "literature_export": {"network": "vep-mane", "papers": "35388217"}}
     assert set(cases) == set(tools.TOOLS)
     responses = []
     for name, args in cases.items():
@@ -145,7 +151,7 @@ def test_private_scopes_and_reflected_response(cache, monkeypatch):
     second = fetch.Request(url, "fixture", secrets={"access": fetch.Secret("different-scope")})
     assert req.key != second.key
     assert req.key != fetch.Request(url.replace("hidden-value", "other-value"), "fixture").key
-    assert req.recorded_url == "https://example.invalid/record"
+    assert req.recorded_url == "https://example.invalid"
     assert "transport-canary" not in repr(req) + repr(secret)
     monkeypatch.setattr(fetch, "_http", lambda r: b'{"echo":"transport-canary"}')
     fetch.start_call(None)

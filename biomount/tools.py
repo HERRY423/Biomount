@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .config import CONFIG
-from . import local_knowledge
+from . import local_knowledge, policy
+from .local import literature, selected
+from .sources import UNIPROT_ACC
 from . import variants
 from .reference import Sequence, chromosome
 from .variants import parse_vcflike
@@ -47,6 +49,7 @@ class Tool:
     required: list
     fn: Callable
     title: str = ""
+    local_only: bool = False
 
     def schema(self) -> dict:
         return {
@@ -59,13 +62,15 @@ class Tool:
                     **self.properties,
                     "with_provenance": {
                         "type": "boolean",
-                        "description": "Wrap TSV or FASTA text and its provenance in a JSON result (default false).",
+                        "description": "Return text output (TSV, FASTA, BibTeX or RIS) and its provenance as JSON (default false).",
                     },
                 },
                 "required": self.required,
                 "additionalProperties": False,
             },
-            "annotations": {"readOnlyHint": True, "openWorldHint": not CONFIG.private, "idempotentHint": True},
+            "annotations": {"readOnlyHint": True, "openWorldHint": not self.local_only and (
+                policy.current().mode == "open" or (policy.current().mode == "private" and policy.current().public_ids)),
+                "idempotentHint": True},
         }
 
 
@@ -83,9 +88,9 @@ BUILD = {
 }
 
 
-def tool(name, description, properties, required=(), title=""):
+def tool(name, description, properties, required=(), title="", *, local_only=False):
     def wrap(fn):
-        TOOLS[name] = Tool(name, description, properties, list(required), fn, title)
+        TOOLS[name] = Tool(name, description, properties, list(required), fn, title, local_only)
         return fn
 
     return wrap
@@ -143,22 +148,62 @@ def int_arg(args, name, default, lo, hi) -> int:
     return v
 
 
+def _private_mirror(build):
+    from urllib.parse import urlsplit
+    return policy.current().mode == "private" and policy.local_host(urlsplit(ensembl(build)).hostname)
+
+
 def ensembl(build: str | None) -> str:
     assembly = assembly_name(build)
     current().data_versions["reference_assembly"] = assembly
     return CONFIG.ensembl_grch37_url if assembly == "GRCh37" else CONFIG.ensembl_url
 
 
-UNIPROT_ACC = re.compile(
-    r"^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})(-\d+)?$"
-)
+
+def gene_class(value):
+    if re.fullmatch(r"(?:[0-9]{1,9}|HGNC:[0-9]{1,8}|ENSG[0-9]{11}(?:\.[0-9]{1,3})?)", value, re.I | re.ASCII):
+        return "S0"
+    if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,19}", value, re.I | re.ASCII):
+        return "S3"
+    if CONFIG.restricted:
+        # A syntactically plausible string is not necessarily a published gene symbol.
+        try:
+            record = local_knowledge.lookup(value)
+        except LocalMiss:
+            return "S3"
+        if record["symbol"].upper() != value.upper():
+            return "S3"
+    return "S0"
+
+
+def _local_protein(value):
+    ds = selected("uniprot-human")
+    if ds:
+        count, rows = ds.lookup(value, 2)
+        if count == 1:
+            if not UNIPROT_ACC.fullmatch(rows[0]["accession"]):
+                raise ValueError("invalid accession in the selected UniProt dataset")
+            return rows[0]
+        if count > 1:
+            raise ToolInputError("multiple reviewed entries for this gene; supply a UniProt accession")
+    return None
 
 
 def resolve_uniprot(value: str) -> str:
     """UniProt accession for an accession or a human gene symbol (reviewed entry)."""
     v = value.strip()
-    if UNIPROT_ACC.match(v.upper()):
+    if UNIPROT_ACC.fullmatch(v.upper()):
         return v.upper()
+    protein = _local_protein(v)
+    if protein:
+        return protein["accession"]
+    if selected("hgnc"):
+        try:
+            accessions = local_knowledge.lookup(v)["uniprot_swissprot"]
+        except LocalMiss:
+            accessions = []
+        if len(accessions) == 1 and UNIPROT_ACC.fullmatch(accessions[0]):
+            return accessions[0]
     url = q(
         "https://rest.uniprot.org/uniprotkb/search",
         query=f"gene_exact:{v} AND organism_id:9606 AND reviewed:true",
@@ -166,10 +211,13 @@ def resolve_uniprot(value: str) -> str:
         format="json",
         size=1,
     )
-    hits = fetch(Request(url, "UniProt REST", ttl=30 * 86400)).get("results", [])
+    hits = fetch(Request(url, "UniProt REST", input_class=gene_class(v), ttl=30 * 86400)).get("results", [])
     if not hits:
         raise NotFound(f"no reviewed human UniProt entry for gene {v!r}")
-    return hits[0]["primaryAccession"]
+    accession = hits[0].get("primaryAccession")
+    if not isinstance(accession, str) or not UNIPROT_ACC.fullmatch(accession):
+        raise UpstreamError("UniProt returned an invalid accession")
+    return accession
 
 
 # ------------------------------------------------------------------- genes
@@ -192,15 +240,46 @@ def _mygene_query(term: str) -> str:
 
 
 def gene_record(gene: str, build: str | None = None) -> dict:
-    if CONFIG.private:
+    if local_knowledge.has_local_genes():
         assembly = assembly_name(build)
         frozen = local_knowledge.frozen_record("gene", gene.upper(), assembly)
         if frozen:
             return frozen["gene"]
-        identity = local_knowledge.lookup(gene)
-        if identity["symbol"] != gene.upper():
-            frozen = local_knowledge.frozen_record("gene", identity["symbol"], assembly)
-        return frozen["gene"] if frozen else identity
+        try:
+            identity = local_knowledge.lookup(gene)
+        except LocalMiss:
+            if CONFIG.restricted and not (policy.current().public_ids and policy.current().mode == "private"):
+                raise
+        else:
+            if identity["symbol"] != gene.upper():
+                frozen = local_knowledge.frozen_record("gene", identity["symbol"], assembly)
+            if frozen:
+                return frozen["gene"]
+            dataset = selected("mane") if assembly == "GRCh38" else None
+            mane = dataset.lookup(identity["hgnc_id"])[1] if dataset else []
+            spans = selected("gene-spans:GRCh38") if assembly == "GRCh38" else None
+            ensg = identity.get("ensembl_gene_id")
+            locations = spans.lookup(ensg)[1] if spans and ensg else []
+            location = locations[0] if len(locations) == 1 else {
+                "assembly": assembly, "chrom": None, "start": None, "end": None, "strand": None}
+            current().data_versions["reference_assembly"] = assembly
+            summary = None
+            summary_state = "not_local"
+            symbol = identity["symbol"]
+            if policy.current().public_ids and gene_class(symbol) == "S0":
+                req = Request(q("https://mygene.info/v3/query", q=_mygene_query(symbol), species="human",
+                                fields="symbol,summary", size=1), "MyGene.info", input_class="S0")
+                try:
+                    hits = fetch(req).get("hits") or []
+                    if hits and hits[0].get("symbol") == symbol:
+                        summary = hits[0].get("summary")
+                    summary_state = "ok" if summary else "not_found"
+                except UpstreamError:
+                    summary_state = "upstream_error"
+            return {**identity, "location": location, "locations": locations,
+                    "biotype": None, "canonical_transcript": None, "transcript_count": None,
+                    "summary": summary, "mane": mane, "components": {"refseq_summary": {"status": summary_state},
+                    "mane": {"status": ("ok" if mane else "not_found") if dataset else "not_local"}}}
     base = ensembl(build)
     hits = fetch(
         Request(
@@ -211,7 +290,7 @@ def gene_record(gene: str, build: str | None = None) -> dict:
                 fields=MYGENE_FIELDS,
                 size=1,
             ),
-            "MyGene.info",
+            "MyGene.info", input_class=gene_class(gene),
         )
     ).get("hits", [])
     if not hits:
@@ -226,7 +305,7 @@ def gene_record(gene: str, build: str | None = None) -> dict:
         lookup = try_fetch(
             Request(
                 q(f"{base}/lookup/id/{ensg}", expand=1, mane=1),
-                "Ensembl REST",
+                "Ensembl REST", input_class=gene_class(ensg),
                 headers={"Content-Type": "application/json"},
             )
         )
@@ -307,9 +386,14 @@ GENE_SEARCH_COLS = ["symbol", "name", "entrez_id", "ensembl_gene_id", "type", "c
 def gene_search(args):
     term = need(args, "query")
     size = int_arg(args, "size", 10, 1, 100)
-    if CONFIG.private:
-        return table(local_knowledge.search(term, size), args.get("format"), GENE_SEARCH_COLS,
-                     query=term, scope="local_gene_identity")
+    if local_knowledge.has_local_genes():
+        try:
+            hits = local_knowledge.search(term, size)
+        except LocalMiss:
+            if CONFIG.restricted:
+                raise
+        else:
+            return table(hits, args.get("format"), GENE_SEARCH_COLS, query=term, scope="local_gene_identity")
     hits = fetch(
         Request(
             q(
@@ -319,7 +403,7 @@ def gene_search(args):
                 fields="symbol,name,entrezgene,ensembl.gene,type_of_gene,map_location",
                 size=size,
             ),
-            "MyGene.info",
+            "MyGene.info", input_class="S3",
         )
     ).get("hits", [])
     rows = []
@@ -358,19 +442,27 @@ def _texts(comment) -> list[str]:
     "Protein lookup",
 )
 def protein_lookup(args):
-    acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    value = need(args, "protein", "accession", "gene")
+    protein = _local_protein(value)
+    if protein:
+        summary = {k: v for k, v in protein.items() if k != "sequence"}
+        missing = ("mass_da", "annotation_score", "function", "subcellular_location", "diseases",
+                   "domains_regions", "keywords", "pdb_count", "pdb_ids", "alphafold")
+        return {**summary, **dict.fromkeys(missing), "url": f"https://www.uniprot.org/uniprotkb/{protein['accession']}/entry",
+                "components": {"extended_annotation": {"status": "not_local"}}}
+    acc = resolve_uniprot(value)
     base = f"https://rest.uniprot.org/uniprotkb/{path_quote(acc)}"
     core, extra, feats = fetch_many(
         [
             Request(
                 q(base, format="json", fields="accession,id,protein_name,gene_names,organism_name,length,mass,cc_function,annotation_score"),
-                "UniProt REST",
+                "UniProt REST", input_class="S0",
             ),
             Request(
                 q(base, format="json", fields="accession,cc_subcellular_location,cc_disease,keyword,xref_pdb,xref_alphafolddb"),
-                "UniProt REST",
+                "UniProt REST", input_class="S0",
             ),
-            Request(q(base, format="json", fields="accession,ft_domain,ft_region,ft_dna_bind,ft_zn_fing,ft_motif"), "UniProt REST"),
+            Request(q(base, format="json", fields="accession,ft_domain,ft_region,ft_dna_bind,ft_zn_fing,ft_motif"), "UniProt REST", input_class="S0"),
         ]
     )
     desc = core.get("proteinDescription", {})
@@ -436,8 +528,13 @@ def protein_lookup(args):
     "Protein sequence",
 )
 def protein_sequence(args):
-    if CONFIG.private:
-        value = need(args, "protein", "accession", "gene").upper()
+    value = need(args, "protein", "accession", "gene").upper()
+    protein = _local_protein(value)
+    if protein:
+        seq = protein["sequence"]
+        header = f">sp|{protein['accession']}|{protein['entry_name']} {protein['protein_name']}"
+        return Text(header + "\n" + "".join(seq[i:i+60] + "\n" for i in range(0, len(seq), 60)), "text/x-fasta")
+    if local_knowledge.prefer_snapshot():
         if not UNIPROT_ACC.fullmatch(value):
             gene = local_knowledge.frozen_record("gene", value)
             accessions = (gene or {}).get("gene", {}).get("uniprot_swissprot", [])
@@ -446,11 +543,13 @@ def protein_sequence(args):
         frozen = local_knowledge.frozen_record("protein", value)
         if frozen is not None:
             return Text(frozen, "text/x-fasta")
+    if CONFIG.restricted:
+        raise LocalMiss("Install uniprot-human or select a snapshot containing this protein sequence.")
     acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
     text = fetch(
         Request(
             f"https://rest.uniprot.org/uniprotkb/{path_quote(acc)}.fasta",
-            "UniProt REST",
+            "UniProt REST", input_class="S0",
             headers={"Accept": "text/plain"},
             parse="text",
         )
@@ -493,24 +592,32 @@ def region_sequence(args):
     strand = int(args.get("strand") or m.group(4) or 1)
     if start < 1 or strand not in (-1, 1):
         raise ToolInputError("region start must be positive and strand must be 1 or -1")
-    if CONFIG.private:
-        if args.get("soft_mask"):
+    assembly = assembly_name(args.get("build"))
+    current().data_versions["reference_assembly"] = assembly
+    if CONFIG.restricted or (CONFIG.reference_dir and CONFIG.prefer != "remote") or selected("reference:" + assembly):
+        if args.get("soft_mask") and CONFIG.restricted:
             raise LocalMiss("Local references contain uppercase bases only.")
-        c = chromosome(assembly_name(args.get("build")), chrom)
+        c = chromosome(assembly, chrom)
         lo, hi = max(0, start-1-flank), min(c.length, end+flank)
         if end > c.length:
             raise ToolInputError("region exceeds chromosome length")
-        bases = Sequence(c).read(lo, hi)
-        if strand == -1:
-            bases = _complement(bases)
-        return Text(f">{c.accession}:{lo+1}-{hi}:{strand}\n{bases}\n", "text/x-fasta")
+        if not args.get("soft_mask"):
+            try:
+                bases = Sequence(c).read(lo, hi)
+            except LocalMiss:
+                if CONFIG.restricted and not _private_mirror(args.get("build")):
+                    raise
+            else:
+                if strand == -1:
+                    bases = _complement(bases)
+                return Text(f">{c.accession}:{lo+1}-{hi}:{strand}\n{bases}\n", "text/x-fasta")
     url = q(
         f"{ensembl(args.get('build'))}/sequence/region/human/{chrom}:{start}..{end}:{strand}",
         expand_5prime=flank or None,
         expand_3prime=flank or None,
         mask="soft" if args.get("soft_mask") else None,
     )
-    text = fetch(Request(url, "Ensembl REST", headers={"Accept": "text/x-fasta"}, parse="text"))
+    text = fetch(Request(url, "Ensembl REST", input_class="S1", headers={"Accept": "text/x-fasta"}, parse="text"))
     return Text(text if text.endswith("\n") else text + "\n", "text/x-fasta")
 
 
@@ -708,11 +815,17 @@ def variant_annotate(args):
     base = ensembl(build)
     assembly = assembly_name(build)
     current().data_versions["vrs_version"] = "2.0"
-    if CONFIG.private:
-        rows = []
-        for it in items:
+    use_mirror = _private_mirror(build)
+    from .local.vep import configured
+    worker = configured(assembly)
+    local_only = CONFIG.restricted and not (use_mirror or worker)
+    if local_only or local_knowledge.prefer_snapshot():
+        rows_by_input = {it: [] for it in items}
+        missing = []
+        for it, rows in rows_by_input.items():
             if variants.SPDI.fullmatch(it) or parse_vcflike(it):
-                result = variants.identify(variants.parse_edit(it, assembly))
+                edit = variants.parse_edit(it, assembly)
+                result = variants.identify(edit, Sequence(edit.contig, online=not (worker or use_mirror or local_only)))
             elif RSID.fullmatch(it) or re.search(r":[cgnmpr]\.", it):
                 result = {"status": "local_miss"}
             else:
@@ -728,11 +841,23 @@ def variant_annotate(args):
                         rows.append({**_identity_fields(identity), **row, "input": it})
                     continue
             status = result["status"]
+            if not local_only and status != "ref_mismatch":
+                missing.append(it)
+                continue
             rows.append({"input": it, "assembly": assembly, "reference_assembly": assembly,
                          "annotation_status": "ref_mismatch" if status == "ref_mismatch" else "local_miss",
                          "ref_check": "ok" if status == "normalized" else status,
                          "transcripts": [], **_identity_fields(result)})
-        return _variant_result(rows, args.get("format"))
+        if missing:
+            for row in _vep_rows(missing, assembly, base, use_mirror, bool(args.get("all_transcripts")), worker):
+                rows_by_input[row["input"]].append(row)
+        rows = [row for it in items for row in rows_by_input[it]]
+    else:
+        rows = _vep_rows(items, assembly, base, use_mirror, bool(args.get("all_transcripts")), worker)
+    return _variant_result(rows, args.get("format"))
+
+
+def _vep_rows(items, assembly, base, use_mirror, all_tx, worker=None):
     current().data_versions.update(frequency_source="Ensembl VEP", gnomad_dataset=None)
     opts = {"mane": 1, "canonical": 1, "hgvs": 1, "variant_class": 1, "numbers": 1,
             "af_gnomade": 1, "af_gnomadg": 1, "symbol": 1}
@@ -743,13 +868,37 @@ def variant_annotate(args):
     rows_by_input: dict[str, list] = {it: [] for it in items}
     ref_checks = {}
     edits, identities, sequences = {}, {}, {}
+    resolutions = {}
     for it in rows_by_input:
-        if RSID.match(it):
+        coordinate = it
+        if worker and RSID.fullmatch(it):
+            from .local import sites
+            _, ds = gnomad_selection(assembly)
+            matches = sites.resolve_rs(sites.installed(ds), it)
+            if len(matches) == 1:
+                coordinate = matches[0]
+                resolutions[it] = {"source": "local gnomAD sites", "coordinate": coordinate}
+            elif len(matches) > 1 and CONFIG.restricted:
+                rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": None,
+                                          "annotation_status": "ambiguous_rsid", "transcripts": []})
+                continue
+        if worker:
+            genomic = re.fullmatch(r"(NC_[0-9]+\.[0-9]+):g\.([1-9][0-9]*)([ACGT])>([ACGT])", it, re.I)
+            if genomic:
+                coordinate = f"{genomic[1].upper()}:{int(genomic[2])-1}:{genomic[3].upper()}:{genomic[4].upper()}"
+                resolutions[it] = {"source": "genomic HGVS substitution", "spdi_input": coordinate}
+        if RSID.match(coordinate):
             groups["id"].append(it)
-        elif parse_vcflike(it) or variants.SPDI.fullmatch(it):
-            edit = edits[it] = variants.parse_edit(it, assembly)
-            sequence = sequences.setdefault(edit.contig, Sequence(edit.contig, online=True))
-            chrom, pos, ref, alt = variants.as_vcf(edit, sequence)
+        elif parse_vcflike(coordinate) or variants.SPDI.fullmatch(coordinate):
+            edit = edits[it] = variants.parse_edit(coordinate, assembly)
+            sequence = sequences.setdefault(edit.contig, Sequence(edit.contig, online=not (use_mirror or worker)))
+            try:
+                chrom, pos, ref, alt = variants.as_vcf(edit, sequence)
+            except (LocalMiss, variants.UncertainReference):
+                identities[it] = {"status": "local_miss"}
+                rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": "UNAVAILABLE",
+                                          "annotation_status": "ref_unavailable", "transcripts": []})
+                continue
             token = f"biomount_{len(region_inputs)}"
             region = f"{chrom}:{pos}..{pos + len(ref) - 1}:1"
             line = f"{chrom} {pos} {token} {ref} {alt} . . ."
@@ -760,11 +909,21 @@ def variant_annotate(args):
             raise ToolInputError(f"unrecognised variant {it!r}: use rsID, HGVS, SPDI or chrom-pos-ref-alt")
     # Validate coordinate inputs first, so an invalid record never reaches VEP.
     regions = sorted({region for _, region, _, _ in region_inputs.values()})
-    ref_reqs = [Request(f"{base}/sequence/region/human", "Ensembl REST",
-                        body=json.dumps({"regions": regions[i:i + 50]}).encode())
-                for i in range(0, len(regions), 50)]
-    genome = {rec.get("query"): (rec.get("seq") or "").upper()
-              for chunk in fetch_many(ref_reqs) for rec in chunk}
+    if use_mirror or worker:
+        # The coordinate and REF must be checked against the selected local assembly before VEP.
+        genome = {}
+        for it, region, ref, line in region_inputs.values():
+            pos = int(line.split()[1]) - 1
+            try:
+                genome[region] = sequences[edits[it].contig].read(pos, pos + len(ref))
+            except LocalMiss:
+                pass
+    else:
+        ref_reqs = [Request(f"{base}/sequence/region/human", "Ensembl REST", input_class="S2",
+                            body=json.dumps({"regions": regions[i:i + 50]}).encode())
+                    for i in range(0, len(regions), 50)]
+        genome = {rec.get("query"): (rec.get("seq") or "").upper()
+                  for chunk in fetch_many(ref_reqs) for rec in chunk}
     for it, region, ref, line in region_inputs.values():
         sequence = genome.get(region, "")
         if len(sequence) != len(ref) or not re.fullmatch(r"[ACGT]+", sequence):
@@ -782,21 +941,41 @@ def variant_annotate(args):
             identities[it] = variants.identify(edit, seq)
             status = identities[it]["status"]
             if status not in ("no_change", "ambiguous_sequence", "ref_mismatch"):
+                if worker:
+                    from .local.vep import covers
+                    if not covers(worker, edit.contig.chrom, pos+1, len(ref)):
+                        rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": "ok",
+                                                  "annotation_status": "local_miss", "transcripts": []})
+                        continue
                 groups["region"].append(line)
                 continue
         identities[it] = {"status": status}
         rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": ref_checks[it],
                                   "annotation_status": status, "transcripts": []})
 
+    batches = []
     reqs, kinds = [], []
     key = {"region": "variants", "hgvs": "hgvs_notations", "id": "ids"}
     for kind, vals in groups.items():
-        if vals:
-            body = json.dumps({key[kind]: vals, **opts}, sort_keys=True).encode()
-            reqs.append(Request(f"{base}/vep/homo_sapiens/{kind}", "Ensembl VEP", body=body))
-            kinds.append(kind)
-    all_tx = bool(args.get("all_transcripts"))
-    for kind, recs in zip(kinds, fetch_many(reqs)):
+        if not vals:
+            continue
+        if worker and kind == "region":
+            from .local.vep import annotate
+            batches.append((kind, annotate(worker, vals)))
+            continue
+        if worker and CONFIG.restricted:
+            for it in vals:
+                rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": None,
+                                          "annotation_status": "local_miss", "transcripts": []})
+            continue
+        body = json.dumps({key[kind]: vals, **opts}, sort_keys=True).encode()
+        inputs = tuple(region_inputs[line.split()[2]][0] for line in vals) if kind == "region" else tuple(vals)
+        reqs.append(Request(f"{base}/vep/homo_sapiens/{kind}", "Ensembl VEP", body=body,
+                            input_class="S2", audit_inputs=inputs))
+        kinds.append(kind)
+    if reqs:
+        batches.extend(zip(kinds, fetch_many(reqs)))
+    for kind, recs in batches:
         for rec in recs:
             if rec.get("assembly_name") not in (None, assembly):
                 continue
@@ -843,14 +1022,16 @@ def variant_annotate(args):
                 rows_by_input[it].append(row)
     rows = [row for it in items for row in (rows_by_input[it] or [{
         "input": it, "assembly": assembly, "ref_check": ref_checks.get(it),
-        "annotation_status": "no_annotation", "transcripts": [],
+        "annotation_status": "local_miss" if worker and it in edits else "no_annotation", "transcripts": [],
     }])]
     for row in rows:
         # VEP does not identify its embedded gnomAD dataset in this response.
         row.update(reference_assembly=assembly, gnomad_dataset=None)
+        if row["input"] in resolutions:
+            row["input_resolution"] = resolutions[row["input"]]
         if "normalization_status" not in row:
             row.update(_identity_fields(identities.get(row["input"], {"status": "reference_unavailable"})))
-    return _variant_result(rows, args.get("format"))
+    return rows
 
 
 def _clinvar_term(query: str) -> str:
@@ -909,12 +1090,17 @@ def _clinvar_row(d: dict) -> dict:
 def clinvar_search(args):
     query = need(args, "query")
     n = int_arg(args, "max", 20, 1, 200)
+    ds = selected("clinvar")
+    term = re.fullmatch(r"([A-Z0-9][A-Z0-9.-]{0,30})(?:\[gene\])?", query, re.I | re.ASCII)
+    if ds and term:
+        count, rows = ds.lookup(term[1], n)
+        return table(rows, args.get("format"), CLINVAR_COLS, query=query, total_matches=count)
     es = fetch(Request(ncbi("esearch.fcgi", db="clinvar", term=_clinvar_term(query), retmode="json", retmax=n),
-                       "NCBI ClinVar", ttl=86400))["esearchresult"]
+                       "NCBI ClinVar", input_class="S3", ttl=86400))["esearchresult"]
     ids = es.get("idlist", [])
     rows = []
     if ids:
-        summ = fetch(Request(ncbi("esummary.fcgi", db="clinvar", id=",".join(ids), retmode="json"), "NCBI ClinVar"))
+        summ = fetch(Request(ncbi("esummary.fcgi", db="clinvar", id=",".join(ids), retmode="json"), "NCBI ClinVar", input_class="S3"))
         res = summ.get("result", {})
         rows = [_clinvar_row(res[i]) for i in res.get("uids", []) if i in res]
     return table(rows, args.get("format"), CLINVAR_COLS, query=query, total_matches=int(es.get("count", 0)))
@@ -948,12 +1134,17 @@ def _gnomad_id(v: str) -> tuple[str | None, str | None]:
 def gnomad_variant(args):
     assembly, ds = gnomad_selection(args.get("build"), args.get("dataset"))
     item = need(args, "variant")
+    from .local import sites
+    slices = sites.installed(ds)
     normalization = {}
     explicit_spdi = variants.SPDI.fullmatch(item)
     if explicit_spdi or parse_vcflike(item):
         edit = variants.parse_edit(item, assembly)
-        reference = Sequence(edit.contig, online=bool(explicit_spdi))
+        reference = Sequence(edit.contig, online=bool(explicit_spdi) and not slices)
         identity = variants.identify(edit, reference)
+        if explicit_spdi and slices and not CONFIG.restricted and identity["status"] in ("local_miss", "reference_unavailable"):
+            reference = Sequence(edit.contig, online=True)
+            identity = variants.identify(edit, reference)
         if identity["status"] in ("ref_mismatch", "no_change", "ambiguous_sequence"):
             raise ToolInputError("invalid allele for the selected reference: " + identity["status"])
         if identity.get("vrs_id"):
@@ -966,11 +1157,20 @@ def gnomad_variant(args):
     vid, rsid = _gnomad_id(item)
     current().data_versions.update(reference_assembly=assembly, gnomad_dataset=ds)
     selection = {"dataset": ds, "reference_assembly": assembly, "gnomad_dataset": ds, **normalization}
+    if slices:
+        value = sites.lookup(slices, selection, vid, rsid)
+        if value is not None:
+            if rsid and value.get("found"):
+                edit = variants.parse_edit(value["variant"], assembly)
+                value.update(_identity_fields(variants.identify(edit, Sequence(edit.contig))))
+            return value
+        if CONFIG.restricted:
+            raise LocalMiss("The selected gnomAD slices do not cover this allele or identifier.")
     sel = 'variantId: "%s"' % vid if vid else 'rsid: "%s"' % rsid
     pop = "ac an af homozygote_count filters faf95 { popmax popmax_population }"
     joint = "joint { ac an }" if ds.startswith("gnomad_r4") else ""
     query = "{ variant(%s, dataset: %s) { variant_id reference_genome rsids exome { %s } genome { %s } %s } }" % (sel, ds, pop, pop, joint)
-    data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
+    data = fetch(Request(GNOMAD, "gnomAD GraphQL", input_class="S2", audit_inputs=(need(args, "variant"),), body=json.dumps({"query": query}).encode()))
     if data.get("errors"):
         msg = "; ".join(e.get("message", "") for e in data["errors"])
         if all(e.get("message", "").lower().strip(" .") in ("variant not found", "variant not found in selected subset",
@@ -1029,9 +1229,18 @@ def gnomad_constraint(args):
         raise ToolInputError("invalid gene symbol")
     ref = assembly_name(args.get("build"))
     current().data_versions.update(reference_assembly=ref, gnomad_constraint_release=None)
+    ds = selected("gnomad-constraint") if ref == "GRCh38" else None
+    if ds:
+        count, rows = ds.lookup(gene, 2)
+        if count > 1:
+            raise LocalMiss("Multiple canonical transcripts for this symbol in the selected constraint release.")
+        current().data_versions["gnomad_constraint_release"] = ds.meta["release"]
+        if rows:
+            return {**rows[0], "gnomad_constraint_release": ds.meta["release"]}
+        return {"gene": gene, "found": False, "reference_genome": ref, "gnomad_constraint_release": ds.meta["release"]}
     fields = "pli oe_lof oe_lof_lower oe_lof_upper oe_mis mis_z syn_z exp_lof obs_lof exp_mis obs_mis"
     query = '{ gene(gene_symbol: "%s", reference_genome: %s) { gene_id symbol reference_genome gnomad_constraint { %s } } }' % (gene, ref, fields)
-    data = fetch(Request(GNOMAD, "gnomAD GraphQL", body=json.dumps({"query": query}).encode()))
+    data = fetch(Request(GNOMAD, "gnomAD GraphQL", input_class=gene_class(gene), body=json.dumps({"query": query}).encode()))
     if data.get("errors"):
         messages = [e.get("message", "") for e in data["errors"]]
         if all(message.lower().strip(" .") in {"gene not found", f"gene {gene.lower()} not found"}
@@ -1089,15 +1298,17 @@ def structure_search(args):
                             "sort": [{"sort_by": "rcsb_entry_info.resolution_combined", "direction": "asc"}]},
     }
     hits, af = fetch_many([
-        Request("https://search.rcsb.org/rcsbsearch/v2/query", "RCSB PDB Search", body=json.dumps(search).encode()),
-        Request(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", "AlphaFold DB"),
+        Request("https://search.rcsb.org/rcsbsearch/v2/query", "RCSB PDB Search", input_class="S0", body=json.dumps(search).encode()),
+        Request(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}", "AlphaFold DB", input_class="S0"),
     ])
     ids = [h["identifier"] for h in (hits or {}).get("result_set", [])]
     rows = []
     if ids:
+        if not all(isinstance(i, str) and re.fullmatch(r"(?:[0-9][A-Za-z0-9]{3}|pdb_[A-Za-z0-9]{8})", i) for i in ids):
+            raise UpstreamError("RCSB returned an invalid entry identifier")
         gq = ("{ entries(entry_ids: %s) { rcsb_id struct { title } exptl { method } "
               "rcsb_entry_info { resolution_combined } rcsb_accession_info { initial_release_date } } }") % json.dumps(ids)
-        det = fetch(Request("https://data.rcsb.org/graphql", "RCSB PDB Data", body=json.dumps({"query": gq}).encode()))
+        det = fetch(Request("https://data.rcsb.org/graphql", "RCSB PDB Data", input_class="S0", body=json.dumps({"query": gq}).encode()))
         by_id = {e["rcsb_id"]: e for e in (det.get("data") or {}).get("entries") or []}
         for i in ids:
             e = by_id.get(i, {})
@@ -1135,8 +1346,13 @@ def structure_search(args):
 )
 def pathways(args):
     acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
+    ds = selected("reactome")
+    if ds:
+        _, rows = ds.lookup(acc, -1)
+        rows.sort(key=lambda row: (row["name"], row["st_id"]))
+        return table(rows, args.get("format"), ["st_id", "name", "in_disease", "inferred", "url"], accession=acc)
     data = try_fetch(Request(
-        f"https://reactome.org/ContentService/data/mapping/UniProt/{acc}/pathways?species=9606", "Reactome"), [])
+        f"https://reactome.org/ContentService/data/mapping/UniProt/{acc}/pathways?species=9606", "Reactome", input_class="S0"), [])
     rows = sorted(
         ({"st_id": p.get("stId"), "name": p.get("displayName"), "in_disease": p.get("isInDisease"),
           "inferred": p.get("isInferred"), "url": f"https://reactome.org/content/detail/{p.get('stId')}"}
@@ -1167,10 +1383,17 @@ PUBCHEM_PROPS = ("MolecularFormula,MolecularWeight,SMILES,ConnectivitySMILES,InC
 )
 def compound_lookup(args):
     base = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound"
+    input_class = "S3"
     if args.get("cid"):
-        url = f"{base}/cid/{int(args['cid'])}/property/{PUBCHEM_PROPS}/JSON"
+        cid = str(args["cid"]).strip()
+        if not re.fullmatch(r"[1-9][0-9]{0,11}", cid):
+            raise ToolInputError("--cid must be a positive integer of at most 12 digits")
+        input_class = "S0"
+        url = f"{base}/cid/{cid}/property/{PUBCHEM_PROPS}/JSON"
         body = None
     elif args.get("inchikey"):
+        if re.fullmatch(r"[A-Z]{14}-[A-Z]{10}-[A-Z]", str(args["inchikey"]).strip()):
+            input_class = "S0"
         url = f"{base}/inchikey/{path_quote(str(args['inchikey']).strip())}/property/{PUBCHEM_PROPS}/JSON"
         body = None
     elif args.get("smiles"):
@@ -1182,7 +1405,7 @@ def compound_lookup(args):
         body = None
     else:
         raise ToolInputError("give one of --name, --cid, --inchikey or --smiles")
-    props = fetch(Request(url, "PubChem PUG REST", body=body)).get("PropertyTable", {}).get("Properties", [])
+    props = fetch(Request(url, "PubChem PUG REST", input_class=input_class, body=body)).get("PropertyTable", {}).get("Properties", [])
     if not props:
         raise NotFound("PubChem: no compound found")
     p = props[0]
@@ -1225,11 +1448,11 @@ def pubmed_search(args):
     n = int_arg(args, "max", 10, 1, 200)
     sort = args.get("sort") or "relevance"
     es = fetch(Request(ncbi("esearch.fcgi", db="pubmed", term=query, retmode="json", retmax=n, sort=sort),
-                       "NCBI PubMed", ttl=86400))["esearchresult"]
+                       "NCBI PubMed", input_class="S3", ttl=86400))["esearchresult"]
     ids = es.get("idlist", [])
     rows = []
     if ids:
-        res = fetch(Request(ncbi("esummary.fcgi", db="pubmed", id=",".join(ids), retmode="json"), "NCBI PubMed"))["result"]
+        res = fetch(Request(ncbi("esummary.fcgi", db="pubmed", id=",".join(ids), retmode="json"), "NCBI PubMed", input_class="S3"))["result"]
         for i in ids:
             d = res.get(i)
             if not d:
@@ -1248,3 +1471,60 @@ def pubmed_search(args):
                 "url": f"https://pubmed.ncbi.nlm.nih.gov/{i}/",
             })
     return table(rows, args.get("format"), PUBMED_COLS, query=query, total_matches=int(es.get("count", 0)))
+
+
+NETWORK = {"type": "string", "description": "Name of an installed Inciteful network selected by the project."}
+PAPER_ID = {"type": "string", "description": "OpenAlex ID, DOI, PMID or PMCID in this network."}
+
+
+def _network_arg(args):
+    try:
+        return literature.network_name(need(args, "network"))
+    except ValueError as exc:
+        raise ToolInputError(str(exc)) from exc
+
+
+def _paper_arg(value):
+    try:
+        return literature.paper_key(value)
+    except ValueError as exc:
+        raise ToolInputError(str(exc)) from exc
+
+
+@tool("literature_network", "Read a captured Inciteful ranking with its method, filters, graph size and coverage. "
+      "Scores rank papers within the selected view. Use paper IDs for lookups, paths or citation exports.",
+      {"network": NETWORK, "analysis": {"type": "string", "enum": list(literature.VIEWS),
+       "description": "Default important (local PageRank). similar is the fast graph; network_similar uses the depth-2 graph."},
+       "limit": {"type": "integer", "description": "Maximum captured rows to return (1–100, default 10)."}},
+      ["network"], "Inciteful network rankings", local_only=True)
+def literature_network(args):
+    analysis = args.get("analysis", "important")
+    if analysis not in literature.VIEWS:
+        raise ToolInputError("unsupported Inciteful analysis")
+    return literature.ranking(_network_arg(args), analysis, int_arg(args, "limit", 10, 1, 100))
+
+
+@tool("literature_paper", "Look up a captured paper, identifiers, publication version, retraction status and global citation count.",
+      {"network": NETWORK, "paper": PAPER_ID}, ["network", "paper"], "Inciteful paper", local_only=True)
+def literature_paper(args):
+    return literature.paper(_network_arg(args), _paper_arg(need(args, "paper")))
+
+
+@tool("literature_path", "Read a captured citation path. Paths follow the requested traversal; each edge names its citing and cited paper.",
+      {"network": NETWORK, "from_paper": PAPER_ID, "to_paper": PAPER_ID},
+      ["network", "from_paper", "to_paper"], "Inciteful citation paths", local_only=True)
+def literature_path(args):
+    return literature.connection(_network_arg(args), _paper_arg(need(args, "from_paper")), _paper_arg(need(args, "to_paper")))
+
+
+@tool("literature_export", "Export the captured BibTeX or RIS for selected papers, in input order. An unavailable entry returns local_miss.",
+      {"network": NETWORK, "papers": {"type": "string", "description": "One paper ID or a newline-separated list of IDs."},
+       "format": {"type": "string", "enum": list(literature.MIME)}}, ["network", "papers"], "Export citations", local_only=True)
+def literature_export(args):
+    fmt = args.get("format", "bibtex")
+    if fmt not in literature.MIME:
+        raise ToolInputError("format must be bibtex or ris")
+    ids = [_paper_arg(value) for value in need(args, "papers").splitlines() if value.strip()]
+    if not 1 <= len(ids) <= 100:
+        raise ToolInputError("supply 1–100 paper IDs")
+    return Text(literature.citations(_network_arg(args), ids, fmt), literature.MIME[fmt])

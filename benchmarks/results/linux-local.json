@@ -1,0 +1,401 @@
+{
+  "date": "2026-12-08",
+  "platform": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "mcpfs_revision": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
+    "default_catalog_budget_mib": 64,
+    "gene_catalog_budget_mib": 256
+  },
+  "checks": {
+    "offline_pytest_passed": 60,
+    "kernel_fuse_smoke": true,
+    "independent_catalog_rebuild_same_digest": true,
+    "data_verify": [
+      "gene-spans:GRCh38 ensembl-116-hgnc-coding",
+      "gnomad-sites:gnomad_r4:exome v4.0-annonars-2a7e098",
+      "gnomad-sites:gnomad_r4:exome v4.0-pcsk9-2a7e098",
+      "hgnc mirror-09de19b2",
+      "reference:GRCh38 NC_000021.9",
+      "uniprot-human 2026_04",
+      "vep:GRCh38 115.2",
+      "gene-catalog "
+    ],
+    "wheel": "built without external Python runtime dependencies; packaged Perl worker and isolated offline HBB read verified",
+    "wheel_file": "biomount-0.3.0.dev0-py3-none-any.whl",
+    "wheel_sha256": "f7ea836721514f73790ce629d0d06c9fd27dcf941334f470eda9e1b1b2a57d81"
+  },
+  "gene_catalog": {
+    "assembly": "GRCh38",
+    "index_sha256": "sha256:11cfae059a3870aaa7861a7a96999fd1f50580a6e7acd654141a9dadceb458c9",
+    "sources": [
+      {
+        "name": "HGNC",
+        "method": "LOCAL",
+        "url": "https://raw.githubusercontent.com/pofuoku/hgnc-site/09de19b2f89677799e5447a239a6e7757fbc0b06/data/hgnc_complete_set.txt",
+        "dataset": "hgnc",
+        "release": "mirror-09de19b2",
+        "files": {
+          "source.tsv": "sha256:8bf6f686e640dbc864a346484626953621b0500d900d26cd085a35c2782d725d"
+        },
+        "index_sha256": "sha256:c52c26693eed92e3ebcc1e187204164551e59c3db78ff51168fd38e2782dba55"
+      },
+      {
+        "name": "Ensembl REST",
+        "method": "LOCAL",
+        "url": "https://rest.ensembl.org/lookup/id",
+        "dataset": "gene-spans:GRCh38",
+        "release": "ensembl-116-hgnc-coding",
+        "files": {
+          "source.gtf": "sha256:01c3e79de83df2615fd977c777cf041e7ec547eb9dc7884165a818e06686bae7"
+        },
+        "index_sha256": "sha256:fb7bbc83b3e0f18b214630380de257b383128881f58d0c2409175e8d1c705ea5"
+      },
+      {
+        "name": "UniProt REST",
+        "method": "LOCAL",
+        "url": "https://rest.uniprot.org/uniprotkb/stream?query=%28organism_id%3A9606%29+AND+%28reviewed%3Atrue%29&format=tsv&fields=accession,reviewed,id,protein_name,gene_primary,organism_id,length,sequence,cc_function",
+        "dataset": "uniprot-human",
+        "release": "2026_04",
+        "files": {
+          "source.tsv": "sha256:f486100d38f8b4fd2a58bb681e609d1822936bfdc5d8823c07010e41d2d18d89"
+        },
+        "index_sha256": "sha256:f6fcbd8cc3de41dc0ca3ca1ab2f2817ae4811b81488197d8289c9a3c29f989a4"
+      }
+    ],
+    "input_notes": {
+      "hgnc": "Pinned public mirror of the HGNC complete set. 45,233 indexed identities.",
+      "gene-spans:GRCh38": "Ensembl REST release 116 lookup/id for the public HGNC protein-coding Ensembl IDs; primary assembled chromosomes, projected to GTF gene features. The GTF is a local projection of JSON responses.",
+      "uniprot-human": "Provider-reported UniProt 2026_04, 20,429 reviewed human records.",
+      "mane": "Versioned MANE Select pairs from the HGNC mane_select column. No separate complete NCBI MANE release used in this benchmark.",
+      "clinvar_and_constraint": "No local ClinVar or gnomAD constraint release selected for this benchmark."
+    },
+    "coverage": {
+      "genes": 19299,
+      "coords": 19226,
+      "mane": 19180,
+      "protein": 19234,
+      "function": 16743
+    },
+    "default_panel_size": 40,
+    "matched": {
+      "stable_id": 40,
+      "coordinates": 40,
+      "mane_select": 40
+    },
+    "differences": {},
+    "sqlite_bytes": 174309376,
+    "default_panel_rest_comparator": "https://rest.ensembl.org/lookup/symbol/homo_sapiens?expand=1;mane=1",
+    "rest_comparator_body_digest": "sha256:186a9fc7dfe8a43b72418a47c70bc4da86ddd1a1cad6a5f5279f3f53cbd53417",
+    "gene_lookup_response_archive_sha256": "sha256:21f909d82cd6ebfca61972e2965d23e88c259c47c07a5f22058891ae66245554",
+    "fuse_open_mode_in_isolated_network": {
+      "genes": 19299,
+      "resource_files": 38598,
+      "other_bio_files": 4,
+      "mount_seconds": 0.529,
+      "sample_size": 100,
+      "cold_read_p95_ms": 2.21,
+      "recursive_grep_seconds": 27.73,
+      "internet_socket_operations": 0,
+      "sum_process_peak_rss_mib": 101.5
+    }
+  },
+  "gnomad_sites": {
+    "dataset": "gnomad_r4",
+    "data_version": "4.0",
+    "installed_release": "v4.0-pcsk9-2a7e098",
+    "stratum": "exome",
+    "input_scope": "Public regional gnomAD v4.0 exome sites VCF fixture redistributed by annonars; selected via the PCSK9 gene span. No genome-wide frequency coverage is claimed.",
+    "project_gene": "PCSK9",
+    "indexed_alleles": 101,
+    "source": "https://raw.githubusercontent.com/bihealth/annonars/2a7e098924db0ae5023c3831fdbcc8d171259f51/tests/freqs/grch38/v4.0/gnomad-exomes.1.vcf",
+    "source_vcf_sha256": "sha256:b1b1dd7af64b34361954615bfdfb20266c4dc9b402e58af3a7a11c321f7f7019",
+    "index_sha256": "sha256:8adae89bc6a71919a23bf5bd88d78db719a01a6be8e7ddcf8c7e945945f879d8",
+    "example": {
+      "variant": "1-55039893-T-G",
+      "found": true,
+      "exome": {
+        "ac": 1,
+        "af": 1.7243e-06,
+        "an": 579946,
+        "faf95": null,
+        "filters": [],
+        "homozygote_count": 0
+      },
+      "combined": {
+        "ac": 1,
+        "an": 579946,
+        "af": 1.724298469167819e-06,
+        "method": "gnomad_joint"
+      },
+      "coverage": {
+        "exome": "observed",
+        "genome": "not_local",
+        "joint": "reported_in_exome"
+      },
+      "normalization_status": "local_miss"
+    }
+  },
+  "vep": {
+    "engine": {
+      "engine": "Ensembl VEP",
+      "version": "115.2",
+      "cache_version": "84",
+      "assembly": "GRCh38",
+      "plugins": [],
+      "options": {
+        "offline": 1,
+        "cache": 1,
+        "hgvs": 1,
+        "canonical": 1,
+        "symbol": 1,
+        "variant_class": 1,
+        "numbers": 1,
+        "af_gnomade": 1,
+        "af_gnomadg": 1,
+        "check_existing": 1,
+        "check_ref": 1,
+        "no_stats": 1,
+        "quiet": 1,
+        "no_escape": 1,
+        "safe": 1,
+        "mane": 1,
+        "sift": "b",
+        "polyphen": "b",
+        "species": "homo_sapiens",
+        "assembly": "GRCh38",
+        "cache_version": 84,
+        "format": "vcf",
+        "output_format": "json"
+      },
+      "inputs_sha256": "cad09776c836afff49d32f51abe6c8b7bf194ce111f09357b07523d322290a81",
+      "container_image": "sha256:a7c2efe9e1ff098ab1b437f667a095f732e6c4d7f52deb7bcfb1b88c771c7995"
+    },
+    "fixture_cache_url": "https://github.com/Ensembl/ensembl-vep/tree/2beada0d57ca6234f467b14a6c60280f4a082717/t/testdata/cache/homo_sapiens/84_GRCh38",
+    "public_fixture_vcf": "https://github.com/Ensembl/ensembl-vep/blob/2beada0d57ca6234f467b14a6c60280f4a082717/t/testdata/input/test.vcf",
+    "reference": "NC_000021.9 full RefSeq chromosome, verified against the pinned GRCh38 refget digest",
+    "scope": "Official historical test cache with selected regions of chromosomes 21 and 22. Production offline cache coverage depends on the installed release.",
+    "remote_rest_release": 116,
+    "remote_endpoint": "https://rest.ensembl.org/vep/homo_sapiens/region",
+    "comparison": {
+      "all_transcripts": true,
+      "fields_compared": [
+        "assembly",
+        "location",
+        "ref_check",
+        "annotation_status",
+        "allele_string",
+        "variant_class",
+        "most_severe_consequence",
+        "normalization_status",
+        "spdi",
+        "vrs_id",
+        "transcript_id",
+        "allele",
+        "consequence",
+        "impact",
+        "hgvsc",
+        "hgvsp",
+        "mane_select"
+      ],
+      "rows": [
+        {
+          "input": "21-25585733-C-T",
+          "allele": "T",
+          "allele_field_differences": {},
+          "shared_transcripts": [
+            "ENST00000307301",
+            "ENST00000352957",
+            "ENST00000567517"
+          ],
+          "local_only_transcripts": [],
+          "remote_only_transcripts": [
+            "ENST00000875588",
+            "ENST00000875589",
+            "ENST00000925340",
+            "ENST00000925341",
+            "ENST00000925342",
+            "ENST00000925343",
+            "ENST00000925344",
+            "ENST00000925345",
+            "ENST00000925346",
+            "ENST00000946900",
+            "ENST00000946901",
+            "ENST00000985907",
+            "ENST00000985908",
+            "ENST00000985909",
+            "ENST00000985910",
+            "ENST00001019016",
+            "ENST00001019018",
+            "ENST00001078748",
+            "ENST00001078749",
+            "ENST00001078750",
+            "ENST00001078754",
+            "ENST00001078757",
+            "ENST00001078759",
+            "ENST00001101473",
+            "ENST00001101474",
+            "ENST00001110240",
+            "ENST00001110241",
+            "ENST00001110242",
+            "ENST00001124854",
+            "ENST00001129323",
+            "ENST00001131846"
+          ],
+          "transcript_differences": {
+            "ENST00000307301": {
+              "hgvsc": {
+                "local": "ENST00000307301.11:c.*18G>A",
+                "remote": "ENST00000307301.12:c.*18G>A",
+                "accession_version_only": true
+              }
+            },
+            "ENST00000352957": {
+              "hgvsc": {
+                "local": "ENST00000352957.8:c.991G>A",
+                "remote": "ENST00000352957.9:c.991G>A",
+                "accession_version_only": true
+              },
+              "hgvsp": {
+                "local": "ENSP00000284967.6:p.Ala331Thr",
+                "remote": "ENSP00000284967.7:p.Ala331Thr",
+                "accession_version_only": true
+              },
+              "mane_select": {
+                "local": null,
+                "remote": "NM_017446.4"
+              }
+            }
+          }
+        },
+        {
+          "input": "21-25587701-T-C",
+          "allele": "C",
+          "allele_field_differences": {},
+          "shared_transcripts": [
+            "ENST00000307301",
+            "ENST00000352957",
+            "ENST00000567517"
+          ],
+          "local_only_transcripts": [],
+          "remote_only_transcripts": [
+            "ENST00000875588",
+            "ENST00000875589",
+            "ENST00000925340",
+            "ENST00000925341",
+            "ENST00000925342",
+            "ENST00000925343",
+            "ENST00000925344",
+            "ENST00000925345",
+            "ENST00000925346",
+            "ENST00000946900",
+            "ENST00000946901",
+            "ENST00000985907",
+            "ENST00000985908",
+            "ENST00000985909",
+            "ENST00000985910",
+            "ENST00001019016",
+            "ENST00001019018",
+            "ENST00001078748",
+            "ENST00001078749",
+            "ENST00001078750",
+            "ENST00001078754",
+            "ENST00001078757",
+            "ENST00001078759",
+            "ENST00001101473",
+            "ENST00001101474",
+            "ENST00001110240",
+            "ENST00001110241",
+            "ENST00001110242",
+            "ENST00001124854",
+            "ENST00001129323",
+            "ENST00001131846"
+          ],
+          "transcript_differences": {
+            "ENST00000307301": {
+              "hgvsc": {
+                "local": "ENST00000307301.11:c.1058A>G",
+                "remote": "ENST00000307301.12:c.1058A>G",
+                "accession_version_only": true
+              }
+            },
+            "ENST00000352957": {
+              "hgvsc": {
+                "local": "ENST00000352957.8:c.969+1134A>G",
+                "remote": "ENST00000352957.9:c.969+1134A>G",
+                "accession_version_only": true
+              },
+              "mane_select": {
+                "local": null,
+                "remote": "NM_017446.4"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "offline_mcp_submit_retry_seconds": [
+      [
+        "pending",
+        4.005
+      ],
+      [
+        "pending",
+        4.003
+      ],
+      [
+        "pending",
+        4.006
+      ],
+      [
+        "ok",
+        2.668
+      ]
+    ]
+  },
+  "offline_mounted_tool_calls": {
+    "1-55039893-T-G": {
+      "tool": "gnomad_variant",
+      "backend": "local",
+      "attempts": [
+        [
+          "ok",
+          0.016
+        ]
+      ],
+      "slice_release": "v4.0-pcsk9-2a7e098"
+    },
+    "21-25585733-C-T,21-25585733-A-T": {
+      "tool": "variant_annotate",
+      "backend": "local",
+      "attempts": [
+        [
+          "pending",
+          4.013
+        ],
+        [
+          "pending",
+          4.007
+        ],
+        [
+          "pending",
+          4.011
+        ],
+        [
+          "ok",
+          0.361
+        ]
+      ]
+    },
+    "21-25587701-T-C": {
+      "tool": "variant_annotate",
+      "backend": "local",
+      "attempts": [
+        [
+          "ok",
+          0.187
+        ]
+      ]
+    }
+  }
+}

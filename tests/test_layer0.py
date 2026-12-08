@@ -34,7 +34,10 @@ def test_cold_private_hits_and_misses(monkeypatch, tmp_path, capsys):
              "protein_sequence": {"protein": "P68871"}, "clinvar_search": {"query": "confidential-test-term"},
              "gnomad_variant": {"variant": "rs334"}, "gnomad_constraint": {"gene": "HBB"},
              "structure_search": {"protein": "P68871"}, "pathways": {"protein": "P68871"},
-             "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "confidential-test-term"}}
+             "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "confidential-test-term"},
+             "literature_network": {"network": "absent"}, "literature_paper": {"network": "absent", "paper": "W1"},
+             "literature_path": {"network": "absent", "from_paper": "W1", "to_paper": "W2"},
+             "literature_export": {"network": "absent", "papers": "W1"}}
     assert cases.keys() == server.TOOLS.keys()
     for tool, args in cases.items():
         before = time.monotonic()
