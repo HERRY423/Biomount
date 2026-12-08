@@ -1,12 +1,20 @@
 """Observable upstream release metadata."""
 
 from .assemblies import gnomad_selection
+from .config import CONFIG
 from .fetch import Request, current, fetch, ncbi, parallel, redact_credentials
 from .sources import ensembl_release, entrez_info
 from .tools import ensembl as ensembl_host
 
 
 def _releases(build=None) -> dict:
+    if CONFIG.private:
+        from .local_knowledge import catalog
+        assembly, _ = gnomad_selection(build)
+        versions = {"reference_assembly": assembly, "local_gene_catalog_sha256": catalog()[2]}
+        current().data_versions.update(versions)
+        return {**versions, "mode": "local", "upstream_releases": "unobserved"}
+
     def ensembl():
         d = fetch(Request(f"{ensembl_host(assembly)}/info/data", "Ensembl REST", ttl=86400,
                           headers={"Content-Type": "application/json"}))

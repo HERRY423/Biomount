@@ -1,0 +1,7 @@
+{
+  "format": "biomount.variant-audit.v1",
+  "task": "Report each variant result in the frozen project. Preserve the recorded input, acquisition and normalization statuses, contextual SPDI, VRS ID and exact-allele existing IDs. Cite the relative annotation path and its whole-file SHA-256 from this snapshot. A missing existing_ids field means an empty array in this report. Copy null for an unavailable identity.",
+  "schema": "submission.schema.json",
+  "fields": ["annotation_status", "normalization_status", "spdi", "vrs_id", "existing_ids"],
+  "defaults": {"existing_ids": []}
+}

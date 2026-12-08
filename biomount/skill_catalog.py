@@ -23,7 +23,9 @@ def _load_skills() -> list[dict]:
                     files.append({
                         "uri": f"skill://{d.name}/{r}",
                         "text": text,
-                        "mimeType": "text/markdown" if r.endswith(".md") else "text/plain",
+                        "mimeType": ("application/schema+json" if r.endswith(".schema.json") else
+                                     "application/json" if r.endswith(".json") else
+                                     "text/markdown" if r.endswith(".md") else "text/plain"),
                         "size": len(data),
                         "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
                     })

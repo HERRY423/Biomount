@@ -12,8 +12,9 @@ ACMG/AMP classification.
 
 1. Record the assembly. Everything below defaults to **GRCh38**. Pass `--build GRCh37`
    and use gnomAD `--dataset gnomad_r2_1` for hg19 data.
-2. Use left-aligned, parsimonious VCF alleles (`bcftools norm -f ref.fa -m -both`).
-   Express each variant as `chrom-pos-ref-alt` (VCF coordinates, 1-based), for example `17-7674220-C-T`.
+2. Run `variant_normalize` with a one-based VCF allele or a zero-based genomic SPDI
+   on a versioned RefSeq chromosome. Use the returned `vrs_id` and contextual `spdi`
+   only when the status is `normalized`. Inspect `evidence.json` for equivalent input aliases.
 3. HGVS input should reference a versioned transcript, preferably MANE Select
    (`gene_lookup --gene GENE | jq .mane`).
 
@@ -74,6 +75,13 @@ review status, constraint metrics, key PMIDs, and the `provenance` block of ever
 result (database versions and retrieval dates).
 
 ## Pitfalls
+
+For a frozen variant audit, read [the submission schema](references/submission.schema.json)
+and [the rubric](references/rubric.json) from the mounted snapshot. For every selected
+annotation row copy its input, statuses and identifiers. Cite the relative path and
+hash the full annotation file. Run `biomount eval --snapshot DIR --expect ID --submission answer.json`.
+Record both the score and any failed fields. A local coverage miss leaves the
+clinical annotation unknown even when the allele has a verified VRS identifier.
 
 * Strand: HGVS on minus-strand genes (e.g. TP53) shows complemented bases relative
   to VCF REF/ALT. This is expected.

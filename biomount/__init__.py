@@ -6,4 +6,4 @@ files (``cat /mnt/bio/resources/bio/gene/TP53/summary.md``) and analysis SOPs be
 hash-verified skills (``cat /mnt/bio/skills/variant-annotation/SKILL.md``).
 """
 
-__version__ = "0.2.0.dev0"
+__version__ = "0.3.0.dev0"

@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import __version__
+from .config import CONFIG
 from .fetch import start_call
 from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
 from .resources import SKILLS, ResourceNotFound, list_skills
@@ -98,6 +99,28 @@ class Snapshot:
                 meta = self.files.get("skills/" + item["uri"][len("skill://"):], {})
                 if item["digest"] != "sha256:" + meta.get("sha256", "") or item["size"] != meta.get("size"):
                     raise ValueError(f"skill digest mismatch: {item['uri']}")
+        index = json.loads(self.read("evidence.json")[1])
+        if "alleles" in index:
+            records = index["records"]
+            if {r["path"] for r in records} != set(self.manifest["evidence"]):
+                raise ValueError("project index and frozen evidence paths differ")
+            expected = {}
+            for r in records:
+                if r["kind"] != "variant":
+                    continue
+                rows = json.loads(self.read(r["path"])[1])["results"]
+                ids = {item["vrs_id"]: item.get("spdi") for item in rows if item.get("vrs_id")}
+                vid = next(iter(ids)) if len(ids) == 1 else None
+                if vid != r.get("vrs_id"):
+                    raise ValueError("variant evidence identity mismatch")
+                if vid:
+                    group = expected.setdefault(vid, {"spdi": ids[vid], "paths": [], "aliases": []})
+                    if group["spdi"] != ids[vid]:
+                        raise ValueError("inconsistent contextual SPDI in frozen evidence")
+                    group["paths"].append(r["path"])
+                    group["aliases"] = sorted(set(group["aliases"]) | set(r["aliases"]))
+            if index["alleles"] != expected:
+                raise ValueError("variant alias index does not match frozen evidence")
         return self.id
 
     def list_resources(self):
@@ -163,7 +186,9 @@ class SnapshotWriter:
                         "data_versions": dict(ctx.data_versions)}
 
 
-def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
+def freeze(store, genes=None, *, project=None, data_origin=None):
+    if data_origin is None:
+        data_origin = "local-knowledge" if CONFIG.private else "upstream-or-cache"
     store = Path(store).resolve()
     if project is None:
         project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
@@ -175,12 +200,16 @@ def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
         stage.mkdir()
         writer = SnapshotWriter(stage)
         writer.put("project.json", json_bytes(project.spec()), JSON)
-        writer.put("evidence.json", json_bytes(project.evidence_index()), JSON)
         evidence, versions, record_versions, names = {}, {}, {}, set()
+        observed_alleles = {}
         for kind, key, files in project.groups():
             record = next(path for path in files if path.endswith(".json"))
             value, provenance = writer.observe(record, lambda: acquire(kind, key, project.assembly))
             provenance["data_origin"] = data_origin
+            if kind == "variant":
+                supported = {r["vrs_id"]: r for r in value["results"] if r.get("vrs_id")}
+                if len(supported) == 1:
+                    observed_alleles[key] = next(iter(supported.values()))
             if kind == "releases":
                 versions = {k: v for k, v in value.items() if k.endswith(("_release", "_last_update", "_version"))}
                 versions["reference_assembly"] = project.assembly
@@ -190,6 +219,7 @@ def freeze(store, genes=None, *, project=None, data_origin="upstream-or-cache"):
             evidence[record] = sorted({f"sources/{s['response_sha256']}.bin" for s in provenance["sources"]})
             for path, mime in files.items():
                 writer.put(path, render(kind, key, path, value, provenance), mime)
+        writer.put("evidence.json", json_bytes(project.evidence_index(observed_alleles)), JSON)
         for skill in SKILLS:
             for item in skill["files"]:
                 writer.put("skills/" + item["uri"][len("skill://"):], item["text"].encode(), item["mimeType"])

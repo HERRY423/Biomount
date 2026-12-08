@@ -23,13 +23,21 @@ def _panel_tsv() -> str:
 
 
 def _status() -> dict:
+    layer0 = {}
+    if CONFIG.private:
+        from .local_knowledge import catalog
+        rows, _, sha, _, _ = catalog()
+        layer0 = {"gene_count": len(rows), "gene_catalog_sha256": sha,
+                  "snapshot_selected": bool(CONFIG.l0_snapshot), "reference_store_selected": bool(CONFIG.reference_dir)}
     return {
         "server": f"biomount {__version__}",
         "deadline_s": CONFIG.deadline_s,
         "cache_dir": str(CONFIG.cache_dir),
         "cache_ttl_days": CONFIG.cache_ttl_s / 86400,
-        "cache": cache().stats(),
-        "upstreams": UPSTREAMS.status(),
+        "privacy_mode": "local" if CONFIG.private else "online",
+        "layer0": layer0,
+        "cache": None if CONFIG.private else cache().stats(),
+        "upstreams": {} if CONFIG.private else UPSTREAMS.status(),
         "ensembl_url": redact_credentials(public_url(CONFIG.ensembl_url)),
         "gnomad_dataset": CONFIG.gnomad_dataset,
         "ncbi_api_key": bool(CONFIG.ncbi_api_key),

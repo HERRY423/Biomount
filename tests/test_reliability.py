@@ -105,6 +105,7 @@ def test_canary_all_tools_cache_logs_and_snapshot(cache, tmp_path, monkeypatch, 
     cases = {"gene_lookup": {"gene": "HBB"}, "gene_search": {"query": "HBB"},
              "protein_lookup": {"protein": "P68871"}, "protein_sequence": {"protein": "P68871"},
              "region_sequence": {"region": "11:1-2"}, "variant_annotate": {"variant": "11-5227002-T-A"},
+             "variant_normalize": {"variant": "NC_000011.10:5227001:T:A"},
              "clinvar_search": {"query": "HBB"}, "gnomad_variant": {"variant": "rs334"},
              "gnomad_constraint": {"gene": "HBB"}, "structure_search": {"protein": "P68871"},
              "pathways": {"protein": "P68871"}, "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "HBB"}}

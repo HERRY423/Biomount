@@ -1,0 +1,13 @@
+{
+  "format": "biomount.project.v1",
+  "name": "variant-audit",
+  "assembly": "GRCh38",
+  "genes": ["HBB"],
+  "variants": [
+    "11-5227002-T-A",
+    "NC_000011.10:5227001:T:A",
+    "11-5227002-C-A",
+    "NC_000001.11:40819438::CTC",
+    "NC_000001.11:40819438:CTCCTCCT:CTCCTCCTCCT"
+  ]
+}

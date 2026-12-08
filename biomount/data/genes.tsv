@@ -1,0 +1,41 @@
+symbol	name	hgnc_id	entrez_id	ensembl_gene_id
+ALK	ALK receptor tyrosine kinase	HGNC:427	238	ENSG00000171094
+APC	APC regulator of Wnt signaling pathway	HGNC:583	324	ENSG00000134982
+APOB	apolipoprotein B	HGNC:603	338	ENSG00000084674|ENSG00000291544
+ATM	ATM serine/threonine kinase	HGNC:795	472	ENSG00000149311
+BRAF	B-Raf proto-oncogene, serine/threonine kinase	HGNC:1097	673	ENSG00000157764
+BRCA1	BRCA1 DNA repair associated	HGNC:1100	672	ENSG00000012048
+BRCA2	BRCA2 DNA repair associated	HGNC:1101	675	ENSG00000139618
+CDH1	cadherin 1	HGNC:1748	999	ENSG00000039068
+CFTR	CF transmembrane conductance regulator	HGNC:1884	1080	ENSG00000001626
+CHEK2	checkpoint kinase 2	HGNC:16627	11200	ENSG00000183765
+DMD	dystrophin	HGNC:2928	1756	ENSG00000198947
+EGFR	epidermal growth factor receptor	HGNC:3236	1956	ENSG00000146648
+ERBB2	erb-b2 receptor tyrosine kinase 2	HGNC:3430	2064	ENSG00000141736
+HBB	hemoglobin subunit beta	HGNC:4827	3043	ENSG00000244734
+IDH1	isocitrate dehydrogenase (NADP(+)) 1	HGNC:5382	3417	ENSG00000138413
+IDH2	isocitrate dehydrogenase (NADP(+)) 2	HGNC:5383	3418	ENSG00000182054
+KCNQ1	potassium voltage-gated channel subfamily Q member 1	HGNC:6294	3784	ENSG00000282076|ENSG00000053918
+KRAS	KRas proto-oncogene, GTPase	HGNC:6407	3845	ENSG00000133703
+LDLR	low density lipoprotein receptor	HGNC:6547	3949	ENSG00000130164
+MET	MET proto-oncogene, receptor tyrosine kinase	HGNC:7029	4233	ENSG00000105976
+MLH1	mutL homolog 1	HGNC:7127	4292	ENSG00000076242
+MSH2	mutS homolog 2	HGNC:7325	4436	ENSG00000095002
+MSH6	mutS homolog 6	HGNC:7329	2956	ENSG00000116062
+MYBPC3	myosin binding protein C3	HGNC:7551	4607	ENSG00000134571
+MYC	MYC proto-oncogene, bHLH transcription factor	HGNC:7553	4609	ENSG00000136997
+MYH7	myosin heavy chain 7	HGNC:7577	4625	ENSG00000092054
+NF1	neurofibromin 1	HGNC:7765	4763	ENSG00000196712
+NRAS	NRAS proto-oncogene, GTPase	HGNC:7989	4893	ENSG00000213281
+PALB2	partner and localizer of BRCA2	HGNC:26144	79728	ENSG00000083093
+PCSK9	proprotein convertase subtilisin/kexin type 9	HGNC:20001	255738	ENSG00000169174
+PIK3CA	phosphatidylinositol-4,5-bisphosphate 3-kinase catalytic subunit alpha	HGNC:8975	5290	ENSG00000121879
+PMS2	PMS1 homolog 2, mismatch repair system component	HGNC:9122	5395	ENSG00000122512
+PTEN	phosphatase and tensin homolog	HGNC:9588	5728	ENSG00000171862|ENSG00000284792
+RB1	RB transcriptional corepressor 1	HGNC:9884	5925	ENSG00000139687
+RET	ret proto-oncogene	HGNC:9967	5979	ENSG00000165731
+SCN5A	sodium voltage-gated channel alpha subunit 5	HGNC:10593	6331	ENSG00000183873
+SMN1	survival of motor neuron 1, telomeric	HGNC:11117	6606	ENSG00000172062|ENSG00000275349
+STK11	serine/threonine kinase 11	HGNC:11389	6794	ENSG00000118046
+TP53	tumor protein p53	HGNC:11998	7157	ENSG00000141510
+VHL	von Hippel-Lindau tumor suppressor	HGNC:12687	7428	ENSG00000134086

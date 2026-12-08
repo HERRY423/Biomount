@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .config import CONFIG
 from .clinvar_index import gene_counts
-from .fetch import NotFound, Request, UpstreamError, fetch, ncbi, parallel, redact_credentials
+from .fetch import LocalMiss, NotFound, Request, UpstreamError, fetch, ncbi, parallel, redact_credentials
 from .tools import gene_record, gnomad_constraint, protein_lookup
 
 
@@ -14,6 +14,12 @@ class ResourceNotFound(KeyError):
 
 def gene_dossier(symbol: str, build=None) -> dict:
     sym = symbol.upper()
+    if CONFIG.private and CONFIG.l0_snapshot:
+        from .assemblies import assembly_name
+        from .local_knowledge import frozen_record
+        frozen = frozen_record("gene", sym, assembly_name(build))
+        if frozen is not None:
+            return frozen
 
     def clinvar_counts():
         if CONFIG.clinvar_index:
@@ -41,7 +47,9 @@ def gene_dossier(symbol: str, build=None) -> dict:
     parts = {"protein": prot, "gnomad_constraint": constraint, "clinvar_counts": clinvar}
     for name, result in parts.items():
         if isinstance(result, Exception):
-            if isinstance(result, NotFound):
+            if isinstance(result, LocalMiss):
+                status = "local_miss"
+            elif isinstance(result, NotFound):
                 status = "not_found"
             elif isinstance(result, UpstreamError):
                 status = "upstream_error"

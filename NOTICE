@@ -8,3 +8,15 @@ UniProtKB, ClinVar, gnomAD, RCSB PDB, AlphaFold DB, Reactome, PubChem and
 PubMed are listed in biomount/source-notices.tsv. A frozen manifest includes
 the entries corresponding to its captured sources, including attribution
 links for anyone redistributing the evidence.
+
+Bundled Layer 0 data
+The 40 gene identity projections (2026-12-08) contain selected public fields
+from MyGene.info v3, https://mygene.info/. Multiple Ensembl cross-references
+are retained. Each local result identifies the source and catalog digest.
+The three short GRCh38 reference intervals identify their UCSC source URLs
+in biomount/data/windows.tsv. Coordinates in that file are zero-based.
+Chromosome lengths and RefSeq versions come from the Genome Reference Consortium
+GRCh37 and GRCh38 chromosome tables at https://www.ncbi.nlm.nih.gov/grc/human/data.
+Primary nuclear sequence digests were cross-checked against the gnomAD methods
+VRS_CHROM_IDS at b6cef59daa0275ef8690457a3b5d475e8e713914 and the GenomicMedLab
+agct registry at bee14d88d933115de3a4a9229e86c6ce738921ef. MT uses NC_012920.1.

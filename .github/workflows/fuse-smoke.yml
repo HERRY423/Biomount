@@ -22,3 +22,5 @@ jobs:
         run: bash scripts/install_mcpfs.sh
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
+      - name: Grade a frozen variant audit through the kernel mount
+        run: python3 -m benchmarks.snapshot_eval --route mcpfs

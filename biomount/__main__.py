@@ -1,6 +1,7 @@
 """Command line entry point.
 
     biomount                     # serve MCP over stdio (what mcpfs launches)
+    biomount --private call gene_lookup --gene HBB    # local knowledge only
     biomount serve
     biomount tools               # list tools
     biomount call TOOL --key value ... | 'JSON'   # run a tool directly, no 5 s deadline
@@ -8,6 +9,8 @@
     biomount read URI            # read a resource directly
     biomount freeze --store DIR [--genes GENE ...]
     biomount verify DIRECTORY [--expect SHA256]
+    biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
+    biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
     biomount serve --snapshot DIRECTORY
     biomount read --snapshot DIRECTORY PATH
     biomount list [--project FILE | --snapshot DIRECTORY]
@@ -61,6 +64,11 @@ def _parse_tool_args(argv: list[str], schema: dict) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--private"]:
+        argv.pop(0)
+        os.environ["BIOMOUNT_PRIVACY"] = "local"
+        from .config import CONFIG
+        CONFIG.private = True
     cmd = argv.pop(0) if argv else "serve"
 
     if cmd in ("call", "read"):
@@ -85,6 +93,41 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     stream.write(data.decode("utf-8", "replace"))
             return child.returncode
+
+    if cmd == "eval":
+        from pathlib import Path
+        from .evaluation import describe, grade, parse_submission
+        from .snapshots import Snapshot
+        parser = argparse.ArgumentParser(prog="biomount eval")
+        parser.add_argument("--snapshot", required=True)
+        parser.add_argument("--expect")
+        mode = parser.add_mutually_exclusive_group(required=True)
+        mode.add_argument("--describe", action="store_true")
+        mode.add_argument("--submission")
+        opts = parser.parse_args(argv)
+        try:
+            snapshot = Snapshot(opts.snapshot, opts.expect)
+            report = describe(snapshot) if opts.describe else grade(
+                snapshot, parse_submission(Path(opts.submission).read_text(encoding="utf-8-sig")))
+            print(json.dumps(report, indent=2))
+            return 0 if report.get("pass", True) else 1
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"biomount eval: {exc}", file=sys.stderr)
+            return 2
+
+    if cmd == "index-reference":
+        from .reference import index_reference
+        parser = argparse.ArgumentParser(prog="biomount index-reference")
+        parser.add_argument("--fasta", required=True)
+        parser.add_argument("--store", required=True)
+        parser.add_argument("--build", choices=["GRCh37", "GRCh38"], required=True)
+        opts = parser.parse_args(argv)
+        try:
+            print(json.dumps(index_reference(opts.fasta, opts.store, opts.build), indent=2))
+            return 0
+        except (ValueError, OSError) as exc:
+            print(f"biomount: {exc}", file=sys.stderr)
+            return 1
 
     if cmd == "index-clinvar":
         from .clinvar_index import build_index
@@ -249,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "check":
         from .fetch import Request, start_call, fetch
         from .config import CONFIG
+        if CONFIG.private:
+            from .local_knowledge import catalog
+            print(f"Local privacy mode: {len(catalog()[0])} gene identities available; network probes disabled.")
+            return 0
 
         probes = [
             ("MyGene.info", "https://mygene.info/v3/metadata", None),

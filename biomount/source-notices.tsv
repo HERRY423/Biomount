@@ -9,3 +9,6 @@ AlphaFold DB	AlphaFold DB	https://alphafold.ebi.ac.uk/assets/License-Disclaimer.
 Reactome	Reactome	https://reactome.org/license	Reactome database data use CC0. Cite Reactome and the pathway or release.
 PubChem	PubChem|PubChem PUG REST	https://pubchem.ncbi.nlm.nih.gov/source	Cite PubChem and consult the depositing source's license for contributed material.
 PubMed	NCBI PubMed	https://pubmed.ncbi.nlm.nih.gov/disclaimer/	Cite the original publication by PMID or DOI. Publisher rights can apply to abstracts and other content.
+HGNC	HGNC	https://www.genenames.org/about/license/	Credit HGNC and preserve its approved identifiers and the supplied release fingerprint.
+UCSC Genome Browser	UCSC Genome Browser	https://genome.ucsc.edu/license/	Identify the assembly, interval and UCSC Genome Browser data source.
+RefSeq	RefSeq	https://www.ncbi.nlm.nih.gov/home/about/policies/	Retain the versioned RefSeq accession and reference sequence digest.

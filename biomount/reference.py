@@ -1,0 +1,184 @@
+"""Versioned human primary chromosomes and bounded sequence access for small alleles."""
+
+from __future__ import annotations
+
+import base64
+import csv
+import gzip
+import hashlib
+import os
+import re
+import tempfile
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from .assemblies import ToolInputError
+from .config import CONFIG
+from .fetch import LocalMiss, Request, UpstreamError, fetch
+from .local_knowledge import data_file, observe
+
+
+@dataclass(frozen=True)
+class Contig:
+    assembly: str
+    chrom: str
+    accession: str
+    length: int
+    refget: str
+
+
+def _rows(filename):
+    with data_file(filename).open(encoding="utf-8") as stream:
+        return list(csv.DictReader(stream, delimiter="\t"))
+
+
+CONTIGS = {}
+for row in _rows("chromosomes.tsv"):
+    contig = Contig(row["assembly"], row["chrom"], row["refseq"], int(row["length"]), row["refget"])
+    for key in (contig.chrom, contig.accession):
+        CONTIGS[contig.assembly, key] = contig
+WINDOWS = _rows("windows.tsv")
+
+
+def chromosome(assembly, name):
+    value = name.upper().removeprefix("CHR")
+    if value.isdigit():
+        value = str(int(value))
+    result = CONTIGS.get((assembly, "MT" if value == "M" else value))
+    if result is None:
+        raise ToolInputError(f"unknown or incompatible primary chromosome for {assembly}: {name}")
+    return result
+
+
+def truncated(hasher):
+    return base64.urlsafe_b64encode(hasher.digest()[:24]).decode("ascii")
+
+
+def index_reference(fasta, store, assembly):
+    """Verify primary chromosomes against pinned refget digests before publication."""
+    store = Path(store)
+    store.mkdir(parents=True, exist_ok=True)
+    source = Path(fasta)
+    opener = gzip.open if source.suffix.lower() == ".gz" else open
+    with tempfile.TemporaryDirectory(dir=store) as tmp, opener(source, "rb") as stream:
+        stage = Path(tmp)
+        indexed = {}
+        contig = handle = None
+        seen_header = False
+
+        def finish():
+            if handle is not None:
+                handle.close()
+                if size != contig.length or "SQ." + truncated(hasher) != contig.refget:
+                    raise ValueError(f"FASTA sequence does not match {contig.accession}")
+                indexed[contig.accession] = contig.refget
+
+        try:
+            for line in stream:
+                if line.startswith(b">"):
+                    finish()
+                    handle = None
+                    seen_header = True
+                    name = line[1:].split(maxsplit=1)[0].decode("ascii")
+                    try:
+                        contig = chromosome(assembly, name)
+                    except ToolInputError:
+                        if re.fullmatch(r"NC_0*(?:[1-9]|1[0-9]|2[0-4]|12920)\.\d+", name):
+                            raise ValueError(f"FASTA accession {name} is incompatible with {assembly}") from None
+                        continue
+                    if contig.accession in indexed:
+                        raise ValueError(f"duplicate chromosome {name}")
+                    size, hasher = 0, hashlib.sha512()
+                    handle = (stage / contig.refget).open("wb")
+                elif handle is not None:
+                    bases = line.strip().upper()
+                    if not re.fullmatch(b"[ACGTRYSWKMBDHVN]*", bases):
+                        raise ValueError("invalid FASTA residues")
+                    hasher.update(bases)
+                    handle.write(bases)
+                    size += len(bases)
+                elif not seen_header and line.strip():
+                    raise ValueError("expected FASTA header")
+            finish()
+        finally:
+            if handle is not None:
+                handle.close()
+        if not indexed:
+            raise ValueError("FASTA contains no supported primary chromosomes")
+        for refget in indexed.values():
+            (stage / refget).replace(store / refget)
+        return {"assembly": assembly, "sequences": indexed}
+
+
+@lru_cache(maxsize=64)
+def _verify_file(path, contig, stamp):
+    with path.open("rb") as stream:
+        if _file_stamp(stream) != stamp:
+            raise ValueError("local reference changed during verification")
+        hasher = hashlib.sha512()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+        if stream.tell() != contig.length or "SQ." + truncated(hasher) != contig.refget:
+            raise ValueError(f"corrupt local reference for {contig.accession}")
+
+
+def _file_stamp(stream):
+    stat = os.fstat(stream.fileno())
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+class Sequence:
+    def __init__(self, contig, *, online=False, capture=True):
+        self.contig = contig
+        self.online = online
+        self.capture = capture
+        self.spans = []
+        self._observed = set()
+
+    def _local(self, start, sequence, name, url):
+        if self.capture and (start, len(sequence)) not in self._observed:
+            observe(name, url, "reference sequence interval",
+                    {"accession": self.contig.accession, "refget": self.contig.refget,
+                     "start": start, "sequence": sequence})
+            self._observed.add((start, len(sequence)))
+        self.spans.append((start, sequence))
+
+    def read(self, start, end):
+        c = self.contig
+        if not 0 <= start <= end <= c.length:
+            raise ToolInputError("reference interval outside the selected chromosome")
+        if start == end:
+            return ""
+        for offset, bases in self.spans:
+            if offset <= start and end <= offset + len(bases):
+                return bases[start-offset:end-offset]
+        for w in WINDOWS:
+            offset, bases = int(w["start"]), w["sequence"]
+            if (w["assembly"], w["chrom"]) == (c.assembly, c.chrom) and offset <= start and end <= offset + len(bases):
+                self._local(offset, bases, "UCSC Genome Browser", w["source"])
+                return bases[start-offset:end-offset]
+        lo, hi = max(0, start - 128), min(c.length, end + 128)
+        if CONFIG.reference_dir:
+            path = Path(CONFIG.reference_dir) / c.refget
+            if path.is_file():
+                with path.open("rb") as stream:
+                    stamp = _file_stamp(stream)
+                    _verify_file(path, c, stamp)
+                    stream.seek(lo)
+                    bases = stream.read(hi-lo).decode("ascii")
+                    if _file_stamp(stream) != stamp:
+                        raise ValueError("local reference changed during the read")
+                self._local(lo, bases, "RefSeq", "https://www.ncbi.nlm.nih.gov/nuccore/" + c.accession)
+                return bases[start-lo:end-lo]
+        if not self.online or CONFIG.private:
+            raise LocalMiss("Reference sequence or flanking context is unavailable locally.")
+        base = CONFIG.ensembl_grch37_url if c.assembly == "GRCh37" else CONFIG.ensembl_url
+        region = f"{c.chrom}:{lo+1}..{hi}:1"
+        response = fetch(Request(f"{base}/sequence/region/human/{region}", "Ensembl REST",
+                                 headers={"Accept": "text/plain", "Content-Type": "text/plain"}, parse="text"))
+        bases = response.strip().upper()
+        if len(bases) != hi-lo or not re.fullmatch("[ACGTRYSWKMBDHVN]+", bases):
+            raise UpstreamError("Ensembl returned an incomplete reference interval")
+        self.spans.append((lo, bases))
+        return bases[start-lo:end-lo]

@@ -13,8 +13,13 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .config import CONFIG
+from . import local_knowledge
+from . import variants
+from .reference import Sequence, chromosome
+from .variants import parse_vcflike
 from .assemblies import ToolInputError, assembly_name, gnomad_selection
 from .fetch import (
+    LocalMiss,
     NotFound,
     Request,
     UpstreamError,
@@ -60,7 +65,7 @@ class Tool:
                 "required": self.required,
                 "additionalProperties": False,
             },
-            "annotations": {"readOnlyHint": True, "openWorldHint": True, "idempotentHint": True},
+            "annotations": {"readOnlyHint": True, "openWorldHint": not CONFIG.private, "idempotentHint": True},
         }
 
 
@@ -187,6 +192,15 @@ def _mygene_query(term: str) -> str:
 
 
 def gene_record(gene: str, build: str | None = None) -> dict:
+    if CONFIG.private:
+        assembly = assembly_name(build)
+        frozen = local_knowledge.frozen_record("gene", gene.upper(), assembly)
+        if frozen:
+            return frozen["gene"]
+        identity = local_knowledge.lookup(gene)
+        if identity["symbol"] != gene.upper():
+            frozen = local_knowledge.frozen_record("gene", identity["symbol"], assembly)
+        return frozen["gene"] if frozen else identity
     base = ensembl(build)
     hits = fetch(
         Request(
@@ -293,6 +307,9 @@ GENE_SEARCH_COLS = ["symbol", "name", "entrez_id", "ensembl_gene_id", "type", "c
 def gene_search(args):
     term = need(args, "query")
     size = int_arg(args, "size", 10, 1, 100)
+    if CONFIG.private:
+        return table(local_knowledge.search(term, size), args.get("format"), GENE_SEARCH_COLS,
+                     query=term, scope="local_gene_identity")
     hits = fetch(
         Request(
             q(
@@ -419,6 +436,16 @@ def protein_lookup(args):
     "Protein sequence",
 )
 def protein_sequence(args):
+    if CONFIG.private:
+        value = need(args, "protein", "accession", "gene").upper()
+        if not UNIPROT_ACC.fullmatch(value):
+            gene = local_knowledge.frozen_record("gene", value)
+            accessions = (gene or {}).get("gene", {}).get("uniprot_swissprot", [])
+            if len(accessions) == 1:
+                value = accessions[0]
+        frozen = local_knowledge.frozen_record("protein", value)
+        if frozen is not None:
+            return Text(frozen, "text/x-fasta")
     acc = resolve_uniprot(need(args, "protein", "accession", "gene"))
     text = fetch(
         Request(
@@ -464,6 +491,19 @@ def region_sequence(args):
     if end - start + 1 + 2 * flank > CONFIG.max_region_bp:
         raise ToolInputError(f"region longer than {CONFIG.max_region_bp:,} bp; split it or set BIOMOUNT_MAX_REGION_BP")
     strand = int(args.get("strand") or m.group(4) or 1)
+    if start < 1 or strand not in (-1, 1):
+        raise ToolInputError("region start must be positive and strand must be 1 or -1")
+    if CONFIG.private:
+        if args.get("soft_mask"):
+            raise LocalMiss("Local references contain uppercase bases only.")
+        c = chromosome(assembly_name(args.get("build")), chrom)
+        lo, hi = max(0, start-1-flank), min(c.length, end+flank)
+        if end > c.length:
+            raise ToolInputError("region exceeds chromosome length")
+        bases = Sequence(c).read(lo, hi)
+        if strand == -1:
+            bases = _complement(bases)
+        return Text(f">{c.accession}:{lo+1}-{hi}:{strand}\n{bases}\n", "text/x-fasta")
     url = q(
         f"{ensembl(args.get('build'))}/sequence/region/human/{chrom}:{start}..{end}:{strand}",
         expand_5prime=flank or None,
@@ -476,19 +516,12 @@ def region_sequence(args):
 
 # --------------------------------------------------------------- variants
 
-VCFLIKE = re.compile(r"^(?:chr)?([0-9]{1,2}|X|Y|MT|M)[-:_\s]+(\d+)[-:_\s]+([ACGTN]+)[-:_\s>/]+([ACGTN]+)$", re.I)
 RSID = re.compile(r"^rs\d+$", re.I)
 
 
-def parse_vcflike(v: str):
-    m = VCFLIKE.match(v.strip())
-    if not m:
-        return None
-    chrom = m.group(1).upper()
-    return ("MT" if chrom == "M" else chrom), int(m.group(2)), m.group(3).upper(), m.group(4).upper()
-
-
 def _split_variants(raw) -> list[str]:
+    if raw is None:
+        raise ToolInputError("missing required argument: --variant")
     if isinstance(raw, list):
         items = [str(x) for x in raw]
     else:
@@ -502,7 +535,7 @@ def _split_variants(raw) -> list[str]:
 
 
 def _complement(a: str) -> str:
-    return a.translate(str.maketrans("ACGTacgt", "TGCAtgca"))[::-1]
+    return a.translate(str.maketrans("ACGTRYKMSWBDHVNacgtrykmswbdhvn", "TGCAYRMKSWVHDBNtgcayrmkswvhdbn"))[::-1]
 
 
 def _allele_identity(record: dict, ref: str, alt: str):
@@ -530,7 +563,7 @@ def _allele_identity(record: dict, ref: str, alt: str):
     return ("MT" if chrom == "M" else chrom, start + prefix, ref, alt)
 
 
-def _vep_evidence(rec: dict, identity) -> dict:
+def _vep_evidence(rec: dict, identity, sequence=None, normalized=None) -> dict:
     ids, clinical, frequencies, conflicts = set(), set(), {}, set()
     if identity is not None:
         for colocated in rec.get("colocated_variants") or []:
@@ -538,8 +571,18 @@ def _vep_evidence(rec: dict, identity) -> dict:
                 continue
             ref, *alts = (colocated.get("allele_string") or "").split("/")
             for alt in alts:
-                if _allele_identity(colocated, ref, alt) != identity:
-                    continue
+                observed = _allele_identity(colocated, ref, alt)
+                if observed != identity:
+                    if not (observed and sequence and normalized and normalized.get("vrs_id")
+                            and observed[0] == identity[0] and len(observed[2]) != len(observed[3])):
+                        continue
+                    location = normalized["vrs"]["location"]
+                    start = observed[1]-1
+                    if start < location["start"] or start + len(observed[2]) > location["end"]:
+                        continue
+                    candidate = variants.Edit(sequence.contig, start, observed[2], observed[3])
+                    if variants.identify(candidate, sequence).get("vrs_id") != normalized["vrs_id"]:
+                        continue
                 if colocated.get("id"):
                     ids.add(colocated["id"])
                 # A record-wide ClinVar label on multiple ALTs is ambiguous.
@@ -563,7 +606,8 @@ def _vep_evidence(rec: dict, identity) -> dict:
     }
 
 
-def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: bool) -> dict:
+def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: bool,
+             sequence=None, normalized=None) -> dict:
     tcs = rec.get("transcript_consequences") or []
     if multiallelic:
         tcs = [t for t in tcs if t.get("variant_allele") == alt]
@@ -599,7 +643,7 @@ def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: b
         "allele": alt,
         "variant_class": None if multiallelic else rec.get("variant_class"),
         "most_severe_consequence": None if multiallelic else rec.get("most_severe_consequence"),
-        **_vep_evidence(rec, identity),
+        **_vep_evidence(rec, identity, sequence, normalized),
         "transcripts": tx,
     }
 
@@ -609,7 +653,36 @@ VEP_COLUMNS = [
     "allele", "gene_symbol", "transcript_id", "mane_select", "consequence", "impact", "hgvsc", "hgvsp",
     "sift", "polyphen", "existing_ids", "clinvar_significance", "gnomad_exomes_af", "gnomad_genomes_af",
     "assembly", "annotation_status", "frequency_conflicts", "reference_assembly", "gnomad_dataset",
+    "normalization_status", "spdi", "vrs_id",
 ]
+
+
+@tool("variant_normalize", "Normalize explicit human small alleles to contextual SPDI and GA4GH VRS 2.0. "
+      "Accepts VCF-style or versioned genomic SPDI. Identifiers require reference verification.",
+      {"variant": {"type": "string", "description": "One or more comma-separated alleles."}, "build": BUILD}, ["variant"])
+def variant_normalize(args):
+    assembly = assembly_name(args.get("build"))
+    current().data_versions.update(reference_assembly=assembly, vrs_version="2.0")
+    rows, alleles = [], {}
+    for item in _split_variants(args.get("variant")):
+        result = variants.identify(variants.parse_edit(item, assembly))
+        rows.append({"input": item, **result})
+        if result["status"] == "normalized":
+            entry = alleles.setdefault(result["vrs_id"], {"spdi": result["spdi"], "inputs": []})
+            if item not in entry["inputs"]:
+                entry["inputs"].append(item)
+    return {"assembly": assembly, "count": len(rows), "results": rows, "alleles": alleles}
+
+
+def _variant_result(rows, fmt):
+    if fmt == "tsv":
+        flat = [{**row, **tx} for row in rows for tx in (row["transcripts"] or [{}])]
+        return to_tsv(flat, VEP_COLUMNS)
+    return {"count": len(rows), "results": rows}
+
+
+def _identity_fields(result):
+    return {"normalization_status": result["status"], "spdi": result.get("spdi"), "vrs_id": result.get("vrs_id")}
 
 
 @tool(
@@ -634,6 +707,32 @@ def variant_annotate(args):
     build = args.get("build")
     base = ensembl(build)
     assembly = assembly_name(build)
+    current().data_versions["vrs_version"] = "2.0"
+    if CONFIG.private:
+        rows = []
+        for it in items:
+            if variants.SPDI.fullmatch(it) or parse_vcflike(it):
+                result = variants.identify(variants.parse_edit(it, assembly))
+            elif RSID.fullmatch(it) or re.search(r":[cgnmpr]\.", it):
+                result = {"status": "local_miss"}
+            else:
+                raise ToolInputError("expected an rsID, HGVS, SPDI or chrom-pos-ref-alt")
+            if not args.get("all_transcripts"):
+                frozen = local_knowledge.frozen_record("variant", result.get("vrs_id") or it, assembly)
+                if frozen is None and result.get("vrs_id"):
+                    frozen = local_knowledge.frozen_record("variant", it, assembly)
+                if frozen:
+                    for row in frozen["results"]:
+                        status = row.get("annotation_status")
+                        identity = {"status": status} if status in ("ref_mismatch", "ref_unavailable") else result
+                        rows.append({**_identity_fields(identity), **row, "input": it})
+                    continue
+            status = result["status"]
+            rows.append({"input": it, "assembly": assembly, "reference_assembly": assembly,
+                         "annotation_status": "ref_mismatch" if status == "ref_mismatch" else "local_miss",
+                         "ref_check": "ok" if status == "normalized" else status,
+                         "transcripts": [], **_identity_fields(result)})
+        return _variant_result(rows, args.get("format"))
     current().data_versions.update(frequency_source="Ensembl VEP", gnomad_dataset=None)
     opts = {"mane": 1, "canonical": 1, "hgvs": 1, "variant_class": 1, "numbers": 1,
             "af_gnomade": 1, "af_gnomadg": 1, "symbol": 1}
@@ -643,11 +742,14 @@ def variant_annotate(args):
     region_inputs = {}
     rows_by_input: dict[str, list] = {it: [] for it in items}
     ref_checks = {}
+    edits, identities, sequences = {}, {}, {}
     for it in rows_by_input:
         if RSID.match(it):
             groups["id"].append(it)
-        elif (p := parse_vcflike(it)) is not None:
-            chrom, pos, ref, alt = p
+        elif parse_vcflike(it) or variants.SPDI.fullmatch(it):
+            edit = edits[it] = variants.parse_edit(it, assembly)
+            sequence = sequences.setdefault(edit.contig, Sequence(edit.contig, online=True))
+            chrom, pos, ref, alt = variants.as_vcf(edit, sequence)
             token = f"biomount_{len(region_inputs)}"
             region = f"{chrom}:{pos}..{pos + len(ref) - 1}:1"
             line = f"{chrom} {pos} {token} {ref} {alt} . . ."
@@ -655,7 +757,7 @@ def variant_annotate(args):
         elif ":" in it and re.search(r":[cgnmpr]\.", it):
             groups["hgvs"].append(it)
         else:
-            raise ToolInputError(f"unrecognised variant {it!r}: use rsID, HGVS or chrom-pos-ref-alt")
+            raise ToolInputError(f"unrecognised variant {it!r}: use rsID, HGVS, SPDI or chrom-pos-ref-alt")
     # Validate coordinate inputs first, so an invalid record never reaches VEP.
     regions = sorted({region for _, region, _, _ in region_inputs.values()})
     ref_reqs = [Request(f"{base}/sequence/region/human", "Ensembl REST",
@@ -673,8 +775,16 @@ def variant_annotate(args):
             status = "ref_mismatch"
         else:
             ref_checks[it] = "ok"
-            groups["region"].append(line)
-            continue
+            edit = edits[it]
+            seq = sequences[edit.contig]
+            pos = int(line.split()[1]) - 1
+            seq.spans.append((pos, sequence))
+            identities[it] = variants.identify(edit, seq)
+            status = identities[it]["status"]
+            if status not in ("no_change", "ambiguous_sequence", "ref_mismatch"):
+                groups["region"].append(line)
+                continue
+        identities[it] = {"status": status}
         rows_by_input[it].append({"input": it, "assembly": assembly, "ref_check": ref_checks[it],
                                   "annotation_status": status, "transcripts": []})
 
@@ -702,7 +812,33 @@ def variant_annotate(args):
                 continue
             ref, *alts = (rec.get("allele_string") or "").split("/")
             for alt in alts or [None]:
-                row = _vep_row(rec, all_tx, ref, alt, len(alts) > 1)
+                observed = _allele_identity(rec, ref, alt) if alt is not None else None
+                if kind == "region" and observed:
+                    fields = entry[3].split()
+                    expected = _allele_identity({"seq_region_name": fields[0], "start": int(fields[1])},
+                                                fields[3], fields[4])
+                    if observed != expected:
+                        # VEP can shift an indel. Match it only after full justification.
+                        if len(observed[2]) == len(observed[3]) or not identities[it].get("vrs_id"):
+                            continue
+                        c = edits[it].contig
+                        if observed[0] != c.chrom:
+                            continue
+                        other = variants.Edit(c, observed[1]-1, observed[2], observed[3])
+                        if variants.identify(other, sequences[c]).get("vrs_id") != identities[it]["vrs_id"]:
+                            continue
+                if kind == "region" and not observed:
+                    continue
+                row = _vep_row(rec, all_tx, ref, alt, len(alts) > 1,
+                               sequences[edits[it].contig] if kind == "region" else None, identities.get(it))
+                if kind != "region" and observed and rec.get("assembly_name") == assembly:
+                    try:
+                        c = chromosome(assembly, observed[0])
+                        edit = variants.Edit(c, observed[1]-1, observed[2], observed[3])
+                        if 0 <= edit.start <= edit.end <= c.length:
+                            row.update(_identity_fields(variants.identify(edit, Sequence(c))))
+                    except ToolInputError:
+                        pass
                 row.update(input=it, assembly=assembly, ref_check=ref_checks.get(it), annotation_status="annotated")
                 rows_by_input[it].append(row)
     rows = [row for it in items for row in (rows_by_input[it] or [{
@@ -712,10 +848,9 @@ def variant_annotate(args):
     for row in rows:
         # VEP does not identify its embedded gnomAD dataset in this response.
         row.update(reference_assembly=assembly, gnomad_dataset=None)
-    if (args.get("format") or "json") == "tsv":
-        flat = [{**row, **tx} for row in rows for tx in (row["transcripts"] or [{}])]
-        return to_tsv(flat, VEP_COLUMNS)
-    return {"count": len(rows), "results": rows}
+        if "normalization_status" not in row:
+            row.update(_identity_fields(identities.get(row["input"], {"status": "reference_unavailable"})))
+    return _variant_result(rows, args.get("format"))
 
 
 def _clinvar_term(query: str) -> str:
@@ -811,10 +946,26 @@ def _gnomad_id(v: str) -> tuple[str | None, str | None]:
     "gnomAD variant frequency",
 )
 def gnomad_variant(args):
-    vid, rsid = _gnomad_id(need(args, "variant"))
     assembly, ds = gnomad_selection(args.get("build"), args.get("dataset"))
+    item = need(args, "variant")
+    normalization = {}
+    explicit_spdi = variants.SPDI.fullmatch(item)
+    if explicit_spdi or parse_vcflike(item):
+        edit = variants.parse_edit(item, assembly)
+        reference = Sequence(edit.contig, online=bool(explicit_spdi))
+        identity = variants.identify(edit, reference)
+        if identity["status"] in ("ref_mismatch", "no_change", "ambiguous_sequence"):
+            raise ToolInputError("invalid allele for the selected reference: " + identity["status"])
+        if identity.get("vrs_id"):
+            item = variants.representative(identity, reference)
+        elif explicit_spdi:
+            if identity["status"] == "local_miss":
+                raise LocalMiss()
+            raise UpstreamError("reference context unavailable for the requested SPDI")
+        normalization = _identity_fields(identity)
+    vid, rsid = _gnomad_id(item)
     current().data_versions.update(reference_assembly=assembly, gnomad_dataset=ds)
-    selection = {"dataset": ds, "reference_assembly": assembly, "gnomad_dataset": ds}
+    selection = {"dataset": ds, "reference_assembly": assembly, "gnomad_dataset": ds, **normalization}
     sel = 'variantId: "%s"' % vid if vid else 'rsid: "%s"' % rsid
     pop = "ac an af homozygote_count filters faf95 { popmax popmax_population }"
     joint = "joint { ac an }" if ds.startswith("gnomad_r4") else ""
@@ -839,6 +990,9 @@ def gnomad_variant(args):
         raise UpstreamError(f"gnomAD returned an unconfirmed or different reference genome (expected {assembly})")
     if vid and v.get("variant_id") != vid:
         raise UpstreamError("gnomAD returned a different variant from the requested coordinates/alleles")
+    if rsid and isinstance(v.get("variant_id"), str) and parse_vcflike(v["variant_id"]):
+        returned = variants.parse_edit(v["variant_id"], assembly)
+        selection.update(_identity_fields(variants.identify(returned, Sequence(returned.contig))))
     if joint:
         counts = v.get("joint") or {}
         ac, an = counts.get("ac"), counts.get("an")

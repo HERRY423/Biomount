@@ -74,6 +74,7 @@ $BIO/tools/structure_search --protein P00533 --max 1 | jq -r '.pdb[0].pdb_id'
 
 ## 6. Limits
 
-Human-centred (GRCh38 default). Public APIs only; no patient data leaves your machine
-except the identifiers you query (for example variant coordinates). Not a clinical device:
-check results against primary sources before reporting them.
+Online queries send identifiers and variant coordinates to their providers. Start the
+server with `BIOMOUNT_PRIVACY=local` for local gene identities, reference sequence
+and explicitly selected frozen evidence. Treat `BIOMOUNT_LOCAL_MISS` as missing coverage.
+In a snapshot read the embedded schema and rubric under `skills/variant-annotation/references/`.

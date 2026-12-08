@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import __version__
 from .config import CONFIG
-from .fetch import NotFound, Pending, UpstreamError, redact_credentials, start_call
+from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentials, start_call
 from .resources import (
     TEMPLATES,
     ResourceNotFound,
@@ -43,6 +43,8 @@ class RpcError(Exception):
 
 
 def log(*a):
+    if CONFIG.private:
+        return
     print("[biomount]", *(redact_credentials(str(x)) for x in a), file=sys.stderr, flush=True)
 
 
@@ -69,6 +71,8 @@ def call_tool(name: str, arguments: dict, deadline: float | None, project=None) 
     except Pending as exc:
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "pending",
                 "retry_after_s": exc.retry_after_s, "sources": exc.sources}}
+    except LocalMiss as exc:
+        return {**_tool_error(str(exc)), "_meta": {"biomount/status": "local_miss"}}
     except ToolInputError as exc:
         return _tool_error(f"invalid input: {exc}")
     except NotFound as exc:
@@ -100,6 +104,8 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
         instructions = INSTRUCTIONS
         if snapshot:
             instructions = f"Offline snapshot {snapshot.id}. Read {snapshot.prefix}evidence.json for records and manifest.json for source hashes."
+        elif CONFIG.private:
+            instructions = "Local privacy mode. BIOMOUNT_LOCAL_MISS means local coverage is missing. No network retry."
         elif project:
             instructions = f"Read {project.prefix}evidence.json for this project's evidence records. " + INSTRUCTIONS
         return {
@@ -133,6 +139,8 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
             mime, text = read_resource(uri, start_call(CONFIG.deadline_s), project)
         except ResourceNotFound as exc:
             raise RpcError(-32002, f"resource not found: {exc}") from None
+        except LocalMiss as exc:
+            raise RpcError(-32002, str(exc), {"status": "local_miss"}) from None
         except Pending as exc:
             raise RpcError(-32603, str(exc), {"status": "pending", "retry_after_s": exc.retry_after_s,
                                              "sources": exc.sources}) from None
@@ -150,6 +158,9 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
 
 
 def serve_stdio(*, snapshot=None, project=None) -> None:
+    if CONFIG.private and not snapshot:
+        from .local_knowledge import prepare
+        prepare()
     for stream in (sys.stdin, sys.stdout):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")

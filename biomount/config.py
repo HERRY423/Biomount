@@ -39,7 +39,21 @@ def _genes() -> list[str]:
     return out
 
 
+def privacy_mode(value):
+    mode = value.strip().lower()
+    if mode in ("local", "offline", "strict", "true", "1"):
+        return True
+    if mode in ("online", "false", "0"):
+        return False
+    raise ValueError("BIOMOUNT_PRIVACY must be local or online")
+
+
 class Config:
+    private = privacy_mode(os.environ.get("BIOMOUNT_PRIVACY", "online"))
+    hgnc_tsv = os.environ.get("BIOMOUNT_HGNC_TSV")
+    reference_dir = os.environ.get("BIOMOUNT_REFERENCE_DIR")
+    l0_snapshot = os.environ.get("BIOMOUNT_L0_SNAPSHOT")
+    l0_snapshot_id = os.environ.get("BIOMOUNT_L0_ID")
     # Wall-clock budget per tool call / resource read. mcpfs aborts any request after
     # a fixed 5 s, so we answer (with data or a PENDING notice) before that.
     deadline_s = _float("BIOMOUNT_DEADLINE", 4.0)

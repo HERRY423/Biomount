@@ -77,6 +77,13 @@ class NotFound(UpstreamError):
     """The upstream service reported that the requested record does not exist."""
 
 
+class LocalMiss(UpstreamError):
+    """Coverage gap in the local knowledge base, independent of biology."""
+
+    def __init__(self, message="No local evidence covers this request."):
+        super().__init__("BIOMOUNT_LOCAL_MISS: " + message)
+
+
 class Pending(Exception):
     """Upstream work is still running; the result will be cached for the next call."""
 
@@ -358,6 +365,8 @@ class HttpResponse:
 
 
 def _http(req: Request) -> HttpResponse:
+    if CONFIG.private:
+        raise LocalMiss()
     headers = req.http_headers()
     last: Exception | None = None
     for attempt in range(3):
@@ -427,6 +436,8 @@ def _decode(req: Request, body: bytes):
 
 def submit(req: Request) -> Future | tuple:
     """Return the cached timestamp, raw response and versions, or an in-flight future."""
+    if CONFIG.private:
+        raise LocalMiss()
     ttl = CONFIG.cache_ttl_s if req.ttl is None else req.ttl
     local, key = cache(), req.key
     hit = local.get(key, ttl)
@@ -507,6 +518,8 @@ def _observed_release(key, req):
 
 
 def fetch_many(reqs: list[Request]) -> list:
+    if CONFIG.private and reqs:
+        raise LocalMiss()
     ctx = current()
     resolved = []
     for req in reqs:

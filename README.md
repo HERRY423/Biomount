@@ -11,11 +11,11 @@ shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI 
 ```text
 ~/bio/
 ├── search                                   # 离线检索工具、资源、skill 的名称和描述
-├── tools/                                   # 13 个可执行查询（--help 查看 schema）
+├── tools/                                   # 14 个可执行查询（--help 查看 schema）
 │   ├── gene_lookup  gene_search
 │   ├── protein_lookup  protein_sequence  structure_search  pathways
 │   ├── region_sequence
-│   ├── variant_annotate  clinvar_search  gnomad_variant  gnomad_constraint
+│   ├── variant_normalize  variant_annotate  clinvar_search  gnomad_variant  gnomad_constraint
 │   └── compound_lookup  pubmed_search
 ├── resources/bio/
 │   ├── about/{README.md,status.json,releases.json}
@@ -26,6 +26,43 @@ shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI 
     ├── variant-annotation/SKILL.md          # 变异注释 SOP（对照 ACMG/AMP 证据项）
     └── gene-dossier/SKILL.md
 ```
+
+## 在隐私模式查询本地知识
+
+给服务进程设置 `BIOMOUNT_PRIVACY=local`，或在 CLI 子命令前加 `--private`。此模式关闭 Biomount 的 HTTP 请求、后台重试、共享 HTTP 缓存和服务日志。无网络、无缓存的首次启动即可查询随包的 40 个人类基因身份及其数据库 ID。缺少本地覆盖时返回 `local_miss`。基因档案会逐项标记蛋白、ClinVar、gnomAD 等组成部分的可用性。
+
+~~~bash
+python -m biomount --private call gene_lookup --gene HGNC:4827
+python -m biomount --private read bio://gene/HBB/record.json
+python -m biomount --private call variant_normalize --variant "11-5227002-T-A,NC_000011.10:5227001:T:A"
+~~~
+
+| 本地数据 | 如何启用 | 可查询的内容 |
+| --- | --- | --- |
+| HGNC 完整 TSV | `BIOMOUNT_HGNC_TSV` 指向已下载的 complete-set TSV | 已批准的符号、名称和交叉 ID，支持别名搜索 |
+| ClinVar 本地索引 | `BIOMOUNT_CLINVAR_INDEX` 指向 `index-clinvar` 的输出 | 基因档案中的分级计数 |
+| 参考基因组 | `biomount index-reference --build GRCh38 --fasta genome.fa.gz --store refs`，设置 `BIOMOUNT_REFERENCE_DIR=refs` | 用整条参考序列的 refget 摘要核对 FASTA，随后可离线读取区间和归一化。内置示例仅含 GRCh38 的三个短区间 |
+| 已冻结的项目 | 设置 `BIOMOUNT_L0_SNAPSHOT` 为快照目录，`BIOMOUNT_L0_ID` 为预期 SHA-256 | 普通工具可读已收录的基因档案、蛋白 FASTA 和变异注释，溯源保留原快照 ID 和数据来源 |
+
+Linux 挂载可用 `BIOMOUNT_PRIVACY=local scripts/mount.sh ~/bio`。Windows PowerShell 可用 `$env:BIOMOUNT_PRIVACY = "local"`。此设置约束 Biomount 的网络访问。宿主 agent 的联网权限由运行环境控制。显式运行 `freeze`、保存 CLI 输出或使用 shell 历史都会在本地留下相应内容。
+
+## 用等位基因身份归并证据
+
+`variant_normalize` 接受 GRCh37/GRCh38 主染色体上的显式小变异。VCF 风格输入使用 1 基坐标，SPDI 使用带版本的 RefSeq accession 和 0 基碱基间坐标，支持按序列或长度指定删除。通过参考校验后，输出同一参考序列上的 contextual SPDI、GA4GH VRS 2.0 Allele 对象及其 ID。重复区 indel 展开到完整歧义区间。REF 不符、参考缺失或歧义未消除的输入在结果中保留原因，且没有标准身份。跨组装映射、结构变异和跨线粒体原点的 indel 超出此实现范围。
+
+例如 `11-5227002-T-A` 与 `NC_000011.10:5227001:T:A` 在 GRCh38 上产生同一个 VRS ID。项目的 `evidence.json` 按 VRS ID 汇总输入别名和证据路径。能用本地参考确认等价的输入共用同一份注释文件。VEP 或 ClinVar 的注释状态与身份校验分别记录。
+
+## 用固定快照评测 agent
+
+在仓库根目录运行下列命令。演示会离线冻结包含等价写法和错误 REF 的人类变异面板，经 MCP stdio 读取文件生成提交，并运行两次评分。第二次只改动一个引用的 SHA-256，作为负对照。
+
+~~~bash
+python -m benchmarks.snapshot_eval --route mcp --store ./audit-demo
+~~~
+
+运行结果给出 `directory`、`snapshot_id` 和 `submission`。用 `biomount eval --snapshot DIR --expect ID --describe` 读取任务和提交 schema。用 `biomount eval --snapshot DIR --expect ID --submission answer.json` 对自己的答案评分。评分检查快照完整性、提交结构、逐行字段值、引用路径与文件摘要。退出码 0 表示通过，1 表示提交未通过，2 表示无法评分。既有快照仍可验证和读取，运行此评测需要含评分规则的新快照。
+
+在已安装 mcpfs 且有 FUSE 的 Linux 主机上，改用 `--route mcpfs` 即可通过实际挂载读取同一任务，也可以用 `--snapshot DIR` 复用现有快照。规则和 schema 随 variant-annotation skill 一起冻结。此演示衡量固定证据的读取与报告准确性。
 
 ## 项目面板与离线快照
 
@@ -39,7 +76,7 @@ BIOMOUNT_PROJECT="$PWD/examples/hematology.project.json" scripts/mount.sh ~/bio 
 ls ~/bio/resources/bio/project/hematology/
 ~~~
 
-项目根目录下的 `project.json` 保存所选实体，`evidence.json` 将每个实体映射到证据文件。基因有 JSON 档案和 Markdown 摘要，变异路径包含组装和等位基因，蛋白目录包含 FASTA 和记录整份 FASTA 文件哈希的证据文件。变异支持单个明确的染色体、位置、REF 和 ALT，坐标从 1 开始。长度超过 120 个字符的变异名称用 SHA-256 作为目录名，完整等位基因仍在索引里。项目模式继续提供 13 个即席查询工具。变更面板后重新挂载。
+项目根目录下的 `project.json` 保存所选实体，`evidence.json` 将每个实体映射到证据文件。基因有 JSON 档案和 Markdown 摘要，变异路径包含组装和等位基因，蛋白目录包含 FASTA 和记录整份 FASTA 文件哈希的证据文件。超长或含冒号的变异名称用 SHA-256 作为目录名，完整标识保留在索引里。变更面板后重新挂载。
 
 ~~~bash
 python -m biomount freeze --project examples/hematology.project.json --store ./frozen > capture.json
@@ -62,6 +99,7 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 | --- | --- | --- |
 | `gene_lookup` | MyGene.info + Ensembl | 基因身份卡：各类 ID、坐标、canonical/MANE 转录本、RefSeq 摘要 |
 | `gene_search` | MyGene.info | 按关键词/别名检索基因 |
+| `variant_normalize` | 版本化参考序列，GA4GH VRS 2.0 | 校验 REF，返回 contextual SPDI、VRS ID 和等价输入 |
 | `protein_lookup` | UniProtKB | 功能、定位、疾病、结构域、PDB/AlphaFold 交叉引用 |
 | `protein_sequence` | UniProtKB | 蛋白 FASTA（支持 isoform） |
 | `region_sequence` | Ensembl | 参考基因组区段 FASTA（GRCh38/37，可取反向互补和侧翼序列） |
