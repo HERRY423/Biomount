@@ -13,7 +13,7 @@ import sys
 import threading
 from contextvars import copy_context
 
-from . import policy
+from . import policy, tool_views
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,7 +23,7 @@ from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentia
 from .resources import (
     TEMPLATES,
     ResourceNotFound,
-    list_resources, resource_page,
+    change_token, list_resources, resource_kind, resource_page, subscribable, ttl_ms,
     list_skills,
     read_resource,
 )
@@ -79,6 +79,10 @@ def _call_tool(name, arguments, deadline, project):
         wrap_text = args.pop("with_provenance", False)
         if not isinstance(wrap_text, bool):
             raise ToolInputError("--with_provenance must be a boolean")
+        view = args.pop("view", "full")
+        if view not in ("full", "compact") or (view == "compact" and
+                (name in tool_views.TEXT_ONLY or args.get("format") == "tsv")):
+            raise ToolInputError("--view compact requires JSON output")
         out = tool.fn(args)
     except Pending as exc:
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "pending",
@@ -97,26 +101,86 @@ def _call_tool(name, arguments, deadline, project):
     except Exception as exc:  # noqa: BLE001
         log("tool", name, "crashed:", traceback.format_exc())
         return _tool_error(f"internal error: {exc!r}")
+    provenance = ctx.provenance()
     if isinstance(out, Text):
         if not wrap_text:
             return {
                 "content": [{"type": "text", "text": out.text}],
-                "_meta": {"biomount/provenance": ctx.provenance()},
+                "structuredContent": {"text": out.text, "mime_type": out.mime_type},
+                "_meta": {"biomount/rawText": True, "biomount/provenance": provenance},
             }
         out = {"text": out.text, "mime_type": out.mime_type}
-    out = {**out, "provenance": ctx.provenance()}
+    if view == "compact":
+        out = tool_views.compact(name, out, provenance, project)
+        if wrap_text:
+            out["provenance"] = provenance
+    else:
+        out = {**out, "provenance": provenance}
     return {
         "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
         "structuredContent": out,
     }
 
 
-def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None) -> dict:
+class Subscriptions:
+    """A session owns its URI interests and sends changes on its own stdio transport."""
+
+    def __init__(self, project, send):
+        self.project = project
+        self.project_uris = None
+        self.send = send
+        self.watched = {}
+        self.lock = threading.Lock()
+        self.closed = threading.Event()
+        self.thread = None
+
+    def change(self, uri, subscribe):
+        if not isinstance(uri, str):
+            raise RpcError(-32602, "expected a resource URI")
+        if self.project and self.project_uris is None:
+            self.project_uris = {r["uri"] for r in self.project.list_resources()}
+        if not subscribable(uri, self.project, self.project_uris):
+            raise RpcError(-32002, "resource not found")
+        kind = resource_kind(uri, self.project)
+        with self.lock:
+            if not subscribe:
+                self.watched.pop(uri, None)
+            elif kind != "immutable" and uri not in self.watched:
+                self.watched[uri] = (kind, change_token(kind, self.project))
+                if self.thread is None:
+                    self.thread = threading.Thread(target=copy_context().run, args=(self._poll,),
+                                                   name="biomount-subscriptions", daemon=True)
+                    self.thread.start()
+        return {}
+
+    def _poll(self):
+        while not self.closed.wait(0.25):
+            with self.lock:
+                kinds = {kind for kind, _ in self.watched.values()}
+                try:
+                    samples = {kind: change_token(kind, self.project) for kind in kinds}
+                except (OSError, ValueError, KeyError):
+                    continue
+                for uri, (kind, previous) in self.watched.items():
+                    if previous != samples[kind]:
+                        self.watched[uri] = kind, samples[kind]
+                        try:
+                            self.send({"jsonrpc": "2.0", "method": "notifications/resources/updated", "params": {"uri": uri}})
+                        except BrokenPipeError:
+                            return
+
+    def close(self):
+        self.closed.set()
+        if self.thread:
+            self.thread.join()
+
+
+def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None, subscriptions=None) -> dict:
     with policy.mount(project=project):
-        return _handle(method, params, client_version, snapshot, project)
+        return _handle(method, params, client_version, snapshot, project, subscriptions)
 
 
-def _handle(method, params, client_version, snapshot, project):
+def _handle(method, params, client_version, snapshot, project, subscriptions):
     if method == "initialize":
         requested = params.get("protocolVersion")
         version = requested if requested in SUPPORTED else SUPPORTED[0]
@@ -133,7 +197,7 @@ def _handle(method, params, client_version, snapshot, project):
             "protocolVersion": version,
             "capabilities": {
                 **({"tools": {"listChanged": False}} if not snapshot else {}),
-                "resources": {"listChanged": False, "subscribe": False},
+                "resources": {"listChanged": False, "subscribe": not bool(snapshot)},
                 # mcpfs indexes settings["directoryRead"] directly and panics if the key is absent.
                 "extensions": {SKILLS_EXT: {"directoryRead": False}},
             },
@@ -157,11 +221,15 @@ def _handle(method, params, client_version, snapshot, project):
         return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
     if method == "resources/templates/list":
         return {"resourceTemplates": [] if snapshot or project else TEMPLATES}
+    if method in ("resources/subscribe", "resources/unsubscribe"):
+        if snapshot or subscriptions is None:
+            raise RpcError(-32601, "resource subscriptions unavailable on this transport")
+        return subscriptions.change(params.get("uri"), method == "resources/subscribe")
     if method == "resources/read":
         uri = params.get("uri", "")
         try:
             if snapshot:
-                return snapshot.mcp_contents(uri)
+                return {**snapshot.mcp_contents(uri), "ttlMs": ttl_ms("immutable")}
             mime, text = read_resource(uri, start_call(CONFIG.deadline_s), project)
         except ResourceNotFound as exc:
             raise RpcError(-32002, f"resource not found: {exc}") from None
@@ -177,7 +245,7 @@ def _handle(method, params, client_version, snapshot, project):
             raise RpcError(-32603, f"upstream error: {exc}") from None
         except (OSError, ValueError) as exc:
             raise RpcError(-32603, str(exc)) from None
-        return {"contents": [{"uri": uri, "mimeType": mime, "text": text}]}
+        return {"contents": [{"uri": uri, "mimeType": mime, "text": text}], "ttlMs": ttl_ms(resource_kind(uri, project))}
     if method == "skills/list":
         return {"skills": snapshot.manifest["skills"] if snapshot else list_skills()}
     raise RpcError(-32601, f"method not found: {method}")
@@ -194,6 +262,13 @@ def serve_stdio(*, snapshot=None, project=None) -> None:
 
 
 def _serve(snapshot, project):
+    from .local import vep
+    startup = None
+    if not snapshot and (project is None or project.variants):
+        assemblies = (project.assembly,) if project else ("GRCh37", "GRCh38")
+        startup = threading.Thread(target=copy_context().run, args=(vep.prewarm, assemblies),
+                                   name="biomount-vep-prewarm", daemon=True)
+        startup.start()
     if CONFIG.restricted and not snapshot:
         from .local_knowledge import prepare
         prepare()
@@ -214,11 +289,13 @@ def _serve(snapshot, project):
             stdout.write(data + "\n")
             stdout.flush()
 
+    subscriptions = Subscriptions(project, send)
+
     def work(req: dict) -> None:
         reply = {"jsonrpc": "2.0", "id": req["id"]}
         try:
             reply["result"] = handle(req.get("method", ""), req.get("params") or {}, client_version,
-                                     snapshot=snapshot, project=project)
+                                     snapshot=snapshot, project=project, subscriptions=subscriptions)
         except RpcError as exc:
             reply["error"] = {"code": exc.code, "message": redact_credentials(str(exc))}
             if exc.data is not None:
@@ -233,7 +310,8 @@ def _serve(snapshot, project):
             return
         method = req["method"]
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
-        if method in ("initialize", "ping", "tools/list", "resources/list", "skills/list", "resources/templates/list"):
+        if method in ("initialize", "ping", "tools/list", "resources/list", "skills/list", "resources/templates/list",
+                      "resources/subscribe", "resources/unsubscribe"):
             work(req)
             return
         slow_tool = method == "tools/call" and params.get("name") in (
@@ -248,19 +326,26 @@ def _serve(snapshot, project):
     elif project:
         mode = f"{len(TOOLS)} tools, project {project.name}"
     log(f"biomount {__version__} ready on stdio ({mode})")
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except json.JSONDecodeError:
-            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
-            continue
-        if isinstance(req, list):  # batches are not used by mcpfs; answer each element
-            for r in req:
-                dispatch(r)
-            continue
-        dispatch(req)
-    slow_pool.shutdown(wait=True)
-    pool.shutdown(wait=True)
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+            except json.JSONDecodeError:
+                send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+                continue
+            if isinstance(req, list):  # batches are not used by mcpfs; answer each element
+                for r in req:
+                    dispatch(r)
+            else:
+                dispatch(req)
+    finally:
+        subscriptions.close()
+        slow_pool.shutdown(wait=True)
+        pool.shutdown(wait=True)
+        if startup:
+            startup.join()
+        if not snapshot:
+            vep.stop_workers()

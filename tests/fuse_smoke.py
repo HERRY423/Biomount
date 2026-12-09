@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -46,11 +47,45 @@ def check_literature(mount, env):
     assert json.loads(call("literature_paper", "--paper", "27268795"))["metadata_resolved"]
     relation = json.loads(call("literature_path", "--from_paper", "27268795", "--to_paper", "35388217"))
     assert relation["edges"] == [{"citing": "W4224014283", "cited": "W2417483443"}]
-    assert "10.1038/s41586-022-04558-8" in call("literature_export", "--papers", "35388217", "--format", "ris")
+    exported = call("literature_export", "--papers", "35388217", "--format", "ris")
+    assert exported.startswith("TY  - ") and "10.1038/s41586-022-04558-8" in exported
     assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
 
 
-def smoke(literature=False):
+def check_federation(mount, env, cli):
+    core = mount / "core"
+    assert (mount / "wide/tools/search").is_file() and (mount / "wide/tools/get").is_file()
+    assert (mount / "mirror/resources/bio/panel/genes.tsv").is_file()
+    assert (mount / "tools/mirror:gene_lookup").is_file() and (mount / "tools/core:gene_lookup").is_file()
+    tool = core / "tools/literature_paper"
+    schema = json.loads(os.getxattr(tool, "user.mcp.output_schema"))
+    assert "metadata_resolved" in json.dumps(schema)
+    assert b"OUTPUT SCHEMA" in subprocess.check_output([tool, "--help"], env=env)
+    card = subprocess.check_output([tool, "--network", "vep-mane", "--paper", "27268795", "--view", "compact"], env=env)
+    assert json.loads(card)["summary"]["paper"]["openalex_id"] == "W2417483443"
+    network = core / "resources/bio/project/annotation-methods/literature/vep-mane/network.json"
+
+    def release(data):
+        return json.loads(data)["provenance"]["data_versions"]["datasets"]["inciteful"]["release"]
+
+    assert release(network.read_bytes()) == "fixture"
+    # The pinned client debounces subscription negotiation for 250 ms.
+    time.sleep(.7)
+    with network.open("rb") as old:
+        before = old.read()
+        assert release(before) == "fixture"
+        subprocess.run([*cli, "data", "import-inciteful", "--input", "sample/vep-mane.inciteful.json",
+                        "--release", "updated"], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
+        end = time.monotonic() + 3  # shorter than this resource's 5-second TTL
+        while release(network.read_bytes()) != "updated":
+            assert time.monotonic() < end, "resource update did not invalidate the kernel mount"
+            time.sleep(.05)
+        old.seek(0)
+        assert old.read() == before
+    check_literature(core, env)
+
+
+def smoke(literature=False, federation=False):
     binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
     unmount = shutil.which("fusermount3")
     if sys.platform != "linux" or not Path("/dev/fuse").exists() or not unmount or not os.access(binary, os.X_OK):
@@ -64,14 +99,19 @@ def smoke(literature=False):
                "BIOMOUNT_GENES": "HBB", "NCBI_API_KEY": "", "BIOMOUNT_EMAIL": "",
                "PATH": str(Path(binary).resolve().parent) + os.pathsep + os.environ["PATH"]}
         backend = [sys.executable, str(Path(__file__).resolve()), "--serve", str(gate)]
-        if literature:
+        if literature or federation:
             env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
             cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
             subprocess.run([*cli, "data", "import-inciteful", "--input", "sample/vep-mane.inciteful.json",
                             "--release", "fixture"], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
             backend = [*cli, "serve", "--project", str(ROOT / "examples/vep-mane.project.json")]
+        command = [binary, "mount", "stdio://", str(mount), "--", *backend]
+        if federation:
+            mirror = ["env", "BIOMOUNT_DATA_DIR=" + str(work / "empty"), *cli, "serve"]
+            command = [*cli, "mount", str(mount), "--project", str(ROOT / "examples/vep-mane.project.json"),
+                       "--with-biomcp", "--extra-server", "mirror", shlex.join(mirror)]
         with (work / "mount.log").open("w+b") as log:
-            proc = subprocess.Popen([binary, "mount", "stdio://", str(mount), "--", *backend],
+            proc = subprocess.Popen(command,
                                     cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 end = time.monotonic() + 15
@@ -79,6 +119,10 @@ def smoke(literature=False):
                     if proc.poll() is not None or time.monotonic() >= end:
                         raise RuntimeError("kernel mount did not become ready")
                     time.sleep(.05)
+                if federation:
+                    check_federation(mount, env, cli)
+                    print("Federated BioMCP discovery, colliding tools, output schemas, raw exports and URI invalidation verified.")
+                    return 0
                 if literature:
                     check_literature(mount, env)
                     print("Offline FUSE literature resources, four tools and zero egress events verified.")
@@ -96,7 +140,7 @@ def smoke(literature=False):
                 assert exhausted.returncode == 75, exhausted
                 gate.touch()
                 final = subprocess.check_output([*wrapper, *cmd], env={**env, "BIORETRY_SLEEP": "0.2"}, timeout=15)
-                assert b">P68871" in final and b"GATPQKLY" in final
+                assert final.startswith(b">P68871") and b"GATPQKLY" in final
             except BaseException:
                 log.seek(0)
                 print(log.read().decode("utf-8", "replace"), file=sys.stderr)
@@ -124,5 +168,7 @@ if __name__ == "__main__":
         run()
     elif sys.argv[1:] == ["--literature"]:
         raise SystemExit(smoke(literature=True))
+    elif sys.argv[1:] == ["--federation"]:
+        raise SystemExit(smoke(federation=True))
     else:
         raise SystemExit(smoke())

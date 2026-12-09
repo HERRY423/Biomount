@@ -2,12 +2,15 @@
 
 import csv
 import gzip
+import io
 import json
 import re
 import sqlite3
 import tempfile
+import threading
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,6 +23,50 @@ from . import GENE_SPANS, PROVIDERS, _hash, _stamp, _verified_index, active_vers
 SOURCES = ("hgnc", GENE_SPANS, "mane", "gnomad-constraint", "clinvar", "uniprot-human")
 _UNSET = object()
 _mounted = ContextVar("biomount_gene_catalog", default=_UNSET)
+_reader = ContextVar("biomount_catalog_reader", default=None)
+
+
+@dataclass
+class _PinnedReader:
+    path: Path
+    db: sqlite3.Connection
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    legacy_views: dict = field(default_factory=dict)
+
+
+TSV = "text/tab-separated-values"
+INDEX_COLUMNS = {
+    "genes.tsv": ("symbol", "hgnc_id", "ensembl_gene_id", "chrom", "start", "end", "mane_ensembl", "mane_refseq"),
+    "constraint.tsv": ("symbol", "ensembl_gene_id", "pLI", "LOEUF", "mis_z", "status"),
+    "clinvar_counts.tsv": ("symbol", "pathogenic", "likely_pathogenic", "vus", "status"),
+    "proteins.tsv": ("symbol", "accession", "length", "status"),
+}
+
+
+def _index_tables(db):
+    buffers = {name: io.StringIO() for name in INDEX_COLUMNS}
+    writers = {name: csv.writer(buf, delimiter="\t", lineterminator="\n") for name, buf in buffers.items()}
+    for name, columns in INDEX_COLUMNS.items():
+        writers[name].writerow(columns)
+    for symbol, raw in db.execute("SELECT symbol,record FROM genes ORDER BY symbol"):
+        record = json.loads(raw)
+        gene, components = record["gene"], record["components"]
+        loc = gene.get("location") or {}
+        mane = next((tx for tx in gene["mane"] if tx["type"] == "MANE_Select"), {})
+        writers["genes.tsv"].writerow((symbol, gene["hgnc_id"], gene.get("ensembl_gene_id"),
+                                      loc.get("chrom"), loc.get("start"), loc.get("end"),
+                                      mane.get("ensembl_transcript"), mane.get("refseq_transcript")))
+        constraint = record.get("gnomad_constraint") or {}
+        writers["constraint.tsv"].writerow((symbol, gene.get("ensembl_gene_id"), constraint.get("pLI"),
+                                            constraint.get("LOEUF"), constraint.get("mis_z"),
+                                            components["gnomad_constraint"]["status"]))
+        counts = record.get("clinvar_counts") or {}
+        writers["clinvar_counts.tsv"].writerow((symbol, counts.get("pathogenic"), counts.get("likely_pathogenic"),
+                                                counts.get("vus"), components["clinvar_counts"]["status"]))
+        protein = record.get("protein") or {}
+        writers["proteins.tsv"].writerow((symbol, protein.get("accession"), protein.get("length"),
+                                         components["protein"]["status"]))
+    return {name: buf.getvalue().encode() for name, buf in buffers.items()}
 
 
 def _table(dataset):
@@ -147,6 +194,8 @@ def build():
                                     "clinvar_counts": _status("clinvar", cv, datasets)}}
                 record = (json.dumps({**d, "provenance": provenance}, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()
                 db.execute("INSERT INTO genes VALUES (?,?,?)", (sym, record, dossier_markdown(d, provenance).encode()))
+            db.execute("CREATE TABLE views(name TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID")
+            db.executemany("INSERT INTO views VALUES (?,?)", _index_tables(db).items())
             db.commit()
         digest = _hash(path).split(":")[1]
         meta = {"sha256": digest, "genes": len(coding), "assembly": "GRCh38", "sources": provenance["sources"]}
@@ -185,20 +234,73 @@ def current_catalog():
 
 @contextmanager
 def pin():
-    token = _mounted.set(current_catalog())
+    path = current_catalog()
+    db = _connect(path) if path else None
+    token = _mounted.set(path)
+    reader = _reader.set(_PinnedReader(path, db) if db else None)
     try:
         yield
     finally:
+        _reader.reset(reader)
         _mounted.reset(token)
+        if db is not None:
+            db.close()
 
 
 def _connect(path):
     _verified_index(path, "sha256:" + path.stem, _stamp(path))
-    return sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)
+    db = sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True, check_same_thread=False)
+    db.execute("PRAGMA mmap_size=268435456")
+    return db
+
+
+@contextmanager
+def _connection(path):
+    reader = _reader.get()
+    if reader is not None and reader.path == path:
+        with reader.lock:
+            yield reader.db
+    else:
+        with closing(_connect(path)) as db:
+            yield db
+
+
+def _has_views(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='views'").fetchone() is not None
+
+
+@lru_cache(maxsize=2)
+def _legacy_views(path, stamp):
+    with closing(_connect(path)) as db:
+        return _index_tables(db)
+
+
+def index_resources(path):
+    with _connection(path) as db:
+        sizes = dict(db.execute("SELECT name,length(data) FROM views")) if _has_views(db) else {}
+    return [{"uri": "bio://index/" + name, "name": name, "mimeType": TSV,
+             **({"size": sizes[name]} if name in sizes else {})} for name in INDEX_COLUMNS]
+
+
+def read_index(path, name):
+    if name not in INDEX_COLUMNS:
+        raise ResourceNotFound(name)
+    with _connection(path) as db:
+        if _has_views(db):
+            data, = db.execute("SELECT data FROM views WHERE name=?", (name,)).fetchone()
+        else:
+            reader = _reader.get()
+            if reader and reader.db is db:
+                if not reader.legacy_views:
+                    reader.legacy_views = _index_tables(db)
+                data = reader.legacy_views[name]
+            else:
+                data = _legacy_views(path, _stamp(path))[name]
+    return TSV, data.decode()
 
 
 def entries(path, after="", limit=-1):
-    with closing(_connect(path)) as db:
+    with _connection(path) as db:
         return db.execute("SELECT symbol,length(record),length(summary) FROM genes WHERE symbol>? ORDER BY symbol LIMIT ?",
                           (after, limit)).fetchall()
 
@@ -209,9 +311,16 @@ def resources(rows):
             yield {"uri": f"bio://gene/{sym}/{file}", "name": f"{sym} {file}", "mimeType": mime, "size": size}
 
 
+def contains(path, symbol):
+    if path is None:
+        return False
+    with _connection(path) as db:
+        return db.execute("SELECT 1 FROM genes WHERE symbol=?", (symbol.upper(),)).fetchone() is not None
+
+
 def read(path, symbol, file):
     column, mime = ("record", "application/json") if file == "record.json" else ("summary", "text/markdown")
-    with closing(_connect(path)) as db:
+    with _connection(path) as db:
         row = db.execute(f"SELECT {column} FROM genes WHERE symbol=?", (symbol.upper(),)).fetchone()
     if row is None:
         raise ResourceNotFound(symbol)
@@ -237,6 +346,6 @@ def dossier(path, symbol):
 
 
 def releases(path):
-    with closing(_connect(path)) as db:
+    with _connection(path) as db:
         raw, = db.execute("SELECT record FROM genes ORDER BY symbol LIMIT 1").fetchone()
     return {"scope": "local_gene_catalog", "sha256": path.stem, "sources": json.loads(raw)["provenance"]["sources"]}

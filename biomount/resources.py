@@ -24,6 +24,7 @@ def _panel_tsv() -> str:
 
 def _status() -> dict:
     from .local import active_versions
+    from .local.vep import worker_status
     mounted = policy.current()
     datasets = active_versions()
     layer0 = {}
@@ -39,6 +40,7 @@ def _status() -> dict:
         "cache_ttl_days": CONFIG.cache_ttl_s / 86400,
         "privacy_mode": "local" if mounted.legacy_local else ("online" if mounted.mode == "open" else mounted.mode),
         "layer0": layer0,
+        "vep_workers": worker_status(),
         "egress": {"mode": mounted.mode, "allow_public_ids": mounted.public_ids,
                    **ledger.report()},
         "cache": None if CONFIG.restricted else cache().stats(),
@@ -58,7 +60,7 @@ def list_resources(project=None) -> list[dict]:
     from .local import catalog
     path = catalog.current_catalog()
     if path:
-        return out + list(catalog.resources(catalog.entries(path)))
+        return out + catalog.index_resources(path) + list(catalog.resources(catalog.entries(path)))
     return out + _panel_resources()
 
 
@@ -102,7 +104,7 @@ def resource_page(cursor=None):
         if not sep or digest != path.stem or not re.fullmatch(r"[A-Z0-9][A-Z0-9_@.-]*", after):
             raise ValueError("invalid or expired gene catalog cursor")
     rows = catalog.entries(path, after, 513)
-    out = [] if after else _base_resources()
+    out = [] if after else _base_resources() + catalog.index_resources(path)
     out.extend(catalog.resources(rows[:512]))
     page = {"resources": out}
     if len(rows) > 512:
@@ -116,6 +118,83 @@ TEMPLATES = [
     {"uriTemplate": "bio://gene/{symbol}/record.json", "name": "Gene dossier (JSON)", "mimeType": "application/json",
      "description": "Any human gene symbol."},
 ]
+
+
+def resource_kind(uri, project=None):
+    """Classify a successfully read or explicitly subscribed URI in this mount."""
+    from .local import catalog
+    if uri.startswith("skill://") or uri in ("bio://about/README.md", "bio://panel/genes.tsv"):
+        return "immutable"
+    if uri == "bio://about/status.json" or (project and uri == project.prefix + "status.json"):
+        return "status"
+    if project:
+        path = uri.removeprefix(project.prefix)
+        if path == "project.json":
+            return "immutable"
+        if path.endswith("/live.json"):
+            return "live"
+        if path.startswith("variant/"):
+            return "variant"
+        if path.startswith("literature/"):
+            return "literature"
+        if (path.startswith("gene/") and project.assembly == "GRCh38"
+                and catalog.contains(catalog.current_catalog(), path.split("/")[1])):
+            return "immutable"
+    elif catalog.current_catalog() and uri.startswith(("bio://gene/", "bio://index/", "bio://about/releases.json")):
+        return "immutable"
+    return "data"
+
+
+def subscribable(uri, project, project_uris):
+    from .local import catalog
+    if uri.startswith("skill://"):
+        return any(f["uri"] == uri for skill in SKILLS for f in skill["files"])
+    if project:
+        return uri in project_uris or uri == "bio://about/status.json"
+    if uri in ("bio://about/status.json", "bio://about/releases.json", "bio://about/README.md", "bio://panel/genes.tsv"):
+        return True
+    path = catalog.current_catalog()
+    if uri.startswith("bio://index/"):
+        return path is not None and uri.removeprefix("bio://index/") in catalog.INDEX_COLUMNS
+    gene = GENE_URI.fullmatch(uri)
+    return bool(gene and (path is None or catalog.contains(path, gene[1])))
+
+
+def ttl_ms(kind):
+    if kind in ("status", "live"):
+        return 0
+    return 86_400_000 if kind == "immutable" else 5_000
+
+
+def change_token(kind, project):
+    """Observe only local state; a subscription must never fetch the subscribed resource."""
+    from .local.vep import worker_status
+
+    def stamp(path):
+        try:
+            s = path.stat()
+            return s.st_ino, s.st_mtime_ns, s.st_size
+        except FileNotFoundError:
+            return None
+
+    root = CONFIG.data_dir
+    if kind == "literature":
+        from .local import active_versions
+        # Inciteful captures come only from the selected local release.
+        return active_versions().get("inciteful")
+    cache_dir = CONFIG.cache_dir / "private" if CONFIG.restricted else CONFIG.cache_dir
+    files = [root / "manifest.json", cache_dir / "http-cache.sqlite", cache_dir / "http-cache.sqlite-wal"]
+    state = []
+    if kind in ("status", "variant"):
+        workers = worker_status()
+        assemblies = (project.assembly,) if project else ("GRCh37", "GRCh38")
+        files.extend(root / "vep" / assembly / "active.json" for assembly in assemblies)
+        state.extend(workers.get(assembly) for assembly in assemblies)
+    if kind == "status":
+        files.append(ledger.path())
+        if not CONFIG.restricted:
+            state.append(UPSTREAMS.status())
+    return state, tuple(stamp(path) for path in files)
 
 
 def read_resource(uri: str, ctx, project=None) -> tuple[str, str]:
@@ -136,6 +215,12 @@ def read_resource(uri: str, ctx, project=None) -> tuple[str, str]:
         return "application/json", json.dumps(data, indent=2) + "\n"
     if uri == "bio://panel/genes.tsv":
         return "text/tab-separated-values", _panel_tsv()
+    if uri.startswith("bio://index/"):
+        from .local import catalog
+        path = catalog.current_catalog()
+        if path:
+            return catalog.read_index(path, uri.removeprefix("bio://index/"))
+        raise ResourceNotFound(uri)
     m = GENE_URI.match(uri)
     if m:
         from .local import catalog

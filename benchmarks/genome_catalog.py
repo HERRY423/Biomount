@@ -76,17 +76,24 @@ def run():
                     samples.append((time.monotonic() - tick) * 1000)
                     if len(content) != size or record.stat().st_size != size or json.loads(content)["gene"]["symbol"].upper() != gene:
                         raise ValueError("incorrect mounted record or advertised byte size")
+                index = tree.parent / "index/genes.tsv"
+                tick = time.monotonic()
+                count = subprocess.check_output(["awk", "-F", "\t", "END {print NR-1}", str(index)])
+                index_ms = (time.monotonic() - tick) * 1000
+                if int(count) != len(genes):
+                    raise ValueError("gene index row count differs from the catalog")
                 tick = time.monotonic()
                 scan = subprocess.run(["grep", "-r", "-c", "-F", '"gene"', str(tree.parent)], stdout=subprocess.PIPE, check=True)
                 elapsed = time.monotonic() - tick
                 lines = scan.stdout.splitlines()
                 files = sum(line.startswith(os.fsencode(tree) + b"/") for line in lines)
                 attempts = len(counter.read_text().splitlines()) if counter.exists() else 0
-                if files != len(genes) * 2 or len(lines) != files + 4 or attempts:
+                if files != len(genes) * 2 or len(lines) != files + 4 + len(catalog.INDEX_COLUMNS) or attempts:
                     raise ValueError(f"scan read {files} files and attempted {attempts} Internet socket operations")
                 print(json.dumps({"genes": len(genes), "resource_files": files, "other_bio_files": len(lines)-files, "mount_seconds": round(ready, 3),
                                   "sample_size": len(samples), "cold_read_p95_ms": round(sorted(samples)[math.ceil(.95*len(samples))-1], 2),
-                                  "recursive_grep_seconds": round(elapsed, 2), "internet_socket_operations": attempts,
+                                  "genes_tsv_awk_ms": round(index_ms, 2), "recursive_grep_seconds": round(elapsed, 2),
+                                  "internet_socket_operations": attempts,
                                   "sum_process_peak_rss_mib": round(peak_rss(proc.pid)/1024, 1)}, indent=2))
             except BaseException:
                 log.seek(0)

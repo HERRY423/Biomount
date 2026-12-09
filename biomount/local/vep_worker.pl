@@ -8,7 +8,7 @@ use Bio::EnsEMBL::VEP::Constants;
 
 # Keep a single initialized cache, output factory and FASTA adaptor. A fresh
 # parser per message gives each finite VCF batch its own EOF and line numbers.
-my ($cache_dir, $fasta, $settings) = @ARGV;
+my ($cache_dir, $fasta, $settings, $warm_regions) = @ARGV;
 my $json = JSON::PP->new->utf8;
 my $options = $json->decode($settings);
 my $header = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
@@ -20,6 +20,28 @@ my $runner = Bio::EnsEMBL::VEP::Runner->new({
 });
 $| = 1;
 $runner->init();
+$runner->get_OutputFactory;
+# Prime the same in-memory feature cache VEP uses for a normal batch. No variant
+# or annotation result is manufactured. Skip indexed sources and large blocks.
+my $regions = $json->decode($warm_regions || '{}');
+my $budget = 8 * 1024 * 1024;
+for my $source (@{$runner->get_all_AnnotationSources}) {
+    next unless $source->isa('Bio::EnsEMBL::VEP::AnnotationSource::Cache::BaseSerialized')
+             || ref($source) eq 'Bio::EnsEMBL::VEP::AnnotationSource::Cache::Variation';
+    my $size = $runner->param('cache_region_size') or next;
+    for my $chrom (sort keys %$regions) {
+        for my $range (@{$regions->{$chrom}}) {
+            for my $bin (int(($range->[0]-1)/$size) .. int(($range->[1]-1)/$size)) {
+                my $file = $source->get_dump_file_name($chrom, $bin*$size+1, ($bin+1)*$size);
+                next unless defined($file) && -f $file;
+                my $bytes = -s $file;
+                next if $bytes > $budget;
+                $budget -= $bytes;
+                $source->get_features_by_regions_uncached([[$chrom, $bin]]);
+            }
+        }
+    }
+}
 my $version = join('.', $Bio::EnsEMBL::VEP::Constants::VEP_VERSION,
                          $Bio::EnsEMBL::VEP::Constants::VEP_SUB_VERSION);
 print $json->encode({ready => $version}), "\n";

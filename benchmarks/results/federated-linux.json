@@ -1,0 +1,110 @@
+{
+  "platform": "Linux x86_64, FUSE in an isolated network namespace",
+  "mcpfs_commit": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
+  "peer": {
+    "name": "BioMCP CLI",
+    "version": "0.9.3",
+    "discovered_tools": [
+      "biomcp",
+      "gene_cspec",
+      "get",
+      "search",
+      "variant_articles",
+      "variant_erepo",
+      "variant_normalize_car"
+    ]
+  },
+  "catalog": {
+    "sha256": "7091f395400c9bd73e80493cb55abca1df501278de10818d5e2f184eee10591b",
+    "views_bytes": {
+      "clinvar_counts.tsv": 374674,
+      "constraint.tsv": 682812,
+      "genes.tsv": 1632868,
+      "proteins.tsv": 396499
+    }
+  },
+  "vep": {
+    "engine_version": "115.2",
+    "cache_release": "84",
+    "assembly": "GRCh38",
+    "inputs_sha256": "cad09776c836afff49d32f51abe6c8b7bf194ce111f09357b07523d322290a81",
+    "fixture": "Ensembl VEP release-115 t/testdata/cache",
+    "variant": "21-25585733-C-T,21-25585733-A-T",
+    "timed_runtime": "docker",
+    "additional_runtime_checks": {
+      "apptainer": "1.6.0",
+      "podman": "5.4.2 (rootless, single UID map)"
+    },
+    "identical_rows_apptainer_podman": true
+  },
+  "federated_fresh_server_runs": [
+    {
+      "genes": 19299,
+      "mount_s": 1.065,
+      "first_awk_ms": 117.41,
+      "repeat_awk_median_ms": 8.9,
+      "ready_observed_s": 16.189,
+      "first_vep_ms": 240.45,
+      "pending": 0,
+      "annotation_status": [
+        "annotated",
+        "ref_mismatch"
+      ],
+      "gene_output_bytes": {
+        "full": 2361,
+        "compact": 394
+      }
+    },
+    {
+      "genes": 19299,
+      "mount_s": 0.642,
+      "first_awk_ms": 30.35,
+      "repeat_awk_median_ms": 7.28,
+      "ready_observed_s": 8.787,
+      "first_vep_ms": 236.28,
+      "pending": 0,
+      "annotation_status": [
+        "annotated",
+        "ref_mismatch"
+      ],
+      "gene_output_bytes": {
+        "full": 2361,
+        "compact": 394
+      }
+    },
+    {
+      "genes": 19299,
+      "mount_s": 0.635,
+      "first_awk_ms": 41.2,
+      "repeat_awk_median_ms": 9.09,
+      "ready_observed_s": 11.002,
+      "first_vep_ms": 629.55,
+      "pending": 0,
+      "annotation_status": [
+        "annotated",
+        "ref_mismatch"
+      ],
+      "gene_output_bytes": {
+        "full": 2361,
+        "compact": 394
+      }
+    }
+  ],
+  "single_server_genome_scan": {
+    "genes": 19299,
+    "resource_files": 38598,
+    "other_bio_files": 8,
+    "mount_seconds": 0.553,
+    "sample_size": 100,
+    "cold_read_p95_ms": 0.76,
+    "genes_tsv_awk_ms": 20.8,
+    "recursive_grep_seconds": 17.59,
+    "internet_socket_operations": 0,
+    "sum_process_peak_rss_mib": 290.3
+  },
+  "discovery": {
+    "tools": 18,
+    "compact_json_utf8_bytes": 36594,
+    "o200k_base_tokens": 8767
+  }
+}

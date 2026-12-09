@@ -3,6 +3,7 @@
     biomount                     # serve MCP over stdio (what mcpfs launches)
     biomount --private call gene_lookup --gene HBB    # local knowledge only
     biomount [--mode open|private|offline] serve [--project FILE]
+    biomount mount MOUNTPOINT [--mode offline] [--with-biomcp] [--stack mount.toml]
     biomount check --mode private
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
     biomount data list | install | pull | use | verify
@@ -124,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "mount":
+        from .mount import run
+        return run(argv, prefix)
     if cmd == "recheck":
         from .recheck import command
         return command(argv)
@@ -317,7 +321,7 @@ def _main(cmd, argv, selected_project, prefix):
             return 0
         args = _parse_tool_args(argv, TOOLS[name].schema()["inputSchema"])
         res = call_tool(name, args, deadline=None, project=selected_project)
-        if "structuredContent" in res:
+        if "structuredContent" in res and not res.get("_meta", {}).get("biomount/rawText"):
             print(json.dumps(res["structuredContent"], indent=2, ensure_ascii=False))
         else:
             sys.stdout.write(res["content"][0]["text"])

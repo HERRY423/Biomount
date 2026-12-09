@@ -51,6 +51,15 @@ unshare -Urnm python tests/fuse_smoke.py
 unshare -Urnm python tests/fuse_smoke.py --catalog
 ~~~
 
+验证联邦前，将 BioMCP CLI 0.9.3 和固定版本的 `mcpfs` 放入 PATH。第一条命令使用独立的离线面板、BioMCP 和一个同名工具服务。第二条使用已装入 `BIOMOUNT_DATA_DIR` 的全基因组目录、本地参考序列和 VEP GRCh38 测试 cache，每次创建新挂载，轮询 worker 就绪后提交第一批公开测试位点。
+
+~~~bash
+unshare -Urnm python tests/fuse_smoke.py --federation
+unshare -Urnm python -m benchmarks.federation --variant '21-25585733-C-T,21-25585733-A-T'
+~~~
+
+三次独立联邦挂载均发现 19,299 个基因与 BioMCP 的 7 个工具。`genes.tsv` 首次筛选的中位数为 41.2 ms，三次首次注释分别耗时 240、236、630 ms，均一次返回。上述注释耗时从 worker 就绪后发起请求开始计算，后台预热另耗约 9–16 秒。单服务逐文件扫描 38,598 份基因档案耗时 17.59 秒，仍高于报告的 5 秒目标。相同 VEP 输入在 Apptainer 和无特权 Podman 中产生了逐行一致的注释。工具目录在 CI 中有 40 KiB 和 10,000 个 `o200k_base` token 的上限。[逐次测量、目录版本与运行时](results/federated-linux.json)
+
 目录基准以 open 模式启动 Biomount，在系统层隔离外网，记录 Python 进程的 DNS 与 IPv4/IPv6 套接字连接尝试。它抽查 100 份 JSON 的标识与字节长度，再用 GNU grep 读取整个 `resources/bio`。内存指标是 FUSE 驱动及其子进程各自 VmHWM 的和。
 
 VEP 对照接受 CLI 的 JSON 文件或带有 `structuredContent` 的 MCP 响应。两次查询使用相同的公开坐标、组装和 `--all_transcripts`。本地命令使用 `--mode offline`，远程对照使用 `BIOMOUNT_PREFER=remote`。公开测试位点为 `21-25585733-C-T,21-25587701-T-C`。比较器按输入、ALT 和稳定转录本 ID 配对，逐项列出 HGVS、MANE、后果及转录本集合的差异。

@@ -22,5 +22,10 @@ jobs:
         run: bash scripts/install_mcpfs.sh
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
+      - name: Exercise a named BioMCP peer and subscription invalidation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/biomcp-peer"
+          "$RUNNER_TEMP/biomcp-peer/bin/pip" install biomcp-cli==0.9.3
+          PATH="$RUNNER_TEMP/biomcp-peer/bin:$PATH" python3 tests/fuse_smoke.py --federation
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs

@@ -407,7 +407,9 @@ def data_command(argv, project=None):
     vep.add_argument("--release", required=True)
     vep.add_argument("--cache-dir", type=Path, required=True)
     vep.add_argument("--fasta", type=Path, required=True)
-    vep.add_argument("--image", help="locally installed official VEP Docker image, pinned on registration")
+    vep.add_argument("--runtime", choices=("auto", "native", "docker", "podman", "apptainer", "singularity"),
+                     default="auto", help="native Perl, local OCI engine, or local SIF runtime")
+    vep.add_argument("--image", help="locally installed OCI image or .sif file, pinned on registration")
     check = sub.add_parser("verify")
     check.add_argument("name", choices=sorted(DATASETS | {"vep", "gene-catalog"}), nargs="?")
     use = sub.add_parser("use")
@@ -440,7 +442,7 @@ def data_command(argv, project=None):
         result = slice_vcf(opts, project)
     elif opts.verb == "configure-vep":
         from .vep import configure
-        result = configure(opts.build, opts.release, opts.cache_dir, opts.fasta, opts.image)
+        result = configure(opts.build, opts.release, opts.cache_dir, opts.fasta, opts.image, opts.runtime)
     elif opts.verb == "build-catalog":
         from .catalog import build
         result = build()

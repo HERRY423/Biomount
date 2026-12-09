@@ -16,7 +16,7 @@ from .config import CONFIG
 from . import local_knowledge, policy
 from .local import literature, selected
 from .sources import UNIPROT_ACC
-from . import variants
+from . import tool_views, variants
 from .reference import Sequence, chromosome
 from .variants import parse_vcflike
 from .assemblies import ToolInputError, assembly_name, gnomad_selection
@@ -60,14 +60,18 @@ class Tool:
                 "type": "object",
                 "properties": {
                     **self.properties,
+                    **({"view": {"type": "string", "enum": ["full", "compact"],
+                                 "description": "JSON detail level. Compact previews up to three rows and links to full evidence."}}
+                       if self.name not in tool_views.TEXT_ONLY else {}),
                     "with_provenance": {
                         "type": "boolean",
-                        "description": "Return text output (TSV, FASTA, BibTeX or RIS) and its provenance as JSON (default false).",
+                        "description": "Include full provenance in compact JSON or wrap text output and provenance as JSON.",
                     },
                 },
                 "required": self.required,
                 "additionalProperties": False,
             },
+            "outputSchema": tool_views.output_schema(self.name, self.properties.get("format") == FORMAT),
             "annotations": {"readOnlyHint": True, "openWorldHint": not self.local_only and (
                 policy.current().mode == "open" or (policy.current().mode == "private" and policy.current().public_ids)),
                 "idempotentHint": True},

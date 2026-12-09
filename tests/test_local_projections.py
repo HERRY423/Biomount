@@ -1,6 +1,11 @@
 """Local population slices, materialized gene files and the offline VEP protocol."""
 import gzip
+import csv
 import json
+import shutil
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 import sys
 import subprocess
 from unittest.mock import Mock
@@ -110,7 +115,23 @@ def test_catalog_files_are_local_size_exact_and_mount_pinned(store):
         page = server.handle("resources/list", {}, [None])
         page2 = server.handle("resources/list", {"cursor": page["nextCursor"]}, [None])
         all_rows = page["resources"] + page2["resources"]
-        assert len({v["uri"] for v in all_rows}) == 2*514 + 4 and "nextCursor" not in page2
+        assert len({v["uri"] for v in all_rows}) == 2*514 + 4 + len(catalog.INDEX_COLUMNS) and "nextCursor" not in page2
+        for name in catalog.INDEX_COLUMNS:
+            uri = "bio://index/" + name
+            listing = next(r for r in page["resources"] if r["uri"] == uri)
+            value = server.handle("resources/read", {"uri": uri}, [None])
+            content, = value["contents"]
+            assert value["ttlMs"] > 30_000 and content["mimeType"] == catalog.TSV
+            assert listing["size"] == len(content["text"].encode())
+            table = list(csv.DictReader(content["text"].splitlines(), delimiter="\t"))
+            assert len(table) == 514 and [r["symbol"] for r in table] == sorted(r["symbol"] for r in table)
+            row = next(r for r in table if r["symbol"] == "HBB")
+            if name == "genes.tsv":
+                assert row["mane_ensembl"] == "ENST00000335295.4" and row["start"] == ""
+            else:
+                assert row["status"] == "not_local"
+                if name == "clinvar_counts.tsv":
+                    assert row["pathogenic"] == ""
         for name in ("record.json", "summary.md"):
             uri = "bio://gene/HBB/" + name
             text = resources.read_resource(uri, fetch.start_call(None))[1]
@@ -139,6 +160,38 @@ def test_catalog_files_are_local_size_exact_and_mount_pinned(store):
         server.handle("resources/list", {"cursor": page["nextCursor"]}, [None])
     assert catalog.current_catalog() != first
     assert main(["data", "verify", "gene-catalog"]) == 0
+
+
+def test_legacy_catalog_views_and_session_reader(store, monkeypatch):
+    install(store, "hgnc", "symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tlocus_group\n"
+            "HBB\tBeta\tHGNC:4827\t3043\tENSG00000244734\tprotein-coding gene\n")
+    catalog.build()
+    path = catalog.current_catalog()
+    expected = {name: catalog.read_index(path, name) for name in catalog.INDEX_COLUMNS}
+    # Old installations have exactly the genes table. Preserve their pointer and bytes on read.
+    old = path.with_name("legacy.tmp")
+    shutil.copyfile(path, old)
+    with sqlite3.connect(old) as db:
+        db.execute("DROP TABLE views")
+    db.close()
+    digest = catalog._hash(old).split(":")[1]
+    old.rename(path.parent / (digest + ".sqlite"))
+    (path.parent / "active.json").write_text(json.dumps({"sha256": digest}))
+    opened = Mock(wraps=catalog._connect)
+    monkeypatch.setattr(catalog, "_connect", opened)
+    with catalog.pin(), ThreadPoolExecutor(4) as pool:
+        old = catalog.current_catalog()
+        jobs = [pool.submit(copy_context().run, catalog.read, old, "HBB", "record.json") for _ in range(12)]
+        assert all(json.loads(job.result()[1])["gene"]["hgnc_id"] == "HGNC:4827" for job in jobs)
+        assert opened.call_count == 1
+        with catalog._connection(old) as db:
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                db.execute("DELETE FROM genes")
+        assert {name: catalog.read_index(old, name) for name in catalog.INDEX_COLUMNS} == expected
+        assert opened.call_count == 1
+        assert catalog._hash(old) == "sha256:" + digest
+    with pytest.raises(sqlite3.ProgrammingError):
+        db.execute("SELECT 1")
 
 
 def test_vep_local_and_rest_share_projection_and_verify_each_alt(store, monkeypatch):

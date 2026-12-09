@@ -43,15 +43,7 @@ fi
 git -C "$DEST" fetch --quiet origin
 git -C "$DEST" checkout --quiet "$REF"
 
-if [[ $(git -C "$DEST" rev-parse HEAD) == 48b359f59fb58b7d679594d42dadaa205fd2e62c ]]; then
-  patch="$ROOT/scripts/mcpfs-gene-catalog.patch"
-  if ! git -C "$DEST" apply --reverse --check "$patch" 2>/dev/null; then
-    git -C "$DEST" apply "$patch"
-    trap 'git -C "$DEST" apply --reverse "$patch"' EXIT
-  fi
-fi
-
-(cd "$DEST" && cargo build --workspace --locked --release)
+(cd "$DEST" && bash "$ROOT/scripts/with_mcpfs_patches.sh" cargo build --workspace --locked --release)
 
 echo
 echo "built: $DEST/target/release/mcpfs-fusefs  (local FUSE mounts)"

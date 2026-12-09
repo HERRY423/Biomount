@@ -11,14 +11,14 @@ import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from pathlib import Path
 
 from ..config import CONFIG
 from ..fetch import LocalMiss, Pending, current
 from ..local_knowledge import observe
 from ..storage import atomic_json
-from . import _hash, _stamp
+from . import _hash, _stamp, _verified_index
 
 WORKER = Path(__file__).with_name("vep_worker.pl")
 _engines = {}
@@ -56,6 +56,13 @@ def covers(spec, chrom, pos, length):
     return regions is None or any(lo <= pos and pos+length-1 <= hi for lo, hi in regions.get(chrom, []))
 
 
+def _panel_regions(spec):
+    # Whole-genome releases stay demand-paged.
+    regions = spec.get("transcript_regions", {})
+    span = sum(end - start + 1 for intervals in regions.values() for start, end in intervals)
+    return regions if span <= 4_000_000 else {}
+
+
 def _fingerprint(spec):
     folder = _cache_path(spec)
     fasta = Path(spec["fasta"])
@@ -69,7 +76,36 @@ def _fingerprint(spec):
     return h.hexdigest()
 
 
-def configure(assembly, release, cache_dir, fasta, image):
+def _select_runtime(runtime, image):
+    if runtime not in ("auto", "native", "docker", "podman", "apptainer", "singularity"):
+        raise ValueError("unknown VEP runtime")
+    if not image:
+        if runtime not in ("native", "auto"):
+            raise ValueError("the selected container runtime requires --image")
+        return {"runtime": "native"}
+    if runtime == "native" or image.startswith("-") or "://" in image:
+        raise ValueError("supply a local OCI image name/ID or a local SIF file")
+    if runtime in ("apptainer", "singularity") or (runtime == "auto" and image.lower().endswith(".sif")):
+        sif = Path(image).expanduser().resolve()
+        if not sif.is_file() or sif.suffix.lower() != ".sif":
+            raise ValueError("the Apptainer/Singularity image must be a local .sif file")
+        candidates = ("apptainer", "singularity") if runtime == "auto" else (runtime,)
+        selected = next((r for r in candidates if shutil.which(r)), None)
+        if not selected:
+            raise ValueError("install the selected Apptainer/Singularity runtime on this node")
+        return {"runtime": selected, "sif": str(sif), "image": _hash(sif)}
+    for candidate in (("docker", "podman") if runtime == "auto" else (runtime,)):
+        if not shutil.which(candidate):
+            continue
+        proc = subprocess.run([candidate, "image", "inspect", "--format", "{{.Id}}", image],
+                              capture_output=True, text=True)
+        value = proc.stdout.strip().removeprefix("sha256:")
+        if not proc.returncode and re.fullmatch("[0-9a-f]{64}", value):
+            return {"runtime": candidate, "image": "sha256:" + value}
+    raise ValueError("VEP image not found in the selected local Docker/Podman store")
+
+
+def configure(assembly, release, cache_dir, fasta, image, runtime="auto"):
     if not re.fullmatch(r"[1-9][0-9]{0,3}", release):
         raise ValueError("VEP cache release must be a positive release number")
     spec = {"assembly": assembly, "release": release, "cache_dir": str(cache_dir.resolve()), "fasta": str(fasta.resolve())}
@@ -77,14 +113,7 @@ def configure(assembly, release, cache_dir, fasta, image):
     fields = dict(line.split("\t", 1) for line in info.read_text().splitlines() if "\t" in line and not line.startswith("#"))
     if fields.get("species") != "homo_sapiens" or fields.get("assembly") != assembly:
         raise ValueError("VEP cache metadata must match homo_sapiens and the requested assembly")
-    if image:
-        if image.startswith("-"):
-            raise ValueError("invalid Docker image reference")
-        proc = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image], capture_output=True, text=True)
-        value = proc.stdout.strip()
-        if proc.returncode or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
-            raise ValueError("VEP image is not installed locally")
-        spec["image"] = value
+    spec.update(_select_runtime(runtime, image))
     opts = dict.fromkeys(("offline", "cache", "hgvs", "canonical", "symbol", "variant_class", "numbers",
                           "af_gnomade", "af_gnomadg", "check_existing", "check_ref", "no_stats", "quiet",
                           "no_escape", "safe"), 1)
@@ -116,7 +145,18 @@ def configure(assembly, release, cache_dir, fasta, image):
 def provenance(spec):
     return {"engine": "Ensembl VEP", "version": spec["engine_version"], "cache_version": spec["release"],
             "assembly": spec["assembly"], "plugins": [], "options": {**spec["options"], "output_format": "json"},
-            "inputs_sha256": spec["inputs_sha256"], "container_image": spec.get("image")}
+            "inputs_sha256": spec["inputs_sha256"], "container_image": spec.get("image"),
+            "runtime": _runtime(spec)}
+
+
+def _runtime(spec):
+    return spec.get("runtime", "docker" if spec.get("image") else "native")
+
+
+def _verify_sif(spec):
+    if spec.get("sif"):
+        sif = Path(spec["sif"])
+        _verified_index(sif, spec["image"], _stamp(sif))
 
 
 _pinned_workers = ContextVar("biomount_frozen_vep_workers", default=None)
@@ -148,6 +188,7 @@ def configured(assembly, *, maintenance=False):
         return None
     if spec["assembly"] != assembly:
         raise ValueError("wrong assembly in local VEP configuration")
+    _verify_sif(spec)
     fasta = Path(spec["fasta"])
     if spec["stamps"] != [list(_stamp(p)) for p in (_cache_path(spec) / "info.txt", fasta, Path(str(fasta) + ".fai"))]:
         raise ValueError("local VEP inputs changed; verify and reconfigure the worker")
@@ -163,16 +204,20 @@ class Engine:
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="biomount-vep")
         self.jobs = OrderedDict()
         self.lock = threading.Lock()
+        self.state = "starting"
+        self.completed = 0
+        self.warmup = None
 
     def _read(self):
         if not select.select([self.proc.stdout], [], [], 120)[0]:
             raise LocalMiss("Local VEP exceeded its worker timeout.")
         line = self.proc.stdout.readline()
         if not line:
-            raise LocalMiss("Local VEP exited. Check the cache, FASTA index and Ensembl Perl installation.")
+            raise LocalMiss(f"Local VEP ({_runtime(self.spec)}) exited. Check the cache, indexed FASTA, "
+                            "Ensembl Perl installation and container bind/network permissions.")
         return json.loads(line)
 
-    def start(self):
+    def command(self, warm=False):
         spec = self.spec
         cache, fasta = Path(spec["cache_dir"]), Path(spec["fasta"])
         if spec.get("image"):
@@ -184,19 +229,64 @@ class Engine:
                 sidecar = Path(str(fasta) + suffix)
                 if sidecar.is_file():
                     mounts.append((sidecar, dest + suffix))
-            cmd = ["docker", "run", "--rm", "-i", "--pull", "never", "--network", "none", "--read-only",
-                   "--tmpfs", "/tmp", "--user", f"{os.getuid()}:{os.getgid()}", "--entrypoint", "perl"]
+            if any(any(c in str(source) for c in ":,\n") for source, _ in mounts):
+                raise ValueError("VEP bind paths cannot contain a colon, comma or newline")
+            runtime = _runtime(spec)
+            if runtime in ("apptainer", "singularity"):
+                cmd = [runtime, "exec", "--containall", "--cleanenv", "--no-mount", "hostfs,bind-paths,cwd",
+                       "--net", "--network", "none"]
+                bind = "--bind"
+                program = [spec["sif"], "perl"]
+            else:
+                user = f"{os.getuid()}:{os.getgid()}"
+                cmd = [runtime, "run", "--rm", "-i", "--pull", "never", "--network", "none", "--read-only",
+                       "--tmpfs", "/tmp", "--entrypoint", "perl"]
+                if runtime == "podman" and os.getuid() != 0:
+                    # Inside this user namespace 0 is the invoking host user, even on
+                    # single-ID HPC accounts. Keep their read access to private cache files.
+                    cmd.extend(("--userns=keep-id:uid=0,gid=0", "--cap-drop=ALL", "--security-opt=no-new-privileges"))
+                    user = "0:0"
+                cmd.extend(("--user", user))
+                bind = "--volume"
+                program = [spec["image"].removeprefix("sha256:") if runtime == "podman" else spec["image"]]
             for source, target in mounts:
-                cmd += ["--volume", str(source) + ":" + target + ":ro"]
-            cmd += [spec["image"], "/worker.pl", "/vep-cache", dest]
+                cmd += [bind, str(source) + ":" + target + ":ro"]
+            cmd += [*program, "/worker.pl", "/vep-cache", dest]
         else:
             cmd = [shutil.which("perl") or "perl", str(WORKER), str(cache), str(fasta)]
-        self.proc = subprocess.Popen([*cmd, json.dumps(spec["options"])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL)
-        version = self._read().get("ready")
-        if not version or (spec.get("engine_version") and version != spec["engine_version"]):
-            raise LocalMiss("Unexpected Ensembl VEP engine version.")
+        return [*cmd, json.dumps(spec["options"]), json.dumps(_panel_regions(spec) if warm else {})]
+
+    def start(self, warm=False):
+        if self.proc is not None and self.proc.poll() is None:
+            return self.spec["engine_version"]
+        self.stop()
+        self.state = "starting"
+        try:
+            _verify_sif(self.spec)
+            self.proc = subprocess.Popen(self.command(warm), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL)
+            regions = _panel_regions(self.spec) if warm else {}
+            if regions:
+                from ..reference import preverify_local
+                try:
+                    preverify_local(self.spec["assembly"], regions, 256 * 1024 * 1024)
+                except (ValueError, OSError):
+                    # The actual allele read still verifies its reference and reports any error.
+                    pass
+            version = self._read().get("ready")
+            if not version or (self.spec.get("engine_version") and version != self.spec["engine_version"]):
+                raise LocalMiss("Unexpected Ensembl VEP engine version.")
+        except Exception:
+            self.stop()
+            self.state = "failed"
+            raise
+        self.state = "ready"
         return version
+
+    def prewarm(self):
+        with self.lock:
+            if self.warmup is None:
+                self.warmup = self.pool.submit(copy_context().run, self.start, True)
 
     def stop(self):
         if self.proc is not None:
@@ -211,16 +301,18 @@ class Engine:
                 self.proc.wait()
             self.proc.stdout.close()
             self.proc = None
+            self.state = "stopped"
 
     def exchange(self, lines):
         try:
-            if self.proc is None:
+            if self.proc is None or self.proc.poll() is not None:
                 self.start()
             self.proc.stdin.write(json.dumps(lines).encode() + b"\n")
             self.proc.stdin.flush()
             result = self._read()
             if not isinstance(result, list) or any(not isinstance(r, dict) for r in result):
                 raise ValueError("invalid local VEP output")
+            self.completed += 1
             return result
         except (OSError, ValueError):
             self.stop()
@@ -255,15 +347,39 @@ class Engine:
             raise
 
 
-def annotate(spec, lines):
+def _engine(spec):
+    # Callers hold _lock through scheduling so replacement cannot close the chosen pool.
     key = (str(CONFIG.data_dir), spec["assembly"])
+    engine = _engines.get(key)
+    if engine is None or engine.spec != spec:
+        if engine:
+            engine.pool.submit(engine.stop)
+            engine.pool.shutdown(wait=False)
+        engine = _engines[key] = Engine(spec)
+    return engine
+
+
+def prewarm(assemblies):
+    for assembly in assemblies:
+        try:
+            spec = configured(assembly)
+            if spec:
+                with _lock:
+                    _engine(spec).prewarm()
+        except (OSError, ValueError, KeyError):
+            # A broken optional registration is diagnosed on use; other resources still mount.
+            continue
+
+
+def worker_status():
     with _lock:
-        engine = _engines.get(key)
-        if engine is None or engine.spec != spec:
-            if engine:
-                engine.pool.submit(engine.stop)
-                engine.pool.shutdown(wait=False)
-            engine = _engines[key] = Engine(spec)
+        return {assembly: {"state": engine.state, "batches": engine.completed}
+                for (directory, assembly), engine in _engines.items() if directory == str(CONFIG.data_dir)}
+
+
+def annotate(spec, lines):
+    with _lock:
+        engine = _engine(spec)
         job = engine.submit(lines)
     records = engine.result(lines, job)
     observe("Ensembl VEP", "https://www.ensembl.org/info/docs/tools/vep/", "offline annotation batch", records,
@@ -273,6 +389,9 @@ def annotate(spec, lines):
 
 @atexit.register
 def stop_workers():
-    for engine in _engines.values():
+    with _lock:
+        engines = list(_engines.values())
+        _engines.clear()
+    for engine in engines:
         engine.pool.shutdown()
         engine.stop()

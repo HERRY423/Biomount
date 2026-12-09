@@ -129,6 +129,21 @@ def _file_stamp(stream):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
+def preverify_local(assembly, chromosomes, byte_budget):
+    """Prime normal refget verification for selected local contigs within an I/O budget."""
+    dataset = selected("reference:" + assembly)
+    directory = dataset.directory / "sequences" if dataset else CONFIG.reference_dir
+    if not directory:
+        return
+    for name in chromosomes:
+        contig = chromosome(assembly, name)
+        path = Path(directory) / contig.refget
+        if contig.length <= byte_budget and path.is_file():
+            with path.open("rb") as stream:
+                _verify_file(path, contig, _file_stamp(stream))
+            byte_budget -= contig.length
+
+
 class Sequence:
     def __init__(self, contig, *, online=False, capture=True):
         self.contig = contig

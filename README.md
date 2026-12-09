@@ -99,6 +99,15 @@ python -m biomount --mode offline call variant_annotate --variant 11-5227002-T-A
 
 登记时会启动引擎，检查人类组装并记录 cache、FASTA 和索引的 SHA-256 指纹。镜像固定到本地 image ID，容器以只读方式挂载输入并关闭网络。登记后的 cache 和 FASTA 应按不可变发布物管理。MCP 服务复用同一 worker，超过调用预算时返回 `BIOMOUNT_PENDING`，以相同参数重试即可取得后台结果。一次性 CLI 调用等到本批处理结束。坐标输入、版本化 SPDI 和主染色体基因组 HGVS 单碱基替换可进入 worker。查询超出已登记的 VEP 转录本缓存区间时，保留已经验证的等位基因身份，并返回 `local_miss`。本地 gnomAD 切片能唯一定位的 rsID 也可注释，多义 rsID 会报告 `ambiguous_rsid`。缺少本地映射的 rsID 和转录本 HGVS 在受限模式查找已选快照，缺失时返回 `local_miss`。注释的 `provenance.data_versions.local_vep` 包含引擎、cache、参数、插件和输入指纹。
 
+`--runtime auto` 在省略镜像时使用原生 Perl。对本地 OCI 镜像，按 Docker、Podman 的顺序查找已安装的 ID。对本地 `.sif`，查找 Apptainer 或 Singularity，并固定文件的 SHA-256。也可显式指定运行时：
+
+~~~bash
+biomount data configure-vep --build GRCh38 --release "$VEP_CACHE_RELEASE" \
+  --cache-dir "$VEP_CACHE_ROOT" --fasta "$VEP_FASTA" --runtime apptainer --image "$VEP_SIF"
+~~~
+
+Podman 使用 `--runtime podman --image "$VEP_IMAGE"`。计算节点需要允许创建隔离网络命名空间，SIF 运行时需要支持 `--containall --cleanenv --net --network none`。stdio 服务在后台启动已登记的本地 worker，`status.json` 的 `vep_workers.GRCh38.state` 变为 `ready` 后可直接提交首批。小面板可提前载入实际特征块，全基因组 cache 按位点读取。项目只预热有变异的组装，快照直接回放冻结结果。
+
 **gnomAD 位点**按项目或 BED 从已有的人类 sites-only VCF、gzip 或 BGZF 文件建立 SQLite 切片。BED 使用 0-based 半开区间，按 VCF 的 POS 锚点筛选。项目基因优先采用 GRCh38 的基因 GTF 跨度，其次采用本地 MANE 转录本跨度。精确的外显子或捕获范围可通过 BED 给出。每次导入一种统计分层，`--data-version` 标识提供方版本，`--release` 标识这个本地切片。
 
 ~~~bash
@@ -122,6 +131,21 @@ scripts/mount.sh ~/bio --mode offline
 ~~~
 
 `record.json` 和 `summary.md` 在构建时生成，MCP 分页列目录并返回准确字节数。重建后重新挂载可采用新的目录版本。使用项目挂载时，面板中的基因另有 `live.json`，可按挂载策略补充 RefSeq 摘要。全基因组挂载需要用 `scripts/install_mcpfs.sh` 构建仓库固定版本的驱动。脚本为显式启用的本地目录提供 256 MiB 发现预算，普通面板使用上游的 64 MiB 预算。可在 Linux 运行 `python tests/fuse_smoke.py --catalog`，测量挂载时间、冷读 p95、递归遍历及外网套接字操作数。[Linux 验收记录](benchmarks/results/linux-local.json)
+
+全基因组挂载固定一个经 SHA-256 校验的只读 SQLite 连接。`resources/bio/index/` 中的四个 TSV 按基因符号排序，每个蛋白编码基因占一行，可直接用 `awk` 或 `join` 筛选。旧目录在首次读取时从同一版记录生成汇总，重新执行 `data build-catalog` 可将汇总和字节数写入新目录。
+
+| 文件 | 可筛选的字段 |
+| --- | --- |
+| `genes.tsv` | HGNC、Ensembl、GRCh38 染色体与 1-based 闭区间、MANE Select 的 Ensembl 和 RefSeq 转录本 |
+| `constraint.tsv` | pLI、LOEUF、mis_z、数据覆盖状态 |
+| `clinvar_counts.tsv` | ClinVar 精确分类的致病、可能致病及 VUS 计数、数据覆盖状态 |
+| `proteins.tsv` | 已匹配的 reviewed UniProt accession、长度、数据覆盖状态 |
+
+~~~bash
+awk -F '\t' 'NR>1 && $6=="ok" && $4!="" && $4+0<0.35 {print $1,$4}' ~/bio/resources/bio/index/constraint.tsv
+~~~
+
+缺失值留空，已安装来源中的有效零计数写为 `0`。汇总使用同一目录版本的来源，见 `resources/bio/about/releases.json`。项目挂载只列所选面板。
 
 **出口台账**默认写入缓存目录下的 `audit/egress.jsonl`，可以用 `BIOMOUNT_EGRESS_LEDGER` 改路径。每次实际 HTTP 尝试前记录放行，拒绝在缓存、版本探测和后台调度之前记录。缓存命中和纯本地查询不增加外发次数。受限模式的 HTTP 缓存单独放在权限为 `0700` 的 `private/` 目录。
 
@@ -266,6 +290,13 @@ jq -rj '.text' annotation.json > annotation.tsv
 
 直接使用 MCP 时，纯文本结果也可从 `_meta["biomount/provenance"]` 读取溯源。挂载命令可以用相同的 `--with_provenance` 参数导出自包含结果。基因 `record.json` 的 `components` 指明各来源的查询状态，便于区分查无记录、上游失败和有效的零计数。
 
+18 个工具都在 `--help` 和 `user.mcp.output_schema` 中声明结构化输出。JSON 查询支持 `--view compact`，最多预览三行，`omitted` 给出未展示行数。变异卡汇总整批状态，`next_steps` 提供回到完整证据的调用或资源 URI。原生 MCP 的文本结果同时提供 `content` 原文和 `structuredContent.text`；仓库固定的挂载驱动保留 TSV、FASTA、BibTeX、RIS 的原始标准输出。
+
+~~~bash
+~/bio/tools/gene_lookup --gene HBB --view compact | jq '.summary,.next_steps'
+getfattr --only-values -n user.mcp.output_schema ~/bio/tools/variant_annotate | jq .
+~~~
+
 ### 核对参考组装和数据版本
 
 单独传入 `--build GRCh37` 时，`gnomad_variant` 默认查询 `gnomad_r2_1`，GRCh38 对应 `gnomad_r4`。兼容的环境变量可以指定同组装的子集。单独传入 `--dataset` 会采用其原生组装。同时传两者时，组合冲突会在联网前报错。项目挂载的查询工具默认继承项目组装。命中和未命中结果都带 `reference_assembly` 和 `gnomad_dataset`。v4 的合并频率取自上游 joint AC/AN，较早数据集的相加方式标为 `sum_of_reported_strata`。[上游数据集与组装映射](https://github.com/broadinstitute/gnomad-browser/blob/8990f191f5bd9af6671138075ecb26ef1c2b3179/graphql-api/src/datasets.ts)
@@ -308,15 +339,33 @@ examples/annotate_vcf.sh my.norm.vcf.gz --with_provenance > annotated.jsonl  # �
 
 ### 多 server 合并挂载
 
-可以把 biomount 和其他 MCP server（例如实验室内部的 LIMS server）挂到同一个目录：
+`biomount mount` 和 `scripts/mount.sh` 使用相同参数。在 PATH 中安装 BioMCP CLI 后，`--with-biomcp` 将其作为独立的 `wide` 服务，与 `core` 共用一个挂载点。`core` 负责本地证据、身份核对和冻结，`wide` 提供自己的检索与数据源。域名、凭据和出口策略由各自的服务管理。挂载只发现服务目录，调用由所选工具路径决定。
 
 ```bash
-mcpfs-fusefs mount ~/mcp \
-  --server bio stdio:// --command env PYTHONPATH=$PWD python3 -m biomount \
-  --server lims https://lims.example.org/mcp --bearer-token-env LIMS_TOKEN
+scripts/install_mcpfs.sh
+biomount mount ~/mcp --mode offline --with-biomcp
+# 另一个终端
+ls ~/mcp/wide/tools
+~/mcp/core/tools/gene_lookup --gene HBB --view compact
 ```
 
-工具重名时，mcpfs 会自动加 server 前缀，例如 `tools/bio:search` 和 `tools/lims:search`。
+`--project FILE` 与 `--snapshot DIR` 选择核心视图。`--extra-server 名称 '程序 参数'` 可重复添加本地 stdio 服务。`--stack mount.toml` 接受下面的声明；Python 3.9、3.10 可使用同结构 JSON。`command` 是 argv 数组。`initialize_first` 可用于要求首条消息为 `initialize` 的服务，BioMCP 快捷方式已启用此选项。
+
+~~~toml
+[[servers]]
+name = "wide"
+command = ["biomcp", "serve"]
+initialize_first = true
+
+[[servers]]
+name = "lims"
+url = "https://lims.example.org/mcp"
+bearer_token_env = "LIMS_TOKEN"
+~~~
+
+`~/mcp/search` 搜索已发现的目录。合并视图中的重名工具以服务名区分，例如 `tools/core:gene_lookup`。本地同伴进程启动时清除核心的 `BIOMOUNT_*` 环境变量。联邦中的进程使用挂载用户的操作系统权限，`--mode offline` 约束核心的数据请求。Life Sciences Databases 的研究技能和对话中的 Inciteful 连接器需要独立可达的 MCP 端点才能作为同伴挂载；已有的 Inciteful 捕获可继续在核心离线读取。
+
+`status.json` 和项目 `live.json` 返回 `ttlMs=0`。固定目录、技能及冻结快照返回一天 TTL，其他动态证据返回 5 秒。锁定版 `mcpfs` 自身的缓存上限为 30 秒，并订阅近期读取的最多 8 个可缓存 URI。运行中的核心针对已订阅的动态资源发送更新通知，新打开的文件可读取新发布的数据，已打开的句柄继续读取原版本。目录成员固定到当前挂载。
 
 ### 在 VM 中使用（virtio-fs，凭据只留在宿主机）
 
