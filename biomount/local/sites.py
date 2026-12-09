@@ -234,7 +234,7 @@ def resolve_rs(datasets, rsid):
     return sorted(matches)
 
 
-def lookup(datasets, selection, vid, rsid):
+def lookup(datasets, selection, vid, rsid, *, partial=False):
     if rsid:
         matches = resolve_rs(datasets, rsid)
         if len(matches) > 1:
@@ -271,9 +271,10 @@ def lookup(datasets, selection, vid, rsid):
     ds = selection["dataset"]
     if not pops:
         expected = ["exome"] if ds == "exac" else ["genome"] if ds.startswith("gnomad_r3") else ["exome", "genome"]
-        if covered.get("joint") != "not_in_release_slice" and not all(covered.get(k) == "not_in_release_slice" for k in expected):
+        absent = covered.get("joint") == "not_in_release_slice" or all(covered.get(k) == "not_in_release_slice" for k in expected)
+        if not absent and not partial:
             return None
-        return {**selection, "variant": vid, "found": False, "scope": "installed_strata", "coverage": covered}
+        return {**selection, "variant": vid, "found": False if absent else None, "scope": "installed_strata", "coverage": covered}
     if ds.startswith("gnomad_r4"):
         if len(joints) > 1:
             raise ValueError("inconsistent joint counts across local gnomAD slices")

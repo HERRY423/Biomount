@@ -62,3 +62,26 @@ python -m benchmarks.vep_parity local-vep.json remote-vep.json
 [本次 Linux 实测结果及数据来源](results/linux-local.json)
 
 Inciteful 文献验收使用仓库附带的 VEP、MANE 实际采集包。在 Linux 无网命名空间中运行 `unshare -Urnm python tests/fuse_smoke.py --literature`，可从空目录导入样本，并通过内核挂载检查四个文献工具、两个书目文件和出口台账。[文献验收记录](results/inciteful-linux.json)
+
+## 证据漂移复核
+
+在默认面板的 40 个基因中，选取了 50 个不同的公开 ClinVar VariationID。每条样本都保存了两个经 Entrez EFetch 核实的 VCV 修订号、GRCh38 位置和各自的原始胚系分类字段。样本文件中的地址模板可用任一 accession 复查 NCBI 原文。两个本地输入分别由这些修订的字段组成，导入时使用局部覆盖。[公开修订对](results/recheck-vcv-pairs.json)
+
+~~~bash
+python -m benchmarks.recheck_vcv --out /tmp/biomount-vcv-check
+~~~
+
+脚本依次经过本地安装、冻结、`recheck --against current` 和显式双快照复核，再按输入字段独立核对分类、方向、星级、提交者数和最后评估日期。此次 Linux 离线验收中，3 个 VariationID 转为冲突，47 个分类相同，15 个审核星级改变。50 对记录的核对差异为 0。HBB 的 VCV000015333.10 为 Pathogenic、两星，VCV000015333.50 为 Conflicting classifications of pathogenicity、一星。[验证结果](results/recheck-vcv-validation.json) · [HBB 第 10 版](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.10) · [HBB 第 50 版](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.50)
+
+这批 VCV 的修订日期各自独立。两期完整 variant_summary 发布的面板增删、全发布范围的撤回以及 MANE v1.4 到 v1.5 的实际替换清单仍待历史发布文件核验。使用完整 ClinVar 发布的操作见[复核文档](../docs/recheck.md)。
+
+有两个本地 MANE summary 文件时，可独立按 HGNC ID 核对全表的 MANE Select 稳定转录本，再将面板内的替换集合与快照报告逐项比较。结果中的 `missing` 和 `unexpected` 列出差异。该入口已用包含转录本替换的合成文件验证。
+
+~~~bash
+python -m benchmarks.recheck_mane \
+  --old MANE.GRCh38.v1.4.summary.txt.gz --old-release v1.4 \
+  --new MANE.GRCh38.v1.5.summary.txt.gz --new-release v1.5 \
+  --out /tmp/biomount-mane-check
+~~~
+
+另一次 40 个基因、2,000 个合成 VariationID 的压力测试写出 8,160 条证据项，完整 JSON 约 10.2 MB。Linux 无网命名空间内，双快照校验、比较和报告写入合计 0.42 秒，预设的 20 项 VUS → LP 均被检出。

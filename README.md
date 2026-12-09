@@ -223,6 +223,18 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 
 克隆仓库后即可离线验证随附的 [合成血液学快照](sample/README.md)。四种访问方式的实验方法、运行命令和已测范围见 [对照实验](benchmarks/README.md)。
 
+## 复核冻结后的证据
+
+`biomount recheck` 校验两个快照，逐条列出证据变化、方向、数据版本和原始记录摘要。`--against current` 先按基线的项目定义、用本地数据冻结出第二个快照。缺少本地覆盖、历史字段或可确认的身份时，报告会标为 `NOT_COMPARABLE`，计入待复核项。
+
+~~~bash
+biomount recheck frozen/$BASELINE --against frozen/$CURRENT --out drift
+biomount recheck frozen/$BASELINE --against current --use clinvar=2026-12-02 --use mane=v1.5 --out drift
+biomount recheck --store frozen --against current --out weekly --only-material --fail-on identity,contradicted
+~~~
+
+读取 `drift/DRIFT.md` 可查看实质变化，`drift/drift.json` 保留全部结果。项目可声明频率和 LOEUF 阈值、调整规则，并把证据方向关联到明确的结论。使用方法、ClinVar 历史数据导入和退出码见[证据漂移复核](docs/recheck.md)。
+
 ## 工具一览
 
 | 工具 | 数据源 | 用途 |

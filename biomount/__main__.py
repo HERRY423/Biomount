@@ -11,6 +11,7 @@
     biomount call TOOL --wait SECONDS --key value   # bounded wait, exit 75 on timeout
     biomount read URI            # read a resource directly
     biomount freeze --store DIR [--genes GENE ...]
+    biomount recheck BASELINE --against SNAPSHOT_OR_current [--out DIR]
     biomount verify DIRECTORY [--expect SHA256]
     biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
     biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
@@ -119,10 +120,13 @@ def main(argv: list[str] | None = None) -> int:
         return 77
     except (ValueError, OSError, KeyError) as exc:
         print(f"biomount: {exc}", file=sys.stderr)
-        return 1
+        return 2 if cmd == "recheck" else 1
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "recheck":
+        from .recheck import command
+        return command(argv)
     if cmd in ("call", "read"):
         limit = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         limit.add_argument("--wait", type=float)

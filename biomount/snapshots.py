@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 
 from . import __version__, policy
 from .config import CONFIG
-from .fetch import start_call
+from .fetch import LocalMiss, NotFound, start_call
+from .drift_capture import enrich, entity_identity
 from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
 from .resources import SKILLS, ResourceNotFound, list_skills
 from .sources import usage_notices
@@ -65,6 +66,9 @@ class Snapshot:
         self.prefix = f"bio://snapshot/{self.id}/"
 
     def read(self, path):
+        if re.fullmatch(r"sha256:[a-f0-9]{64}", path):
+            sha = path[7:]
+            path = next((p for p in self.manifest["evidence"] if self.files[p]["sha256"] == sha), path)
         if path == "manifest.json":
             return JSON, self.raw_manifest
         if path not in self.files:
@@ -101,6 +105,14 @@ class Snapshot:
                 if item["digest"] != "sha256:" + meta.get("sha256", "") or item["size"] != meta.get("size"):
                     raise ValueError(f"skill digest mismatch: {item['uri']}")
         index = json.loads(self.read("evidence.json")[1])
+        if "entities" in self.manifest:
+            entities = {}
+            for record in index["records"]:
+                kind, path = record["kind"], record["path"]
+                if kind != "releases":
+                    entities[path] = entity_identity(kind, record["identifier"], json.loads(self.read(path)[1]))
+            if self.manifest["entities"] != entities:
+                raise ValueError("snapshot entity identities disagree with frozen evidence")
         if "alleles" in index:
             records = index["records"]
             if {r["path"] for r in records} != set(self.manifest["evidence"]):
@@ -188,9 +200,10 @@ class SnapshotWriter:
                         "data_versions": dict(ctx.data_versions)}
 
 
-def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False):
+def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False, allow_local_miss=False,
+           record_cache=None):
     with policy.mount(mode="private" if redact_sample else None, project=project):
-        return _freeze(store, genes, project, data_origin, redact_sample)
+        return _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss, record_cache)
 
 
 def _redacted_record(kind, value):
@@ -213,7 +226,35 @@ def _redacted_record(kind, value):
     return {"results": result}
 
 
-def _freeze(store, genes, project, data_origin, redact_sample):
+def _capture_record(kind, key, assembly, allow_local_miss):
+    try:
+        value = acquire(kind, key, assembly)
+    except (LocalMiss, NotFound, ResourceNotFound):
+        if not allow_local_miss or kind == "releases":
+            raise
+        value = {"status": "local_miss"}
+        if kind == "variant":
+            value["results"] = []
+    return enrich(kind, key, assembly, value)
+
+
+def _reuse(writer, previous, record, files, kind):
+    snap, observations = previous
+    data = json.loads(snap.read(record)[1])
+    provenance = data.pop("provenance")
+    for source in snap.manifest["evidence"][record]:
+        writer.put(source, snap.read(source)[1], "application/octet-stream")
+    writer.observations[record] = observations
+    if data.get("status") != "local_miss":
+        if kind == "protein":
+            data = snap.read(next(p for p in files if p.endswith(".fasta")))[1].decode()
+        elif kind == "literature":
+            data = {"record": data, **{fmt: snap.read(next(p for p in files if p.endswith(ext)))[1].decode()
+                                      for fmt, ext in (("bibtex", ".bib"), ("ris", ".ris"))}}
+    return data, provenance
+
+
+def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss, record_cache):
     if data_origin is None:
         can_query = policy.current().mode == "private" and (policy.current().public_ids or any(
             policy.local_host(urlsplit(url).hostname) for url in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url)))
@@ -232,7 +273,10 @@ def _freeze(store, genes, project, data_origin, redact_sample):
         writer.put("project.json", json_bytes(spec), JSON)
         redacted_records = []
         evidence, versions, record_versions, names = {}, {}, {}, set()
-        observed_alleles = {}
+        observed_alleles, entities, cache_entries = {}, {}, {}
+        # The caller owns this cache for one batch with immutable release selection.
+        # Separate privacy scopes even when two projects select the same public ID.
+        scope = (project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
         for kind, key, files in project.groups():
             if redact_sample:
                 if kind in ("releases", "literature"):
@@ -249,7 +293,13 @@ def _freeze(store, genes, project, data_origin, redact_sample):
                 redacted_records.append({"kind": kind, "path": record})
                 continue
             record = next(path for path in files if path.endswith(".json"))
-            value, provenance = writer.observe(record, lambda: acquire(kind, key, project.assembly))
+            cache_key = (scope, kind, key)
+            previous = record_cache.get(cache_key) if record_cache is not None else None
+            if previous:
+                value, provenance = _reuse(writer, previous, record, files, kind)
+            else:
+                value, provenance = writer.observe(record, lambda: _capture_record(kind, key, project.assembly, allow_local_miss))
+                cache_entries[cache_key] = record
             provenance["data_origin"] = data_origin
             if kind == "variant":
                 supported = {r["vrs_id"]: r for r in value["results"] if r.get("vrs_id")}
@@ -262,8 +312,16 @@ def _freeze(store, genes, project, data_origin, redact_sample):
             names.update(s["name"] for s in provenance["sources"])
             record_versions[record] = provenance["data_versions"]
             evidence[record] = sorted({f"sources/{s['response_sha256']}.bin" for s in provenance["sources"]})
+            missing = isinstance(value, dict) and value.get("status") == "local_miss"
             for path, mime in files.items():
-                writer.put(path, render(kind, key, path, value, provenance), mime)
+                if missing:
+                    if path == record:
+                        writer.put(path, json_bytes({**value, "provenance": provenance}), mime)
+                else:
+                    writer.put(path, render(kind, key, path, value, provenance), mime)
+            if kind != "releases":
+                body = json.loads((stage / record).read_bytes())
+                entities[record] = entity_identity(kind, key, body)
         index = {"records": redacted_records} if redact_sample else project.evidence_index(observed_alleles)
         writer.put("evidence.json", json_bytes(index), JSON)
         for skill in ([] if redact_sample else SKILLS):
@@ -273,6 +331,8 @@ def _freeze(store, genes, project, data_origin, redact_sample):
                     "assembly": project.assembly, "data_origin": data_origin, "evidence": evidence,
                     "data_versions": {**versions, "by_record": record_versions}, "source_notices": usage_notices(names),
                     "skills": [] if redact_sample else list_skills(), "files": writer.files}
+        if not redact_sample:
+            manifest["entities"] = entities
         if redact_sample:
             manifest["sample_inputs_redacted"] = True
         if project.sample_derived or redact_sample:
@@ -288,7 +348,10 @@ def _freeze(store, genes, project, data_origin, redact_sample):
             except OSError:
                 if not target.is_dir():
                     raise
-        Snapshot(target, identifier).verify()
+        published = Snapshot(target, identifier)
+        published.verify()
+        if record_cache is not None:
+            record_cache.update({k: (published, writer.observations[p]) for k, p in cache_entries.items()})
         receipts = store / "receipts"
         receipts.mkdir(exist_ok=True)
         receipt = receipts / f"{uuid4().hex}.json"

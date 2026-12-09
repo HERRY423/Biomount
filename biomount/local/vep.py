@@ -10,6 +10,8 @@ import subprocess
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from ..config import CONFIG
@@ -117,13 +119,32 @@ def provenance(spec):
             "inputs_sha256": spec["inputs_sha256"], "container_image": spec.get("image")}
 
 
+_pinned_workers = ContextVar("biomount_frozen_vep_workers", default=None)
+
+
+def _worker_selection(assembly):
+    pointer = CONFIG.data_dir / "vep" / assembly / "active.json"
+    try:
+        return json.loads(pointer.read_bytes())
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def pin_workers(assemblies):
+    token = _pinned_workers.set({assembly: _worker_selection(assembly) for assembly in assemblies})
+    try:
+        yield
+    finally:
+        _pinned_workers.reset(token)
+
+
 def configured(assembly, *, maintenance=False):
     if not maintenance and not CONFIG.restricted and CONFIG.prefer == "remote":
         return None
-    pointer = CONFIG.data_dir / "vep" / assembly / "active.json"
-    try:
-        spec = json.loads(pointer.read_bytes())
-    except FileNotFoundError:
+    pins = _pinned_workers.get()
+    spec = pins[assembly] if pins is not None and assembly in pins else _worker_selection(assembly)
+    if spec is None:
         return None
     if spec["assembly"] != assembly:
         raise ValueError("wrong assembly in local VEP configuration")

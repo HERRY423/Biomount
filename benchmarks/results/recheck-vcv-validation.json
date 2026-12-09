@@ -1,0 +1,28 @@
+{
+  "baseline": "142e8e74e478777deed111d2d1b26950c63d8c5eed8bc870c8c03410d684a69c",
+  "classification_status": {
+    "CONTRADICTED": 3,
+    "VERSION_ONLY": 47
+  },
+  "classification_transitions": {
+    "Benign → Benign": 4,
+    "Conflicting classifications of pathogenicity → Conflicting classifications of pathogenicity": 6,
+    "Likely benign → Likely benign": 1,
+    "Likely pathogenic → Likely pathogenic": 3,
+    "Pathogenic → Conflicting classifications of pathogenicity": 1,
+    "Pathogenic → Pathogenic": 14,
+    "Pathogenic/Likely pathogenic → Pathogenic/Likely pathogenic": 3,
+    "Uncertain significance → Conflicting classifications of pathogenicity": 2,
+    "Uncertain significance → Uncertain significance": 16
+  },
+  "current": "16caacf403177e36ad92fedcc71f4e1ae2c3110dd3b187f1217569a9bdf9ab55",
+  "discrepancies": [],
+  "drift_id": "sha256:3a8ab4626245c57c611773fc56c67694ce0032cc4ac66eb30a2a6b8c833e4eb5",
+  "pairs_sha256": "ea8bd3553638a69b90d8375b5776e0f5a038543e7b1674e6b4f367431a3653d9",
+  "panel_genes": 40,
+  "represented_panel_genes": 40,
+  "review_star_changes": 15,
+  "reviewed_variation_ids": 50,
+  "scope": "paired public VCV revisions; partial selections",
+  "snapshot_comparison_seconds": 0.201
+}

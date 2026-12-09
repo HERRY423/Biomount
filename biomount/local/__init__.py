@@ -10,7 +10,8 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -34,7 +35,8 @@ PROVIDERS.update(dict.fromkeys(SITE_DATASETS, "gnomAD sites VCF"))
 GENE_SPANS = "gene-spans:GRCh38"
 PROVIDERS[GENE_SPANS] = "Ensembl REST"
 PROVIDERS["inciteful"] = "Inciteful"
-BULK_DATASETS = set(ADAPTERS) | REFERENCES | {GENE_SPANS}
+PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
+BULK_DATASETS = {"clinvar-variants"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
 DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"}
 URLS = {
     GENE_SPANS: "https://ftp.ensembl.org/pub/release-{release}/gtf/homo_sapiens/Homo_sapiens.GRCh38.{release}.chr.gtf.gz",
@@ -45,6 +47,39 @@ URLS = {
     "uniprot-human": "https://rest.uniprot.org/uniprotkb/stream?query=%28organism_id%3A9606%29+AND+%28reviewed%3Atrue%29"
                      "&format=tsv&fields=accession,reviewed,id,protein_name,gene_primary,organism_id,length,sequence,cc_function",
 }
+
+
+URLS["clinvar-variants"] = URLS["clinvar"]
+_pins = ContextVar("biomount_pinned_datasets", default=None)
+
+
+def pinned():
+    return _pins.get() is not None
+
+
+@contextmanager
+def pin_releases(overrides):
+    versions = active_versions()
+    requested = dict(overrides)
+    if "clinvar" in requested:
+        # The public shorthand pins both projections of a release, or just the
+        # available one. Never mix a pinned count release with a stale active index.
+        tag = _release(requested["clinvar"])
+        if "clinvar-variants" not in requested:
+            versions.pop("clinvar-variants", None)
+            if (_directory("clinvar-variants") / tag).is_dir():
+                requested["clinvar-variants"] = tag
+        if not (_directory("clinvar") / tag).is_dir() and requested.get("clinvar-variants") == tag:
+            requested.pop("clinvar")
+            versions.pop("clinvar", None)
+    for name, tag in requested.items():
+        verify(load(name, tag), rebuild=False)
+    versions.update(requested)
+    token = _pins.set(versions)
+    try:
+        yield versions
+    finally:
+        _pins.reset(token)
 
 
 def _release(value):
@@ -77,7 +112,10 @@ def _source_filename(name):
     return "source.fa" if name in REFERENCES else "source.tsv"
 
 
-def _build(name, raw, index):
+def _build(name, raw, index, *, complete_release=False):
+    if name == "clinvar-variants":
+        from ..clinvar_variants import build
+        return build(raw, index, complete_release=complete_release)
     if name == "inciteful":
         from .literature import build
         return build(raw, index)
@@ -182,6 +220,9 @@ def load(name, release):
 
 def selected(name, *, local_only=False):
     from ..fetch import current
+    versions = _pins.get()
+    if versions is not None:
+        return load(name, versions[name]) if name in versions else None
     if not local_only and not CONFIG.restricted and CONFIG.prefer == "remote":
         return None
     ctx = current()
@@ -214,12 +255,14 @@ def verify(dataset, rebuild=True):
     if rebuild:
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "index.sqlite"
-            _build(meta["dataset"], source, index)
+            _build(meta["dataset"], source, index, complete_release=meta.get("complete_release", False))
             if _hash(index) != meta["index"]["sha256"]:
                 raise ValueError(f"{meta['dataset']} {meta['release']}: index rebuild digest mismatch")
 
 
-def _install(name, release, source, url, expected, downloaded):
+def _install(name, release, source, url, expected, downloaded, complete_release=False):
+    if complete_release and name != "clinvar-variants":
+        raise ValueError("--complete-release applies only to clinvar-variants")
     directory = _directory(name)
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -238,13 +281,15 @@ def _install(name, release, source, url, expected, downloaded):
         if expected and digest != "sha256:" + expected.removeprefix("sha256:").lower():
             raise ValueError("input SHA-256 does not match the expected digest")
         index = stage / "index.sqlite"
-        _build(name, raw, index)
+        _build(name, raw, index, complete_release=complete_release)
         with closing(sqlite3.connect(index)) as db:
-            table = "contigs" if name in REFERENCES else "records"
+            table = "contigs" if name in REFERENCES else "variants" if name == "clinvar-variants" else "records"
             count = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         meta = {"records": count, "dataset": name, "release": release, "source_url": url, "files": {filename: digest},
                 "index": {"sha256": _hash(index), "builder": "biomount " + __version__, "sqlite": sqlite3.sqlite_version},
                 "terms": usage_notices({PROVIDERS[name]}), "installed_at": datetime.now(timezone.utc).isoformat()}
+        if name == "clinvar-variants":
+            meta["complete_release"] = complete_release
         if downloaded:
             meta["retrieved_at"] = meta["installed_at"]
         atomic_json(stage / "dataset.json", meta)
@@ -253,6 +298,7 @@ def _install(name, release, source, url, expected, downloaded):
             if target.exists():
                 old = load(name, release)
                 if (old.meta["files"] != meta["files"] or old.meta["source_url"] != url
+                        or old.meta.get("complete_release") != meta.get("complete_release")
                         or old.meta["index"]["sha256"] != meta["index"]["sha256"]):
                     raise ValueError("the same release already identifies different data or a different source")
                 verify(old, rebuild=False)
@@ -373,6 +419,7 @@ def data_command(argv, project=None):
         add.add_argument("--release", required=verb == "install")
         add.add_argument("--source-url", required=verb == "install")
         add.add_argument("--sha256")
+        add.add_argument("--complete-release", action="store_true", help="input includes all VariationIDs of this ClinVar release")
         if verb == "install":
             add.add_argument("--input", type=Path, required=True)
         else:
@@ -443,7 +490,7 @@ def data_command(argv, project=None):
             raise ValueError(f"{name} requires --release")
         url = _url(name, release or "", opts.source_url)
         if opts.verb == "install":
-            result = _install(name, release, opts.input, url, opts.sha256, False)
+            result = _install(name, release, opts.input, url, opts.sha256, False, opts.complete_release)
         else:
             from ..fetch import Request, open_stream, start_call
             print(json.dumps(usage_notices({PROVIDERS[name]}), ensure_ascii=False), file=sys.stderr)
@@ -462,6 +509,6 @@ def data_command(argv, project=None):
                         release = _release(reported)
                     if not release:
                         raise ValueError("no release supplied by the provider; specify --release")
-                result = _install(name, release, source, url, opts.sha256, True)
+                result = _install(name, release, source, url, opts.sha256, True, opts.complete_release)
     print(json.dumps(result, indent=2))
     return 0

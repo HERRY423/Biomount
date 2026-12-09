@@ -25,12 +25,17 @@ def gene_dossier(symbol: str, build=None) -> dict:
             return frozen
 
     clinvar_db = selected("clinvar")
+    variant_db = selected("clinvar-variants")
 
     def clinvar_counts():
         if clinvar_db:
             counts = gene_counts(clinvar_db.index, sym)
             clinvar_db.record(counts)
             return counts
+        if variant_db:
+            from .assemblies import assembly_name
+            from .clinvar_variants import gene_counts as variant_counts
+            return variant_counts(variant_db, sym, assembly_name(build))
         if CONFIG.clinvar_index:
             return gene_counts(CONFIG.clinvar_index, sym)
         counts = {}
@@ -80,10 +85,12 @@ def gene_dossier(symbol: str, build=None) -> dict:
                 "pdb_count", "alphafold", "url")
         parts["protein"] = {key: parts["protein"].get(key) for key in keys}
     if parts["gnomad_constraint"]:
-        keys = ("pLI", "LOEUF", "oe_lof", "mis_z", "obs_lof", "exp_lof", "reference_genome", "gnomad_constraint_release")
+        keys = ("transcript", "pLI", "LOEUF", "oe_lof", "mis_z", "obs_lof", "exp_lof", "reference_genome", "gnomad_constraint_release")
         parts["gnomad_constraint"] = {key: parts["gnomad_constraint"].get(key) for key in keys}
     return {"gene": gene, **parts, "components": statuses,
-            "clinvar_count_method": "variant_summary_exact_class" if clinvar_db or CONFIG.clinvar_index else "entrez_properties"}
+            "clinvar_count_method": ("variant_summary_exact_class" if clinvar_db else
+                                    "variant_summary_assembly_exact_class" if variant_db else
+                                    "variant_summary_exact_class" if CONFIG.clinvar_index else "entrez_properties")}
 
 
 def _fmt(x, digits=3):
@@ -136,6 +143,8 @@ def dossier_markdown(d: dict, provenance: dict) -> str:
                   f"Pathogenic {cv['pathogenic']} · Likely pathogenic {cv['likely_pathogenic']} · VUS {cv['vus']}", ""]
         if d.get("clinvar_count_method") == "variant_summary_exact_class":
             lines += ["Source: local ClinVar variant_summary, unique VariationIDs per gene and exact class.", ""]
+        elif d.get("clinvar_count_method") == "variant_summary_assembly_exact_class":
+            lines += ["Local ClinVar variant_summary counts distinct VariationIDs for this gene, assembly and exact class.", ""]
     unavailable = [(name, result) for name, result in d["components"].items() if result["status"] != "ok"]
     if unavailable:
         lines += ["## Data acquisition status", ""]

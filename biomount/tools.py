@@ -789,7 +789,9 @@ def _variant_result(rows, fmt):
 
 
 def _identity_fields(result):
-    return {"normalization_status": result["status"], "spdi": result.get("spdi"), "vrs_id": result.get("vrs_id")}
+    refget = result.get("vrs", {}).get("location", {}).get("sequenceReference", {}).get("refgetAccession")
+    return {"normalization_status": result["status"], "spdi": result.get("spdi"), "vrs_id": result.get("vrs_id"),
+            **({"refget": refget} if refget else {})}
 
 
 @tool(

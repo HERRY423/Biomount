@@ -29,11 +29,12 @@ def observe(name, url, artifact, value, *, dataset=None, release=None, files=Non
     source["backend"] = "local"
     if dataset:
         source.update(dataset=dataset, release=release, files=files)
-    if source not in ctx.sources:
-        if ctx.capture:
-            ctx.capture(sha, body)
-        ctx.sources.append(source)
-    ctx.data_versions.update(versions)
+    with ctx.source_lock:
+        if source not in ctx.sources:
+            if ctx.capture:
+                ctx.capture(sha, body)
+            ctx.sources.append(source)
+        ctx.data_versions.update(versions)
 
 
 @lru_cache(maxsize=2)
@@ -81,7 +82,8 @@ def gene_catalog_info():
 
 
 def prefer_snapshot():
-    return bool(CONFIG.l0_snapshot and (CONFIG.restricted or CONFIG.prefer != "remote"))
+    from .local import pinned
+    return bool(not pinned() and CONFIG.l0_snapshot and (CONFIG.restricted or CONFIG.prefer != "remote"))
 
 
 def has_local_genes():
@@ -164,7 +166,8 @@ def prepare():
 
 
 def frozen_record(kind, key, assembly=None):
-    if not CONFIG.l0_snapshot:
+    from .local import pinned
+    if pinned() or not CONFIG.l0_snapshot:
         return None
     snap, paths = _snapshot(CONFIG.l0_snapshot, CONFIG.l0_snapshot_id)
     if assembly and assembly != snap.manifest["assembly"]:
@@ -174,6 +177,8 @@ def frozen_record(kind, key, assembly=None):
         return None
     body = snap.read(path)[1]
     record = json.loads(body)
+    if record.get("status") == "local_miss":
+        return None
     ctx = current()
     for archived in record.get("provenance", {}).get("sources", []):
         source = dict(archived)

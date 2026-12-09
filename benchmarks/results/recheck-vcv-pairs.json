@@ -1,0 +1,1864 @@
+{
+  "format": "biomount.benchmark.vcv-pairs.v1",
+  "source": "NCBI ClinVar VariationArchive XML, retrieved by versioned VCV accession with Entrez EFetch",
+  "source_url_template": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id={accession}",
+  "scope": "50 distinct public VariationIDs over the 40 default panel genes. These are individual archived revisions with GRCh38 placements, not complete or synchronized ClinVar releases.",
+  "selection": "One resolved pair for each default panel gene, then ten additional distinct IDs ordered numerically from the remaining resolved pairs. VCV000015333.10 and .50 are a historical conflict control. Other pairs use an earlier and a later available revision including adjacent revisions.",
+  "fields": "VariationArchive and SimpleAllele identifiers, GeneList symbols, GRCh38 SequenceLocation VCF fields, GermlineClassification Description, ReviewStatus, NumberOfSubmitters and DateLastEvaluated. Null denotes an unrecorded value.",
+  "pairs": [
+    {
+      "panel_gene": "ALK",
+      "a": {
+        "id": 582734,
+        "accession": "VCV000582734.8",
+        "allele": "558061",
+        "genes": [
+          "ALK"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2025-12-10",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "29920308",
+        "ref": "C",
+        "alt": "A"
+      },
+      "b": {
+        "id": 582734,
+        "accession": "VCV000582734.9",
+        "allele": "558061",
+        "genes": [
+          "ALK"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-03-24",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "29920308",
+        "ref": "C",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "ALK",
+      "a": {
+        "id": 582971,
+        "accession": "VCV000582971.1",
+        "allele": "561283",
+        "genes": [
+          "ALK"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-04-24",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "29193840",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 582971,
+        "accession": "VCV000582971.12",
+        "allele": "561283",
+        "genes": [
+          "ALK"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-12-13",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "29193840",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "APC",
+      "a": {
+        "id": 584679,
+        "accession": "VCV000584679.5",
+        "allele": "575734",
+        "genes": [
+          "APC"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2022-03-27",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": "112843233",
+        "ref": "T",
+        "alt": "G"
+      },
+      "b": {
+        "id": 584679,
+        "accession": "VCV000584679.6",
+        "allele": "575734",
+        "genes": [
+          "APC"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2022-03-27",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": "112843233",
+        "ref": "T",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "APC",
+      "a": {
+        "id": 989469,
+        "accession": "VCV000989469.1",
+        "allele": "977407",
+        "genes": [
+          "APC"
+        ],
+        "class": "Pathogenic",
+        "review": "no assertion criteria provided",
+        "date": null,
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 989469,
+        "accession": "VCV000989469.5",
+        "allele": "977407",
+        "genes": [
+          "APC"
+        ],
+        "class": "Pathogenic",
+        "review": "no assertion criteria provided",
+        "date": null,
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "APOB",
+      "a": {
+        "id": 594732,
+        "accession": "VCV000594732.22",
+        "allele": "585794",
+        "genes": [
+          "APOB"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2025-11-21",
+        "submitters": "4",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "21008207",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 594732,
+        "accession": "VCV000594732.23",
+        "allele": "585794",
+        "genes": [
+          "APOB"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-09-21",
+        "submitters": "5",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "21008207",
+        "ref": "A",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "APOB",
+      "a": {
+        "id": 597380,
+        "accession": "VCV000597380.1",
+        "allele": "588441",
+        "genes": [
+          "APOB"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-06-13",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "21033390",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 597380,
+        "accession": "VCV000597380.12",
+        "allele": "588441",
+        "genes": [
+          "APOB"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2022-08-16",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "21033390",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "ATM",
+      "a": {
+        "id": 584794,
+        "accession": "VCV000584794.10",
+        "allele": "575833",
+        "genes": [
+          "ATM"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-12-06",
+        "submitters": "5",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "108304762",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 584794,
+        "accession": "VCV000584794.11",
+        "allele": "575833",
+        "genes": [
+          "ATM"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-12-06",
+        "submitters": "5",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "108304762",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "ATM",
+      "a": {
+        "id": 585458,
+        "accession": "VCV000585458.1",
+        "allele": "577167",
+        "genes": [
+          "ATM"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2017-10-18",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "108227685",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 585458,
+        "accession": "VCV000585458.12",
+        "allele": "577167",
+        "genes": [
+          "ATM"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2023-10-03",
+        "submitters": "6",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "108227685",
+        "ref": "A",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "BRAF",
+      "a": {
+        "id": 587514,
+        "accession": "VCV000587514.5",
+        "allele": "578455",
+        "genes": [
+          "BRAF"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2024-06-10",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "140781621",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 587514,
+        "accession": "VCV000587514.6",
+        "allele": "578455",
+        "genes": [
+          "BRAF"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-07-29",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "140781621",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "BRAF",
+      "a": {
+        "id": 598618,
+        "accession": "VCV000598618.1",
+        "allele": "589679",
+        "genes": [
+          "BRAF"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-09-06",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "140781691",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 598618,
+        "accession": "VCV000598618.10",
+        "allele": "589679",
+        "genes": [
+          "BRAF"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-01-27",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "140781691",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "BRCA1",
+      "a": {
+        "id": 984416,
+        "accession": "VCV000984416.2",
+        "allele": "972483",
+        "genes": [
+          "BRCA1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 984416,
+        "accession": "VCV000984416.3",
+        "allele": "972483",
+        "genes": [
+          "BRCA1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "BRCA1",
+      "a": {
+        "id": 984417,
+        "accession": "VCV000984417.1",
+        "allele": "972484",
+        "genes": [
+          "BRCA1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 984417,
+        "accession": "VCV000984417.3",
+        "allele": "972484",
+        "genes": [
+          "BRCA1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "BRCA2",
+      "a": {
+        "id": 984412,
+        "accession": "VCV000984412.2",
+        "allele": "972479",
+        "genes": [
+          "BRCA2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 984412,
+        "accession": "VCV000984412.3",
+        "allele": "972479",
+        "genes": [
+          "BRCA2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "BRCA2",
+      "a": {
+        "id": 989471,
+        "accession": "VCV000989471.1",
+        "allele": "977409",
+        "genes": [
+          "BRCA2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 989471,
+        "accession": "VCV000989471.3",
+        "allele": "977409",
+        "genes": [
+          "BRCA2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2015-10-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "CDH1",
+      "a": {
+        "id": 584918,
+        "accession": "VCV000584918.18",
+        "allele": "575974",
+        "genes": [
+          "CDH1"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "16",
+        "pos": "68829798",
+        "ref": "G",
+        "alt": "T"
+      },
+      "b": {
+        "id": 584918,
+        "accession": "VCV000584918.19",
+        "allele": "575974",
+        "genes": [
+          "CDH1"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "16",
+        "pos": "68829798",
+        "ref": "G",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "CFTR",
+      "a": {
+        "id": 598646,
+        "accession": "VCV000598646.12",
+        "allele": "589707",
+        "genes": [
+          "CFTR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-03-10",
+        "submitters": "6",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "117652863",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 598646,
+        "accession": "VCV000598646.13",
+        "allele": "589707",
+        "genes": [
+          "CFTR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-03-10",
+        "submitters": "7",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "117652863",
+        "ref": "A",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "CFTR",
+      "a": {
+        "id": 598686,
+        "accession": "VCV000598686.1",
+        "allele": "589747",
+        "genes": [
+          "CFTR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-09-13",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "117540204",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 598686,
+        "accession": "VCV000598686.10",
+        "allele": "589747",
+        "genes": [
+          "CFTR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-10-02",
+        "submitters": "4",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "117540204",
+        "ref": "A",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "CHEK2",
+      "a": {
+        "id": 585213,
+        "accession": "VCV000585213.1",
+        "allele": "576273",
+        "genes": [
+          "CHEK2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-05-25",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "22",
+        "pos": "28699874",
+        "ref": "GC",
+        "alt": "G"
+      },
+      "b": {
+        "id": 585213,
+        "accession": "VCV000585213.2",
+        "allele": "576273",
+        "genes": [
+          "CHEK2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-05-25",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "22",
+        "pos": "28699874",
+        "ref": "GC",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "CHEK2",
+      "a": {
+        "id": 585215,
+        "accession": "VCV000585215.1",
+        "allele": "576272",
+        "genes": [
+          "CHEK2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-06-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "22",
+        "pos": "28695834",
+        "ref": "AG",
+        "alt": "A"
+      },
+      "b": {
+        "id": 585215,
+        "accession": "VCV000585215.2",
+        "allele": "576272",
+        "genes": [
+          "CHEK2"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-06-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "22",
+        "pos": "28695834",
+        "ref": "AG",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "DMD",
+      "a": {
+        "id": 598713,
+        "accession": "VCV000598713.10",
+        "allele": "589774",
+        "genes": [
+          "DMD"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2021-04-29",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "X",
+        "pos": "32463497",
+        "ref": "G",
+        "alt": "T"
+      },
+      "b": {
+        "id": 598713,
+        "accession": "VCV000598713.11",
+        "allele": "589774",
+        "genes": [
+          "DMD"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2021-04-29",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "X",
+        "pos": "32463497",
+        "ref": "G",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "DMD",
+      "a": {
+        "id": 803839,
+        "accession": "VCV000803839.1",
+        "allele": "792309",
+        "genes": [
+          "DMD"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2019-05-28",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "X",
+        "pos": "31875187",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 803839,
+        "accession": "VCV000803839.4",
+        "allele": "792309",
+        "genes": [
+          "DMD"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2019-05-28",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "X",
+        "pos": "31875187",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "EGFR",
+      "a": {
+        "id": 584700,
+        "accession": "VCV000584700.1",
+        "allele": "575777",
+        "genes": [
+          "EGFR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "55201237",
+        "ref": "G",
+        "alt": "A"
+      },
+      "b": {
+        "id": 584700,
+        "accession": "VCV000584700.12",
+        "allele": "575777",
+        "genes": [
+          "EGFR"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-01-17",
+        "submitters": "5",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "55201237",
+        "ref": "G",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "ERBB2",
+      "a": {
+        "id": 521802,
+        "accession": "VCV000521802.1",
+        "allele": "512276",
+        "genes": [
+          "ERBB2"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2017-05-31",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "39708402",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 521802,
+        "accession": "VCV000521802.4",
+        "allele": "512276",
+        "genes": [
+          "ERBB2"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2017-05-31",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "39708402",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "HBB",
+      "a": {
+        "id": 15333,
+        "accession": "VCV000015333.10",
+        "allele": "30372",
+        "genes": [
+          "HBB",
+          "LOC106099062",
+          "LOC107133510"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2019-05-28",
+        "submitters": "19",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "5227002",
+        "ref": "T",
+        "alt": "A"
+      },
+      "b": {
+        "id": 15333,
+        "accession": "VCV000015333.50",
+        "allele": "30372",
+        "genes": [
+          "HBB",
+          "LOC106099062",
+          "LOC107133510"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2022-01-11",
+        "submitters": "39",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "5227002",
+        "ref": "T",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "IDH1",
+      "a": {
+        "id": 402961,
+        "accession": "VCV000402961.8",
+        "allele": "389478",
+        "genes": [
+          "IDH1"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2021-06-09",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "208248468",
+        "ref": "G",
+        "alt": "A"
+      },
+      "b": {
+        "id": 402961,
+        "accession": "VCV000402961.9",
+        "allele": "389478",
+        "genes": [
+          "IDH1"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2021-06-09",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "208248468",
+        "ref": "G",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "IDH2",
+      "a": {
+        "id": 538869,
+        "accession": "VCV000538869.1",
+        "allele": "529160",
+        "genes": [
+          "IDH2"
+        ],
+        "class": "Likely benign",
+        "review": "criteria provided, single submitter",
+        "date": "2017-11-20",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "15",
+        "pos": "90090470",
+        "ref": "C",
+        "alt": "A"
+      },
+      "b": {
+        "id": 538869,
+        "accession": "VCV000538869.11",
+        "allele": "529160",
+        "genes": [
+          "IDH2"
+        ],
+        "class": "Likely benign",
+        "review": "criteria provided, single submitter",
+        "date": "2018-01-13",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "15",
+        "pos": "90090470",
+        "ref": "C",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "KCNQ1",
+      "a": {
+        "id": 598782,
+        "accession": "VCV000598782.8",
+        "allele": "589841",
+        "genes": [
+          "KCNQ1"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2024-11-19",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "2572861",
+        "ref": "C",
+        "alt": "A"
+      },
+      "b": {
+        "id": 598782,
+        "accession": "VCV000598782.9",
+        "allele": "589841",
+        "genes": [
+          "KCNQ1"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-06-11",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "2572861",
+        "ref": "C",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "KRAS",
+      "a": {
+        "id": 561815,
+        "accession": "VCV000561815.1",
+        "allele": "552690",
+        "genes": [
+          "KRAS"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, single submitter",
+        "date": "2018-06-18",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "12",
+        "pos": "25215150",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 561815,
+        "accession": "VCV000561815.2",
+        "allele": "552690",
+        "genes": [
+          "KRAS"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2018-07-04",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "12",
+        "pos": "25215150",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "LDLR",
+      "a": {
+        "id": 590264,
+        "accession": "VCV000590264.2",
+        "allele": "581205",
+        "genes": [
+          "LDLR"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-10-11",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "19",
+        "pos": "11110718",
+        "ref": "ACGAGTGCCTGTGCCC",
+        "alt": "A"
+      },
+      "b": {
+        "id": 590264,
+        "accession": "VCV000590264.3",
+        "allele": "581205",
+        "genes": [
+          "LDLR"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-10-11",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "19",
+        "pos": "11110718",
+        "ref": "ACGAGTGCCTGTGCCC",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "MET",
+      "a": {
+        "id": 584719,
+        "accession": "VCV000584719.1",
+        "allele": "575752",
+        "genes": [
+          "MET"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "116795734",
+        "ref": "C",
+        "alt": "G"
+      },
+      "b": {
+        "id": 584719,
+        "accession": "VCV000584719.12",
+        "allele": "575752",
+        "genes": [
+          "MET"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2022-09-28",
+        "submitters": "4",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "116795734",
+        "ref": "C",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "MLH1",
+      "a": {
+        "id": 591339,
+        "accession": "VCV000591339.1",
+        "allele": "582331",
+        "genes": [
+          "MLH1"
+        ],
+        "class": "Uncertain significance",
+        "review": "no assertion criteria provided",
+        "date": "2018-09-16",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "37048964",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 591339,
+        "accession": "VCV000591339.7",
+        "allele": "582331",
+        "genes": [
+          "MLH1"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-07-28",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "37048964",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "MSH2",
+      "a": {
+        "id": 584610,
+        "accession": "VCV000584610.1",
+        "allele": "575674",
+        "genes": [
+          "MSH2"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "47478304",
+        "ref": "A",
+        "alt": "T"
+      },
+      "b": {
+        "id": 584610,
+        "accession": "VCV000584610.5",
+        "allele": "575674",
+        "genes": [
+          "MSH2"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-06-16",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "47478304",
+        "ref": "A",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "MSH6",
+      "a": {
+        "id": 597187,
+        "accession": "VCV000597187.15",
+        "allele": "588248",
+        "genes": [
+          "MSH6"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-02-03",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "47805433",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 597187,
+        "accession": "VCV000597187.16",
+        "allele": "588248",
+        "genes": [
+          "MSH6"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-02-02",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "2",
+        "pos": "47805433",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "MYBPC3",
+      "a": {
+        "id": 586162,
+        "accession": "VCV000586162.2",
+        "allele": "577192",
+        "genes": [
+          "MYBPC3"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-03-22",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "47352644",
+        "ref": "G",
+        "alt": "T"
+      },
+      "b": {
+        "id": 586162,
+        "accession": "VCV000586162.3",
+        "allele": "577192",
+        "genes": [
+          "MYBPC3"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-06-19",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "11",
+        "pos": "47352644",
+        "ref": "G",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "MYC",
+      "a": {
+        "id": 810340,
+        "accession": "VCV000810340.41",
+        "allele": "798907",
+        "genes": [
+          "MYC"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-09-01",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "8",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      },
+      "b": {
+        "id": 810340,
+        "accession": "VCV000810340.42",
+        "allele": "798907",
+        "genes": [
+          "MYC"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-09-01",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "8",
+        "pos": null,
+        "ref": null,
+        "alt": null
+      }
+    },
+    {
+      "panel_gene": "MYH7",
+      "a": {
+        "id": 585010,
+        "accession": "VCV000585010.3",
+        "allele": "576065",
+        "genes": [
+          "MYH7"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2024-11-07",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "14",
+        "pos": "23429297",
+        "ref": "T",
+        "alt": "C"
+      },
+      "b": {
+        "id": 585010,
+        "accession": "VCV000585010.4",
+        "allele": "576065",
+        "genes": [
+          "MYH7"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2024-11-07",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "14",
+        "pos": "23429297",
+        "ref": "T",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "NF1",
+      "a": {
+        "id": 599036,
+        "accession": "VCV000599036.1",
+        "allele": "590165",
+        "genes": [
+          "NF1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2018-12-13",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "31258501",
+        "ref": "AG",
+        "alt": "A"
+      },
+      "b": {
+        "id": 599036,
+        "accession": "VCV000599036.5",
+        "allele": "590165",
+        "genes": [
+          "NF1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-12-03",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "31258501",
+        "ref": "AG",
+        "alt": "A"
+      }
+    },
+    {
+      "panel_gene": "NRAS",
+      "a": {
+        "id": 561786,
+        "accession": "VCV000561786.2",
+        "allele": "552485",
+        "genes": [
+          "NRAS"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2023-05-23",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "1",
+        "pos": "114713912",
+        "ref": "C",
+        "alt": "T"
+      },
+      "b": {
+        "id": 561786,
+        "accession": "VCV000561786.3",
+        "allele": "552485",
+        "genes": [
+          "NRAS"
+        ],
+        "class": "Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-08-14",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "1",
+        "pos": "114713912",
+        "ref": "C",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "PALB2",
+      "a": {
+        "id": 591261,
+        "accession": "VCV000591261.1",
+        "allele": "582254",
+        "genes": [
+          "PALB2"
+        ],
+        "class": "Uncertain significance",
+        "review": "no assertion criteria provided",
+        "date": "2018-09-16",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "16",
+        "pos": "23635280",
+        "ref": "T",
+        "alt": "TTTC"
+      },
+      "b": {
+        "id": 591261,
+        "accession": "VCV000591261.10",
+        "allele": "582254",
+        "genes": [
+          "PALB2"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2024-05-21",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "16",
+        "pos": "23635280",
+        "ref": "T",
+        "alt": "TTTC"
+      }
+    },
+    {
+      "panel_gene": "PCSK9",
+      "a": {
+        "id": 597379,
+        "accession": "VCV000597379.29",
+        "allele": "588440",
+        "genes": [
+          "PCSK9"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-01-16",
+        "submitters": "8",
+        "assembly": "GRCh38",
+        "chrom": "1",
+        "pos": "55039879",
+        "ref": "A",
+        "alt": "ACTGCTGCTG"
+      },
+      "b": {
+        "id": 597379,
+        "accession": "VCV000597379.30",
+        "allele": "588440",
+        "genes": [
+          "PCSK9"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-01-16",
+        "submitters": "9",
+        "assembly": "GRCh38",
+        "chrom": "1",
+        "pos": "55039879",
+        "ref": "A",
+        "alt": "ACTGCTGCTG"
+      }
+    },
+    {
+      "panel_gene": "PIK3CA",
+      "a": {
+        "id": 1172582,
+        "accession": "VCV001172582.11",
+        "allele": "1161768",
+        "genes": [
+          "PIK3CA"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-08-06",
+        "submitters": "6",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "179199169",
+        "ref": "G",
+        "alt": "C"
+      },
+      "b": {
+        "id": 1172582,
+        "accession": "VCV001172582.12",
+        "allele": "1161768",
+        "genes": [
+          "PIK3CA"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-12-11",
+        "submitters": "7",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "179199169",
+        "ref": "G",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "PMS2",
+      "a": {
+        "id": 596290,
+        "accession": "VCV000596290.1",
+        "allele": "587351",
+        "genes": [
+          "PMS2"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, single submitter",
+        "date": "2018-03-19",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "5995434",
+        "ref": "A",
+        "alt": "C"
+      },
+      "b": {
+        "id": 596290,
+        "accession": "VCV000596290.12",
+        "allele": "587351",
+        "genes": [
+          "PMS2"
+        ],
+        "class": "Benign",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-01-27",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "7",
+        "pos": "5995434",
+        "ref": "A",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "PTEN",
+      "a": {
+        "id": 594139,
+        "accession": "VCV000594139.18",
+        "allele": "585202",
+        "genes": [
+          "PTEN"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-12-29",
+        "submitters": "7",
+        "assembly": "GRCh38",
+        "chrom": "10",
+        "pos": "87957851",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 594139,
+        "accession": "VCV000594139.19",
+        "allele": "585202",
+        "genes": [
+          "PTEN"
+        ],
+        "class": "Pathogenic/Likely pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-03-24",
+        "submitters": "8",
+        "assembly": "GRCh38",
+        "chrom": "10",
+        "pos": "87957851",
+        "ref": "A",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "RB1",
+      "a": {
+        "id": 590847,
+        "accession": "VCV000590847.3",
+        "allele": "581786",
+        "genes": [
+          "RB1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-09-04",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": "48376996",
+        "ref": "A",
+        "alt": "T"
+      },
+      "b": {
+        "id": 590847,
+        "accession": "VCV000590847.4",
+        "allele": "581786",
+        "genes": [
+          "RB1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-09-04",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "13",
+        "pos": "48376996",
+        "ref": "A",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "RET",
+      "a": {
+        "id": 590798,
+        "accession": "VCV000590798.3",
+        "allele": "581736",
+        "genes": [
+          "RET"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2018-11-06",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "10",
+        "pos": "43111218",
+        "ref": "CTG",
+        "alt": "C"
+      },
+      "b": {
+        "id": 590798,
+        "accession": "VCV000590798.4",
+        "allele": "581736",
+        "genes": [
+          "RET"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2018-11-06",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "10",
+        "pos": "43111218",
+        "ref": "CTG",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "SCN5A",
+      "a": {
+        "id": 587531,
+        "accession": "VCV000587531.10",
+        "allele": "578417",
+        "genes": [
+          "SCN5A"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2025-10-22",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "38614063",
+        "ref": "A",
+        "alt": "C"
+      },
+      "b": {
+        "id": 587531,
+        "accession": "VCV000587531.11",
+        "allele": "578417",
+        "genes": [
+          "SCN5A"
+        ],
+        "class": "Conflicting classifications of pathogenicity",
+        "review": "criteria provided, conflicting classifications",
+        "date": "2026-06-30",
+        "submitters": "4",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "38614063",
+        "ref": "A",
+        "alt": "C"
+      }
+    },
+    {
+      "panel_gene": "SMN1",
+      "a": {
+        "id": 634947,
+        "accession": "VCV000634947.3",
+        "allele": "622775",
+        "genes": [
+          "SMN1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2016-03-21",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": "70942480",
+        "ref": "TAGAG",
+        "alt": "T"
+      },
+      "b": {
+        "id": 634947,
+        "accession": "VCV000634947.4",
+        "allele": "622775",
+        "genes": [
+          "SMN1"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2024-05-23",
+        "submitters": "3",
+        "assembly": "GRCh38",
+        "chrom": "5",
+        "pos": "70942480",
+        "ref": "TAGAG",
+        "alt": "T"
+      }
+    },
+    {
+      "panel_gene": "STK11",
+      "a": {
+        "id": 584985,
+        "accession": "VCV000584985.1",
+        "allele": "576041",
+        "genes": [
+          "STK11"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "19",
+        "pos": "1226665",
+        "ref": "T",
+        "alt": "TGGGGCGCGGC"
+      },
+      "b": {
+        "id": 584985,
+        "accession": "VCV000584985.2",
+        "allele": "576041",
+        "genes": [
+          "STK11"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, single submitter",
+        "date": "2018-07-02",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "19",
+        "pos": "1226665",
+        "ref": "T",
+        "alt": "TGGGGCGCGGC"
+      }
+    },
+    {
+      "panel_gene": "TP53",
+      "a": {
+        "id": 592196,
+        "accession": "VCV000592196.5",
+        "allele": "583234",
+        "genes": [
+          "TP53"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, single submitter",
+        "date": "2017-11-20",
+        "submitters": "1",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "7676054",
+        "ref": "GC",
+        "alt": "G"
+      },
+      "b": {
+        "id": 592196,
+        "accession": "VCV000592196.6",
+        "allele": "583234",
+        "genes": [
+          "TP53"
+        ],
+        "class": "Pathogenic",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2026-06-30",
+        "submitters": "2",
+        "assembly": "GRCh38",
+        "chrom": "17",
+        "pos": "7676054",
+        "ref": "GC",
+        "alt": "G"
+      }
+    },
+    {
+      "panel_gene": "VHL",
+      "a": {
+        "id": 584568,
+        "accession": "VCV000584568.18",
+        "allele": "575528",
+        "genes": [
+          "VHL"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-12-21",
+        "submitters": "6",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "10142065",
+        "ref": "A",
+        "alt": "G"
+      },
+      "b": {
+        "id": 584568,
+        "accession": "VCV000584568.19",
+        "allele": "575528",
+        "genes": [
+          "VHL"
+        ],
+        "class": "Uncertain significance",
+        "review": "criteria provided, multiple submitters, no conflicts",
+        "date": "2025-12-21",
+        "submitters": "7",
+        "assembly": "GRCh38",
+        "chrom": "3",
+        "pos": "10142065",
+        "ref": "A",
+        "alt": "G"
+      }
+    }
+  ]
+}

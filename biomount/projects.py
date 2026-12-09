@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
@@ -63,10 +63,13 @@ class Project:
     allow_public_ids: bool = False
     literature: tuple = ()
 
+    drift: dict = field(default_factory=dict)
+
     @classmethod
     def parse(cls, spec):
+        from .drift_schema import PROJECT_FIELDS, settings
         fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature"}
-        if not isinstance(spec, dict) or set(spec) - fields or spec.get("format") != PROJECT_FORMAT:
+        if not isinstance(spec, dict) or set(spec) - fields - PROJECT_FIELDS or spec.get("format") != PROJECT_FORMAT:
             raise ValueError(f"expected {PROJECT_FORMAT} and known project fields")
         name, assembly = spec.get("name"), spec.get("assembly")
         if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
@@ -96,14 +99,14 @@ class Project:
         public = spec.get("allow_public_ids", False)
         if not isinstance(public, bool):
             raise ValueError("allow_public_ids must be a boolean")
-        return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature)
+        return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature, settings(spec))
 
     @classmethod
     def load(cls, path):
         return cls.parse(json.loads(Path(path).read_text(encoding="utf-8-sig")))
 
     def spec(self):
-        return {**({"privacy": self.privacy} if self.privacy != "open" else {}),
+        return {**self.drift, **({"privacy": self.privacy} if self.privacy != "open" else {}),
                 **({"sample_derived": list(self.sample_derived)} if self.sample_derived else {}),
                 **({"allow_public_ids": True} if self.allow_public_ids else {}),
                 **({"literature": list(self.literature)} if self.literature else {}),
@@ -226,8 +229,8 @@ class Project:
 
 def acquire(kind, key, assembly):
     if kind == "gene":
-        from .local import catalog
-        path = catalog.current_catalog() if assembly == "GRCh38" else None
+        from .local import catalog, pinned
+        path = catalog.current_catalog() if assembly == "GRCh38" and not pinned() else None
         if path:
             try:
                 return catalog.dossier(path, key)

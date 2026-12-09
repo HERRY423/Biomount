@@ -220,6 +220,7 @@ class CallContext:
     datasets: dict | None = None
     dataset_root: Path | None = None
     dataset_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    source_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def remaining(self) -> float | None:
         if self.deadline is None:
