@@ -249,6 +249,20 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 
 克隆仓库后即可离线验证随附的 [合成血液学快照](sample/README.md)。四种访问方式的实验方法、运行命令和已测范围见 [对照实验](benchmarks/README.md)。
 
+## 从联邦探索到每周离线复查
+
+在开放的 `wide` 环境检索公开基因、论文、试验或药物，保存完整 JSON 结果。将响应带入本地，按来源和 JSON Pointer 选择候选。项目导入会在离线模式核对变异参考组装和 REF，将同一等位基因归并到 VRS 2.0 身份，并记录每个选择或未解决的原因。样本关联的探索文件应保存在项目的受控目录中。
+
+```sh
+biomount project ingest --input examples/hybrid-discovery/plan.json --out app-case
+biomount --mode offline freeze --project app-case/project.json --store snapshots > app-receipt.json
+base=$(jq -r .directory app-receipt.json)
+biomount verify "$base" --expect "$(jq -r .snapshot_id app-receipt.json)"
+biomount --mode offline recheck "$base" --against current --out app-monitor
+```
+
+这个例子需要本地 chr21 参考和配套证据发布。仓库也附有可立即离线核验的真实 APP 证据包。包内 `evidence.json` 将 BioMCP 原始响应的 SHA-256 和指针连到核心生成的记录，`manifest.json` 列出来源条款。每周复查使用独立更新的 ClinVar、MANE、gnomAD 和 PubMed 发布，报告同时列出变化与覆盖缺口。详见[完整案例与定时器](examples/hybrid-discovery/README.md) 和 [hybrid-discovery SOP](biomount/skills/hybrid-discovery/SKILL.md)。
+
 ## 复核冻结后的证据
 
 `biomount recheck` 校验两个快照，逐条列出证据变化、方向、数据版本和原始记录摘要。`--against current` 先按基线的项目定义、用本地数据冻结出第二个快照。缺少本地覆盖、历史字段或可确认的身份时，报告会标为 `NOT_COMPARABLE`，计入待复核项。

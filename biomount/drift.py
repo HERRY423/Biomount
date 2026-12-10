@@ -41,6 +41,8 @@ class Pair:
 
     def emit(self, rule, evidence, a, b, *, status=None, direction=None, reason=None, **context):
         axis, source, material = RULES[rule]
+        if self.record.kind == "paper" and rule == "literature.retraction":
+            source = "pubmed-records"
         if source == "gnomad-sites" and context.get("stratum"):
             source += ":" + context["stratum"]
         versions = self.versions(source)
@@ -113,7 +115,7 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
     rule_hash = digest(json_bytes({"version": VERSION, "rules": RULES, "options": options, "implementation": dependencies}))
     drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "biomount": __version__}))
     items, unmatched, claims = [], [], []
-    for kind in ("gene", "variant", "protein", "literature"):
+    for kind in ("gene", "variant", "protein", "literature", "paper"):
         a, b = ([r for r in side.records if r.kind == kind] for side in (x, y))
         matched, missing, added = unique_matches(a, b, lambda r: r.keys())
         for old, new in matched:
@@ -130,6 +132,8 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
             elif old.data.get("status") == "local_miss" or new.data.get("status") == "local_miss":
                 pair.emit("entity.coverage", "entity.coverage", old.data.get("status", "recorded"), new.data.get("status", "recorded"),
                           status="NOT_COMPARABLE", reason="local evidence unavailable")
+            elif kind == "paper":
+                drift_compare.literature(pair)
             elif kind == "protein":
                 drift_compare.field(pair, "uniprot.sequence", "protein.sequence_sha256", old.protein_digest(), new.protein_digest(),
                                     status="IDENTITY_CHANGED")

@@ -36,7 +36,8 @@ GENE_SPANS = "gene-spans:GRCh38"
 PROVIDERS[GENE_SPANS] = "Ensembl REST"
 PROVIDERS["inciteful"] = "Inciteful"
 PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
-BULK_DATASETS = {"clinvar-variants"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
+PROVIDERS["pubmed-records"] = "NCBI PubMed"
+BULK_DATASETS = {"clinvar-variants", "pubmed-records"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
 DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"}
 URLS = {
     GENE_SPANS: "https://ftp.ensembl.org/pub/release-{release}/gtf/homo_sapiens/Homo_sapiens.GRCh38.{release}.chr.gtf.gz",
@@ -103,6 +104,8 @@ def _directory(name):
 
 
 def _source_filename(name):
+    if name == "pubmed-records":
+        return "source.xml"
     if name == "inciteful":
         return "source.json"
     if name == GENE_SPANS:
@@ -113,6 +116,9 @@ def _source_filename(name):
 
 
 def _build(name, raw, index, *, complete_release=False):
+    if name == "pubmed-records":
+        from .pubmed import build
+        return build(raw, index)
     if name == "clinvar-variants":
         from ..clinvar_variants import build
         return build(raw, index, complete_release=complete_release)

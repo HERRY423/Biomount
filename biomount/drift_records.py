@@ -234,7 +234,7 @@ class Side:
             kind, path = entry["kind"], entry["path"]
             if kind == "releases":
                 continue
-            if kind not in ("gene", "variant", "protein", "literature"):
+            if kind not in ("gene", "variant", "protein", "literature", "paper"):
                 raise ValueError("unrecognized frozen entity type")
             record = Record(self, kind, entry.get("identifier"), path, body(snap, path), i)
             self.records.append(record)

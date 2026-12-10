@@ -11,6 +11,7 @@
     biomount call TOOL --key value ... | 'JSON'   # run a tool directly, no 5 s deadline
     biomount call TOOL --wait SECONDS --key value   # bounded wait, exit 75 on timeout
     biomount read URI            # read a resource directly
+    biomount project ingest --input PLAN.json --out PROJECT_DIR
     biomount freeze --store DIR [--genes GENE ...]
     biomount recheck BASELINE --against SNAPSHOT_OR_current [--out DIR]
     biomount verify DIRECTORY [--expect SHA256]
@@ -153,6 +154,10 @@ def _main(cmd, argv, selected_project, prefix):
                 else:
                     stream.write(data.decode("utf-8", "replace"))
             return child.returncode
+
+    if cmd == "project":
+        from .discovery import command
+        return command(argv)
 
     if cmd == "audit":
         from .ledger import report

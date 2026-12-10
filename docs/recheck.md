@@ -41,7 +41,7 @@ biomount read --snapshot "frozen/$BASELINE" gene/HBB/record.json
 
 基因优先按 HGNC ID 对齐，其次使用稳定 Ensembl ID。等位基因在同一组装内优先按 VRS 对齐，其次使用已核对参考序列的规范化坐标。蛋白质在同一 accession 下比较序列字符的摘要。共享参考 accession 的 refget 摘要冲突时，命令返回 2。MANE Select 更换稳定转录本和 HGNC 改名属于身份变化，仅转录本版本号改变属于背景变化。
 
-ClinVar 的冲突分类单独处理。P → LP 和 VUS → LP 分别沿致病性轴下降和上升。P/LP 等复合分类保留范围，重叠范围之间的变化不赋予升降方向。Inciteful 本地记录中已知的撤稿标记从 false 变为 true 时，报告 `CONTRADICTED`。同一 gnomAD 数据集和组装内，频率按外显子组、基因组或联合统计分别比较。完整区域内确认未收录的等位基因用 `absent` 表示，覆盖不足的切片产生 `NOT_COMPARABLE`。
+ClinVar 的冲突分类单独处理。P → LP 和 VUS → LP 分别沿致病性轴下降和上升。P/LP 等复合分类保留范围，重叠范围之间的变化不赋予升降方向。已选的 Inciteful 网络或独立的 PubMed 本地发布出现已知撤稿标记从 false 变为 true 时，报告 `CONTRADICTED`。单篇论文在项目的 `papers` 中按 PMID 选择，用 `biomount data install pubmed-records --input PubmedArticleSet.xml --release TAG --source-url URL` 安装独立发布。识别原论文的 `Retracted Publication` 和 `RetractionIn`，同时区分撤稿通知本身的 `RetractionOf`。同一 gnomAD 数据集和组装内，频率按外显子组、基因组或联合统计分别比较。完整区域内确认未收录的等位基因用 `absent` 表示，覆盖不足的切片产生 `NOT_COMPARABLE`。
 
 样本衍生项目的报告继承 `contains_sample_data`。实体用编号，记录用 `sha256:<摘要>` 引用。将该引用传给 `biomount read --snapshot <目录>` 即可在本地定位原文。变异级记录支持通过报告中的 JSON Pointer 找到具体行。旧快照的指针指向所列 `source_sha256` 对应的归档提取文件。含有样本输入的对照快照仍需按原项目的访问权限保存。
 

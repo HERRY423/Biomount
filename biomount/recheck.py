@@ -221,7 +221,7 @@ def run(args):
             if current is None:
                 if snapshot.manifest.get("sample_inputs_redacted"):
                     raise ValueError("a redacted project cannot be refrozen; supply a second verified snapshot")
-                project = Project.parse(body(snapshot, "project.json"))
+                project = Project.parse(body(snapshot, "project.json"), source_root=snapshot.root)
                 key = json_bytes(project.spec())
                 if key not in frozen:
                     target = out / "snapshots"

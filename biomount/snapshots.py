@@ -113,6 +113,22 @@ class Snapshot:
                     entities[path] = entity_identity(kind, record["identifier"], json.loads(self.read(path)[1]))
             if self.manifest["entities"] != entities:
                 raise ValueError("snapshot entity identities disagree with frozen evidence")
+        spec = json.loads(self.read("project.json")[1])
+        if spec.get("discovery_sha256"):
+            from . import discovery
+            raw = self.read("discovery.json")[1]
+            if digest(raw) != spec["discovery_sha256"]:
+                raise ValueError("snapshot discovery receipt digest mismatch")
+            receipt = json.loads(raw)
+            if receipt.get("format") != discovery.RECEIPT_FORMAT or receipt.get("assembly") != spec["assembly"]:
+                raise ValueError("invalid frozen discovery receipt")
+            for source in receipt["sources"]:
+                h = source["sha256"]
+                if self.files.get(f"sources/{h}.bin", {}).get("sha256") != h:
+                    raise ValueError("missing frozen discovery source")
+                discovery.verify_source(source, self.read(f"sources/{h}.bin")[1], spec["assembly"])
+            if index.get("discovery_links") != discovery.links(receipt, index):
+                raise ValueError("frozen discovery links disagree with project evidence")
         if "alleles" in index:
             records = index["records"]
             if {r["path"] for r in records} != set(self.manifest["evidence"]):
@@ -202,7 +218,8 @@ class SnapshotWriter:
 
 def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False, allow_local_miss=False,
            record_cache=None):
-    with policy.mount(mode="private" if redact_sample else None, project=project):
+    mode = "offline" if project and project.discovery_sha256 else ("private" if redact_sample else None)
+    with policy.mount(mode=mode, project=project):
         return _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss, record_cache)
 
 
@@ -267,19 +284,22 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
     store.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=store, prefix=".freeze-") as tmp:
         stage = Path(tmp) / "tree"
-        stage.mkdir()
+        stage.mkdir(mode=0o700 if project.discovery_sha256 or project.sample_derived or redact_sample else 0o755)
         writer = SnapshotWriter(stage)
         spec = {"format": "biomount.redacted-project.v1", "assembly": project.assembly} if redact_sample else project.spec()
         writer.put("project.json", json_bytes(spec), JSON)
         redacted_records = []
         evidence, versions, record_versions, names = {}, {}, {}, set()
+        if project.discovery_sha256 and not redact_sample:
+            from . import discovery
+            names.update(discovery.capture(project, writer))
         observed_alleles, entities, cache_entries = {}, {}, {}
         # The caller owns this cache for one batch with immutable release selection.
         # Separate privacy scopes even when two projects select the same public ID.
         scope = (project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
         for kind, key, files in project.groups():
             if redact_sample:
-                if kind in ("releases", "literature"):
+                if kind in ("releases", "literature", "paper"):
                     continue
                 ctx = start_call(None, tool="freeze")
                 value = acquire(kind, key, project.assembly)
@@ -323,6 +343,9 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
                 body = json.loads((stage / record).read_bytes())
                 entities[record] = entity_identity(kind, key, body)
         index = {"records": redacted_records} if redact_sample else project.evidence_index(observed_alleles)
+        if project.discovery_sha256 and not redact_sample:
+            receipt = json.loads((stage / "discovery.json").read_bytes())
+            index["discovery_links"] = discovery.links(receipt, index)
         writer.put("evidence.json", json_bytes(index), JSON)
         for skill in ([] if redact_sample else SKILLS):
             for item in skill["files"]:

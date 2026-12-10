@@ -66,6 +66,8 @@ def entity_identity(kind, key, value):
                 return {k: r[k] for k in ("vrs_id", "spdi", "refget") if r.get(k)}
     if kind == "protein":
         return {"accession": key}
+    if kind == "paper":
+        return {"pmid": key}
     if kind == "literature":
         return {"network": key}
     return {}

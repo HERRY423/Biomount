@@ -1,0 +1,62 @@
+name: Weekly public APP evidence monitor
+
+on:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-app-evidence-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CASE: examples/hybrid-discovery
+      VEP_REV: 2beada0d57ca6234f467b14a6c60280f4a082717
+      IMAGE: ensemblorg/ensembl-vep@sha256:ff3c7e20d68e7e499c0bd79d398c7c121465db65f311ee87df425b2b600b853e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch fixed public inputs for APP
+        run: |
+          python "$CASE/refresh.py" --out "$RUNNER_TEMP/current-inputs"
+          curl -fsSL --retry 3 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_000021.9&rettype=fasta&retmode=text' -o "$RUNNER_TEMP/chr21.fa"
+          curl -fsSL --retry 3 "https://codeload.github.com/Ensembl/ensembl-vep/tar.gz/$VEP_REV" -o "$RUNNER_TEMP/vep.tgz"
+          tar -xzf "$RUNNER_TEMP/vep.tgz" -C "$RUNNER_TEMP" "ensembl-vep-$VEP_REV/t/testdata/cache"
+          docker pull "$IMAGE"
+      - name: Verify the fixed baseline and compare local releases with networking disabled
+        run: |
+          (cd "$CASE" && sha256sum -c SHA256SUMS)
+          tar -xzf "$CASE/baseline.tar.gz" -C "$RUNNER_TEMP"
+          base=$(cat "$CASE/baseline.id")
+          py=$(command -v python)
+          work="$RUNNER_TEMP/app-case"
+          mkdir -p "$work"
+          sudo unshare --net -- "$py" "$CASE/prepare.py" --work "$work" --reference "$RUNNER_TEMP/chr21.fa" \
+            --cache-dir "$RUNNER_TEMP/ensembl-vep-$VEP_REV/t/testdata/cache" --inputs "$RUNNER_TEMP/current-inputs"
+          sudo unshare --net -- "$py" -m biomount --mode offline verify "$RUNNER_TEMP/$base" --expect "$base"
+          rc=0
+          sudo unshare --net -- env BIOMOUNT_DATA_DIR="$work/data" BIOMOUNT_CACHE_DIR="$work/cache" \
+            BIOMOUNT_EGRESS_LEDGER="$work/egress.jsonl" "$py" -m biomount --mode offline recheck "$RUNNER_TEMP/$base" \
+            --against current --out "$work/monitor" --fail-on changed,contradicted,identity,withdrawn || rc=$?
+          if [ "$rc" -le 1 ]; then
+            sudo cp -R "$work/monitor" "$RUNNER_TEMP/public-report"
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report"
+            cat "$RUNNER_TEMP/public-report/DRIFT.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: public-app-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-report
+          if-no-files-found: warn
+          retention-days: 90

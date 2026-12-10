@@ -1,0 +1,58 @@
+{
+  "format": "biomount.discovery.v1",
+  "project": {
+    "name": "app-familial-alzheimer",
+    "assembly": "GRCh38",
+    "frequency_thresholds": {
+      "default": {
+        "PM2": "below:0.0001"
+      }
+    }
+  },
+  "sources": [
+    {
+      "file": "explore/gene.json",
+      "providers": [
+        "BioMCP",
+        "MyGene.info"
+      ],
+      "select": [
+        {
+          "kind": "gene",
+          "pointer": "/results/0/symbol"
+        }
+      ],
+      "operation": "biomcp search gene APP --limit 1 --json",
+      "version": "0.9.3"
+    },
+    {
+      "file": "explore/papers.json",
+      "providers": [
+        "BioMCP",
+        "NCBI PubMed"
+      ],
+      "select": [
+        {
+          "kind": "paper",
+          "pointer": "/results/4/pmid"
+        }
+      ],
+      "operation": "biomcp search article 'amyloid precursor protein gene AND familial' --year-min 1991 --year-max 1991 --source pubmed --limit 25 --ranking-mode lexical --json",
+      "version": "0.9.3"
+    },
+    {
+      "file": "explore/clinvar.json",
+      "providers": [
+        "NCBI ClinVar"
+      ],
+      "select": [
+        {
+          "kind": "variant",
+          "pointer": "/result/18088/variation_set/0/canonical_spdi"
+        }
+      ],
+      "operation": "NCBI E-utilities esummary, db=clinvar, id=18088, retmode=json",
+      "version": "VCV000018088.62"
+    }
+  ]
+}

@@ -14,3 +14,7 @@ HGNC	HGNC	https://www.genenames.org/about/license/	Credit HGNC and preserve its 
 UCSC Genome Browser	UCSC Genome Browser	https://genome.ucsc.edu/license/	Identify the assembly, interval and UCSC Genome Browser data source.
 RefSeq	RefSeq	https://www.ncbi.nlm.nih.gov/home/about/policies/	Retain the versioned RefSeq accession and reference sequence digest.
 MANE	MANE	https://www.ncbi.nlm.nih.gov/refseq/MANE/	Credit the NCBI and EMBL-EBI MANE collaboration and identify the MANE release.
+BioMCP	BioMCP	https://github.com/genomoncology/biomcp	Identify the BioMCP version. The original data providers retain their respective attribution and use terms.
+OncoKB	OncoKB	https://www.oncokb.org/terms	Retain Memorial Sloan Kettering Cancer Center attribution and check the terms of your OncoKB license before sharing.
+ClinicalTrials.gov	ClinicalTrials.gov	https://clinicaltrials.gov/about-site/terms-conditions	Retain the NCT identifier and credit the record submitter and ClinicalTrials.gov.
+openFDA	openFDA	https://open.fda.gov/terms/	Retain the FDA source and dataset date. Review applicable terms for contributed content.

@@ -65,10 +65,14 @@ class Project:
 
     drift: dict = field(default_factory=dict)
 
+    papers: tuple = ()
+    discovery_sha256: str | None = None
+    source_root: Path | None = field(default=None, compare=False, repr=False)
+
     @classmethod
-    def parse(cls, spec):
+    def parse(cls, spec, *, source_root=None):
         from .drift_schema import PROJECT_FIELDS, settings
-        fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature"}
+        fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature", "papers", "discovery_sha256"}
         if not isinstance(spec, dict) or set(spec) - fields - PROJECT_FIELDS or spec.get("format") != PROJECT_FORMAT:
             raise ValueError(f"expected {PROJECT_FORMAT} and known project fields")
         name, assembly = spec.get("name"), spec.get("assembly")
@@ -89,24 +93,35 @@ class Project:
         if not isinstance(literature, list):
             raise ValueError("literature must be an array of network names")
         literature = tuple(sorted({network_name(value) for value in literature}))
-        if not any(selections) and not literature:
-            raise ValueError("a project must select at least one gene, variant, protein or literature network")
+        from .local.pubmed import pmid
+        papers = spec.get("papers", [])
+        if not isinstance(papers, list):
+            raise ValueError("papers must be a list of PMIDs")
+        papers = tuple(sorted({pmid(value) for value in papers}))
+        discovery = spec.get("discovery_sha256")
+        if discovery is not None and (not isinstance(discovery, str) or not re.fullmatch("[0-9a-f]{64}", discovery)):
+            raise ValueError("invalid discovery receipt SHA-256")
+        if not any(selections) and not literature and not papers:
+            raise ValueError("a project must select at least one gene, variant, protein, paper or literature network")
         from .policy import mode_name
         privacy = mode_name(spec.get("privacy", "open"))
         sample = spec.get("sample_derived", [])
-        if not isinstance(sample, list) or any(k not in ("genes", "variants", "proteins", "literature") for k in sample):
-            raise ValueError("sample_derived must list genes, variants, proteins or literature")
+        if not isinstance(sample, list) or any(k not in ("genes", "variants", "proteins", "literature", "papers") for k in sample):
+            raise ValueError("sample_derived must list genes, variants, proteins, literature or papers")
         public = spec.get("allow_public_ids", False)
         if not isinstance(public, bool):
             raise ValueError("allow_public_ids must be a boolean")
-        return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature, settings(spec))
+        return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature, settings(spec),
+                   papers, discovery, source_root)
 
     @classmethod
     def load(cls, path):
-        return cls.parse(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+        path = Path(path).resolve()
+        return cls.parse(json.loads(path.read_text(encoding="utf-8-sig")), source_root=path.parent)
 
     def spec(self):
-        return {**self.drift, **({"privacy": self.privacy} if self.privacy != "open" else {}),
+        return {**self.drift, **({"papers": list(self.papers)} if self.papers else {}),
+                **({"discovery_sha256": self.discovery_sha256} if self.discovery_sha256 else {}), **({"privacy": self.privacy} if self.privacy != "open" else {}),
                 **({"sample_derived": list(self.sample_derived)} if self.sample_derived else {}),
                 **({"allow_public_ids": True} if self.allow_public_ids else {}),
                 **({"literature": list(self.literature)} if self.literature else {}),
@@ -140,6 +155,8 @@ class Project:
         for accession in self.proteins:
             base = f"protein/{accession}/"
             yield "protein", accession, {base + "sequence.fasta": "text/x-fasta", base + "evidence.json": JSON}
+        for ident in self.papers:
+            yield "paper", ident, {f"paper/{ident}/record.json": JSON}
         from .local.literature import MIME
         for name in self.literature:
             base = f"literature/{name}/"
@@ -168,6 +185,8 @@ class Project:
 
     def list_resources(self):
         files = {"project.json": JSON, "evidence.json": JSON, "status.json": JSON}
+        if self.discovery_sha256:
+            files["discovery.json"] = JSON
         from .local.catalog import current_catalog
         if current_catalog() and self.assembly == "GRCh38":
             files.update({f"gene/{sym}/live.json": JSON for sym in self.genes})
@@ -189,6 +208,9 @@ class Project:
             return JSON, json_bytes(_status()).decode()
         if path == "project.json":
             return JSON, json_bytes(self.spec()).decode()
+        if path == "discovery.json" and self.discovery_sha256:
+            from .discovery import read_receipt
+            return JSON, read_receipt(self)[0].decode("utf-8")
         if path == "evidence.json":
             return JSON, json_bytes(self.evidence_index()).decode()
         from .local import catalog
@@ -228,6 +250,9 @@ class Project:
 
 
 def acquire(kind, key, assembly):
+    if kind == "paper":
+        from .local.pubmed import record
+        return record(key)
     if kind == "gene":
         from .local import catalog, pinned
         path = catalog.current_catalog() if assembly == "GRCh38" and not pinned() else None

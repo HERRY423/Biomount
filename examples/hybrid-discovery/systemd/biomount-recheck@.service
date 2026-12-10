@@ -1,0 +1,10 @@
+[Unit]
+Description=Offline Biomount evidence recheck for %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/biomount/monitors/%i.env
+UMask=0077
+ExecStartPre=/usr/bin/env biomount --mode offline verify ${BASELINE} --expect ${BASELINE_SHA256}
+ExecStart=/usr/bin/env biomount --mode offline recheck ${BASELINE} --against current --out %h/.local/state/biomount/recheck/%i
+SuccessExitStatus=1
