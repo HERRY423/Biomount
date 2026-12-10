@@ -16,7 +16,7 @@ jobs:
       - name: Install FUSE dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fuse3 libfuse3-dev libssl-dev pkg-config
+          sudo apt-get install -y fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
           test -c /dev/fuse
       - name: Build pinned mcpfs
         run: bash scripts/install_mcpfs.sh
@@ -24,13 +24,20 @@ jobs:
         run: python3 tests/fuse_smoke.py
       - name: Exercise a named BioMCP peer and subscription invalidation
         run: |
-          python3 -m venv "$RUNNER_TEMP/biomcp-peer"
-          "$RUNNER_TEMP/biomcp-peer/bin/pip" install biomcp-cli==0.9.3
-          export PATH="$RUNNER_TEMP/biomcp-peer/bin:$PATH"
+          # A user namespace cannot override DAC on the runner's private checkout or venv.
+          fixture=$(mktemp -d /tmp/biomount-fuse-XXXXXX)
+          trap 'sudo rm -rf -- "$fixture"' EXIT
+          git archive HEAD | tar -x -C "$fixture"
+          /usr/bin/python3 -m venv "$fixture/peer"
+          "$fixture/peer/bin/pip" install biomcp-cli==0.9.3
+          install -m 755 third_party/mcpfs/target/release/mcpfs-fusefs "$fixture/peer/bin/"
+          export PATH="$fixture/peer/bin:$PATH" MCPFS_FUSEFS="$fixture/peer/bin/mcpfs-fusefs"
+          cd "$fixture"
           if unshare -Urn true; then
             unshare -Urnm python3 tests/fuse_smoke.py --federation
           else
-            sudo env PATH="$PATH" unshare --net -- python3 tests/fuse_smoke.py --federation
+            sudo chown -hR root:root "$fixture"
+            sudo env PATH="$PATH" MCPFS_FUSEFS="$MCPFS_FUSEFS" unshare --mount --net -- python3 tests/fuse_smoke.py --federation
           fi
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs

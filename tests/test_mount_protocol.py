@@ -227,6 +227,14 @@ def test_gateway_audits_before_forwarding_and_discards_opaque_input(tmp_path, mo
     assert child.stdin.getvalue() == before
 
 
+def test_gateway_reports_unavailable_child_without_traceback(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(CONFIG, "ledger_path", str(tmp_path / "egress.jsonl"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"id":1,"method":"ping"}\n'))
+    # This stand-in exits before the initial protocol reply.
+    assert peer_proxy.main(["offline", "local", "/bin/false", "peer"]) == 1
+    assert "disconnected" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("rows, expected", [
     ([("first", "", 0, "HIGH"), ("canonical", "", 1, "HIGH"), ("mane", "NM_1", 0, "LOW")], "mane"),
     ([("first", "", "NO", "HIGH"), ("canonical", "", 1, "LOW")], "canonical"),

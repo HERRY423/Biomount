@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from itertools import count
 
 from . import ledger, policy
@@ -148,9 +149,15 @@ def main(argv):
                 reply = gateway.exchange(message, child)
                 if reply is not None:
                     _write(sys.stdout, reply)
+        except (EOFError, BrokenPipeError):
+            print(f"biomount: stdio peer {name} disconnected; check that its executable and dependencies "
+                  "are accessible inside the network namespace", file=sys.stderr)
+            return 1
         finally:
-            child.stdin.close()
-            child.terminate()
+            with suppress(BrokenPipeError):
+                child.stdin.close()
+            if child.poll() is None:
+                child.terminate()
             try:
                 child.wait(timeout=3)
             except subprocess.TimeoutExpired:
@@ -159,4 +166,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    raise SystemExit(main(sys.argv[1:]))
