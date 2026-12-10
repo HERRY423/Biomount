@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
-from . import __version__, policy, scientific
+from . import __version__, execution, policy, scientific
 from .config import CONFIG
 from .fetch import LocalMiss, NotFound, start_call
 from .drift_capture import enrich, entity_identity
@@ -53,6 +53,17 @@ def _observed_versions(lock, by_record):
                     raise ValueError(f"inconsistent provider version during freeze: {name}")
         if not archived and versions.get("local_vep") is not None and versions["local_vep"] != lock["vep"]:
             raise ValueError("VEP record differs from project release lock")
+        if not archived and "analysis_rules" in lock:
+            cv_key = "registered_clinvar_counts_sha256" if "clinvar" in versions.get("datasets", {}) else "clinvar_counts_source_sha256"
+            for field, key in (("gene_catalog_sha256", "gene_catalog_sha256"), ("layer0_snapshot_id", "layer0_snapshot_id"),
+                               ("clinvar_variant_summary_tsv_sha256", cv_key)):
+                if field in versions and versions[field] != lock.get(key):
+                    raise ValueError(f"{field} differs from project release lock")
+            if "local_gene_catalog_sha256" in versions:
+                files = versions.get("datasets", {}).get("hgnc", {}).get("files", {})
+                hgnc = next(iter(files.values())).removeprefix("sha256:") if files else lock["fallback_gene_table_sha256"]
+                if versions["local_gene_catalog_sha256"] != hgnc:
+                    raise ValueError("gene identity source differs from project release lock")
         if versions.get("reference_assembly", lock["assembly"]) != lock["assembly"]:
             raise ValueError("record assembly differs from project release lock")
         for prior in versions.get("layer0_record_versions", {}).values():
@@ -156,8 +167,21 @@ class Snapshot:
             entities = {}
             for record in index["records"]:
                 kind, path = record["kind"], record["path"]
+                value = json.loads(self.read(path)[1])
+                if lock and "analysis_rules" in lock:
+                    if kind == "releases" and "datasets" in value and value["datasets"] != lock["datasets"]:
+                        raise ValueError("releases.json disagrees with the project release lock")
+                    if kind == "variant":
+                        from .variants import parse_edit
+                        contig = parse_edit(record["identifier"], lock["assembly"]).contig
+                        for row in value.get("results", []):
+                            if row.get("normalization_status") == "normalized":
+                                accession = (row.get("spdi") or "").partition(":")[0]
+                                if (accession != contig.accession or row.get("refget") != contig.refget
+                                        or lock["reference_sequences"].get(accession) != contig.refget):
+                                    raise ValueError("variant refget differs from project release lock")
                 if kind != "releases":
-                    entities[path] = entity_identity(kind, record["identifier"], json.loads(self.read(path)[1]))
+                    entities[path] = entity_identity(kind, record["identifier"], value)
             if self.manifest["entities"] != entities:
                 raise ValueError("snapshot entity identities disagree with frozen evidence")
         spec = json.loads(self.read("project.json")[1])
@@ -198,9 +222,23 @@ class Snapshot:
             if index["alleles"] != expected:
                 raise ValueError("variant alias index does not match frozen evidence")
         if "scientific_content_sha256" in self.manifest or "scientific_format" in self.manifest:
+            science, observations = scientific.content_ids(spec, index, lambda p: self.read(p)[1])
             if (self.manifest.get("scientific_format") != scientific.FORMAT
-                    or self.scientific_id() != self.manifest.get("scientific_content_sha256")):
+                    or science != self.manifest.get("scientific_content_sha256")):
                 raise ValueError("scientific content digest mismatch")
+        modern = {"execution", "execution_digest", "evidence_format", "evidence_digest"}
+        if modern.intersection(self.manifest) or (lock and "analysis_rules" in lock):
+            descriptor = self.manifest.get("execution", {})
+            if (not lock or spec.get("assembly") != lock["assembly"] or "entities" not in self.manifest or "alleles" not in index
+                    or lock.get("analysis_rules", {}).get("settings_sha256") != execution.options_digest(spec)
+                    or descriptor.get("format") != execution.FORMAT or descriptor.get("biomount") != self.manifest["biomount_version"]
+                    or descriptor.get("data_origin") != self.manifest["data_origin"]
+                    or descriptor.get("release_lock_sha256") != self.manifest["release_lock_sha256"]
+                    or execution.digest(descriptor) != self.manifest.get("execution_digest")):
+                raise ValueError("execution descriptor differs from the locked run")
+            if (self.manifest.get("scientific_format") != scientific.FORMAT or self.manifest.get("evidence_format") != scientific.EVIDENCE_FORMAT
+                    or observations != self.manifest.get("evidence_digest")):
+                raise ValueError("evidence digest mismatch")
         return self.id
 
     def scientific_id(self):
@@ -209,13 +247,21 @@ class Snapshot:
         return scientific.content_id(spec, index, lambda p: self.read(p)[1])
 
     def identifiers(self):
+        spec = json.loads(self.read("project.json")[1])
+        index = json.loads(self.read("evidence.json")[1])
+        science, evidence = scientific.content_ids(spec, index, lambda p: self.read(p)[1])
         return {"snapshot_id": self.id, "scientific_format": scientific.FORMAT,
-                "scientific_content_sha256": self.scientific_id()}
+                "scientific_content_sha256": science, "evidence_format": scientific.EVIDENCE_FORMAT,
+                "evidence_digest": evidence, "execution_format": self.manifest.get("execution", {}).get("format"),
+                "execution_digest": self.manifest.get("execution_digest")}
 
     def compare_content(self, other):
         left, right = self.identifiers(), other.identifiers()
         a, b = left["scientific_content_sha256"], right["scientific_content_sha256"]
+        ex, ey = left["execution_digest"], right["execution_digest"]
         return {"left": left, "right": right, "archive_equal": self.id == other.id,
+                "evidence_equal": left["evidence_digest"] == right["evidence_digest"] if a and b else None,
+                "execution_equal": ex == ey if ex and ey else None,
                 "scientific_content_equal": a == b if a is not None and b is not None else None}
 
     def list_resources(self):
@@ -283,7 +329,7 @@ class SnapshotWriter:
 
 
 def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False, allow_local_miss=False,
-           record_cache=None):
+           record_cache=None, use=None):
     if project is None:
         project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
     elif genes is not None:
@@ -293,12 +339,12 @@ def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=F
         project = replace(project)
     mode = "offline" if project.discovery_sha256 else ("private" if redact_sample else None)
     with policy.mount(mode=mode, project=project):
-        return _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache)
+        return _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use)
 
 
-def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache):
+def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use):
     from .local import _stamp, catalog, load, pin_releases, pointer_stamps
-    from .local.vep import pin_workers, provenance as worker_provenance
+    from .local.vep import freeze_stamp, pin_workers, provenance as worker_provenance
     from .local_knowledge import pin_inputs
     from .variants import parse_edit
 
@@ -311,7 +357,7 @@ def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss,
         # writer lock over the project or requiring write access to a read-only store.
         for _ in range(3):
             before = pointer_stamps(pointers)
-            versions = pins.enter_context(pin_releases({}, current_only=False))
+            versions = pins.enter_context(pin_releases(use or {}, current_only=bool(use)))
             workers = pins.enter_context(pin_workers([project.assembly] if project.variants else []))
             path = pins.enter_context(catalog.pin(versions))
             if before == pointer_stamps(pointers):
@@ -320,22 +366,30 @@ def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss,
         else:
             raise ValueError("local release selections kept changing while acquiring the project lock")
         legacy = pins.enter_context(pin_inputs())
+        worker = workers.get(project.assembly) if project.variants else None
+        worker_stamp = freeze_stamp(worker) if worker else None
         contigs = {parse_edit(v, project.assembly).contig for v in project.variants}
         # The optional standalone counts database predates immutable release directories.
         # Check its inode and timestamps across acquisition before publishing any bytes.
         legacy_path = Path(CONFIG.clinvar_index) if CONFIG.clinvar_index and project.genes else None
         legacy_stamp = _stamp(legacy_path) if legacy_path else None
         lock = {"format": "biomount.release-lock.v1", "assembly": project.assembly,
+                "analysis_rules": execution.rules(project.spec()),
                 "reference_sequences": {c.accession: c.refget for c in contigs},
                 "datasets": {k: load(k, tag).version for k, tag in versions.items()},
-                "vep": worker_provenance(workers[project.assembly]) if project.variants and workers.get(project.assembly) else None,
+                "vep": worker_provenance(worker) if worker else None,
                 "gene_catalog_sha256": path.stem if path else None, **legacy}
-        if legacy_path:
+        if legacy_path or ("clinvar" in versions and project.genes):
             from .clinvar_index import source_digest
+        if "clinvar" in versions and project.genes:
+            lock["registered_clinvar_counts_sha256"] = source_digest(load("clinvar", versions["clinvar"]).index)
+        if legacy_path:
             lock["clinvar_counts_source_sha256"] = source_digest(legacy_path)
         def check_inputs():
             if legacy_path and _stamp(legacy_path) != legacy_stamp:
                 raise ValueError("standalone ClinVar index changed during freeze")
+            if worker and freeze_stamp(worker) != worker_stamp:
+                raise ValueError("local VEP inputs changed during freeze")
         return _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs)
 
 
@@ -471,12 +525,16 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
                     "skills": [] if redact_sample else list_skills(), "files": writer.files}
         check_inputs()
         lock = {**lock, "observed": _observed_versions(lock, redacted_versions if redact_sample else record_versions)}
+        manifest["release_lock_sha256"] = digest(json_bytes(lock))
         if not redact_sample:
             manifest["release_lock"] = lock
             manifest["entities"] = entities
             manifest["scientific_format"] = scientific.FORMAT
-            manifest["scientific_content_sha256"] = scientific.content_id(spec, index, lambda p: safe_path(stage, p).read_bytes())
-        manifest["release_lock_sha256"] = digest(json_bytes(lock))
+            manifest["evidence_format"] = scientific.EVIDENCE_FORMAT
+            manifest["scientific_content_sha256"], manifest["evidence_digest"] = scientific.content_ids(
+                spec, index, lambda p: safe_path(stage, p).read_bytes())
+            manifest["execution"] = execution.capture(manifest["release_lock_sha256"], data_origin, allow_local_miss)
+            manifest["execution_digest"] = execution.digest(manifest["execution"])
         if redact_sample:
             manifest["sample_inputs_redacted"] = True
         if project.sample_derived or redact_sample:
@@ -505,5 +563,6 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
         temp_receipt.write_bytes(json_bytes(capture))
         temp_receipt.replace(receipt)
     return {"snapshot_id": identifier, "scientific_content_sha256": manifest.get("scientific_content_sha256"),
+            "evidence_digest": manifest.get("evidence_digest"), "execution_digest": manifest.get("execution_digest"),
             "release_lock_sha256": manifest["release_lock_sha256"], "directory": str(target), "receipt": str(receipt),
             "source_providers": sorted(manifest["source_notices"])}

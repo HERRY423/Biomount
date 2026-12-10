@@ -1,9 +1,8 @@
 """Deterministic, direction-aware comparison of two independently verified snapshots."""
 
 from collections import Counter, defaultdict
-from importlib import resources
 
-from . import __version__, drift_compare
+from . import __version__, drift_compare, execution
 from .drift_records import Side, body, unique_matches
 from .drift_schema import RULES, STATUSES, VERSION, settings
 from .projects import json_bytes
@@ -109,10 +108,8 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
     if x.assembly == y.assembly and any(x.references[k] != y.references[k] for k in x.references.keys() & y.references.keys()):
         raise ValueError("reference refget digest mismatch between snapshots")
     options = {**settings(x.spec), "material_gene_counts": material_gene_counts}
-    files = resources.files("biomount")
-    dependencies = {f: digest((files / f).read_text(encoding="utf-8").encode("utf-8")) for f in (
-        "drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py", "scientific.py", "data/clinvar-review-stars.v1.tsv")}
-    rule_hash = digest(json_bytes({"version": VERSION, "rules": RULES, "options": options, "implementation": dependencies}))
+    rule_hash = digest(json_bytes({"version": VERSION, "rules": RULES, "options": options,
+                                   "implementation": execution.implementation().rules_sha256}))
     drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "biomount": __version__}))
     items, unmatched, claims = [], [], []
     for kind in ("gene", "variant", "protein", "literature", "paper"):
@@ -163,6 +160,7 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
             "baseline": {"snapshot_id": baseline.id, "data_versions": _source_versions(x)},
             "current": {"snapshot_id": current.id, "data_versions": _source_versions(y)},
             "archive_equal": equality["archive_equal"], "scientific_content_equal": equality["scientific_content_equal"],
+            "evidence_equal": equality["evidence_equal"], "execution_equal": equality["execution_equal"],
             "rules": {"version": VERSION, "sha256": rule_hash}, "contains_sample_data": bool(private),
             "summary": {"material": sum(i["material"] for i in items), "by_status": {k: counts[k] for k in STATUSES}},
             "items": items, "unmatched": unmatched, **({"claims": claims, "claim_summary": dict(by_claim)} if options.get("claims") else {})}

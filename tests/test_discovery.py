@@ -69,6 +69,39 @@ def test_inline_build_cannot_override_source_or_enclosing_object(tmp_path):
         discovery.verify_source(source, raw, "GRCh38")
 
 
+def test_all_explicit_assembly_declarations_before_freeze(tmp_path):
+    allele = "11-5227002-T-A"
+    value = "hg38:" + allele
+    rows = [
+        {"genome_build": "GRCh37", "id": allele},
+        {"genome_build": "GRCh37", "id": value},
+        {"genome_build": "GRCh37", "id": "hg19:" + allele},
+        {"genome_build": "GRCh38.p14", "id": value},
+        {"id": value, "canonical_spdi": "NC_000011.9:5227001:T:A"},
+        {"id": "hg19:" + allele, "canonical_spdi": "NC_000011.10:5227001:T:A"},
+        {"id": value, "sequence_accession": "NC_000001.11"},
+        {"id": value, "source_build": "hg19"}]
+    choices = [{"kind": "variant", "pointer": f"/{i}/id"} for i in range(len(rows))]
+    choices[5]["pointer"] = "/5/canonical_spdi"
+    choices[-1]["assembly_pointer"] = "/7/source_build"
+    plan, raw = write_plan(tmp_path, rows, {"select": choices})
+    result = discovery.ingest(plan, tmp_path / "project")
+    assert result["alleles"] == 1 and result["unresolved"] == 7
+    project = Project.load(result["project"])
+    snap = Snapshot(snapshots.freeze(tmp_path / "store", project=project)["directory"])
+    assert snap.verify() == snap.id
+    source, = json.loads(snap.read("discovery.json")[1])["sources"]
+    accepted, = [c for c in source["candidates"] if c["status"] == "selected"]
+    assert accepted["pointer"] == "/3/id"
+    for i in (0, 1, 2, 4, 5, 6, 7):
+        source["candidates"] = [{**accepted, **choices[i]}]
+        with pytest.raises(ValueError):
+            discovery.verify_source(source, raw, "GRCh38")
+    source["candidates"] = [{**accepted, "refget": "SQ.wrong"}]
+    with pytest.raises(ValueError, match="reference"):
+        discovery.verify_source(source, raw, "GRCh38")
+
+
 def test_raw_bytes_portable_snapshot_and_redaction(tmp_path):
     public = {"results": [{"pmid": "1671712"}], "notes": "sensitive discovery marker"}
     body = {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": json.dumps(public)}]}}

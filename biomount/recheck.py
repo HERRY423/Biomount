@@ -21,7 +21,7 @@ from .drift import compare_verified
 from .drift_records import body
 from .drift_schema import STATUSES
 from .fetch import Pending
-from .local import _hash, pin_releases
+from .local import _hash, pin_releases, release_overrides
 from .local.vep import pin_workers
 from .projects import Project, json_bytes
 from .snapshots import Snapshot, freeze
@@ -184,12 +184,7 @@ def run(args):
         fail = {aliases.get(k, k) for k in (v.strip().upper() for v in opts.fail_on.split(","))}
         if fail - set(STATUSES):
             raise ValueError("unknown --fail-on status")
-    pins = {}
-    for entry in opts.use:
-        name, sep, tag = entry.partition("=")
-        if not sep or not tag or name in pins:
-            raise ValueError("--use requires a distinct DATASET=RELEASE")
-        pins[name] = tag
+    pins = release_overrides(opts.use)
     if pins and opts.against != "current":
         raise ValueError("--use requires --against current")
     out = opts.out.resolve()
@@ -235,6 +230,7 @@ def run(args):
             if not opts.only_material or report["summary"]["material"] or not opts.store:
                 summary.append({"baseline": snapshot.id, "current": current.id, "drift_id": report["drift_id"],
                                 "archive_equal": report["archive_equal"], "scientific_content_equal": report["scientific_content_equal"],
+                                "evidence_equal": report["evidence_equal"], "execution_equal": report["execution_equal"],
                                 "material": report["summary"]["material"], "directory": str(directory)})
             blocked |= any(i["material"] and i["status"] in fail for i in report["items"])
     if opts.store:

@@ -82,7 +82,8 @@ class NotFound(UpstreamError):
 class LocalMiss(UpstreamError):
     """Coverage gap in the local knowledge base, independent of biology."""
 
-    def __init__(self, message="No local evidence covers this request."):
+    def __init__(self, message="No local evidence covers this request.", *, coverage=None):
+        self.coverage = coverage
         super().__init__("BIOMOUNT_LOCAL_MISS: " + message)
 
 

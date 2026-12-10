@@ -92,7 +92,10 @@ def _call_tool(name, arguments, deadline, project):
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "policy_denied",
                 "mode": exc.mode, "input_class": exc.input_class}}
     except LocalMiss as exc:
-        return {**_tool_error(str(exc)), "_meta": {"biomount/status": "local_miss"}}
+        meta = {"biomount/status": "local_miss"}
+        if exc.coverage is not None:
+            meta["biomount/coverage"] = exc.coverage
+        return {**_tool_error(str(exc)), "_meta": meta}
     except ToolInputError as exc:
         return _tool_error(f"invalid input: {exc}")
     except NotFound as exc:

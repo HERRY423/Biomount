@@ -11,6 +11,7 @@ from biomount.config import CONFIG
 from biomount.drift import compare
 from biomount.fetch import Pending, start_call
 from biomount.projects import Project
+from biomount.reference import chromosome
 from biomount.snapshots import Snapshot
 
 URL = "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/variant_summary.txt.gz"
@@ -154,14 +155,18 @@ def test_identity_constraint_and_policy_overrides(tmp_path):
     assert items(switch, "constraint.LOEUF")[0]["material"]
 
 
-def variant(coverage="observed", af=.002, *, refget="SQ.test", dataset="gnomad_r4", consequence="missense_variant"):
+def variant(coverage="observed", af=.002, *, refget=None, dataset="gnomad_r4", consequence="missense_variant"):
+    refget = refget or chromosome("GRCh38", "11").refget
     return {"results": [{"assembly": "GRCh38", "normalization_status": "normalized", "annotation_status": "annotated",
                          "vrs_id": "ga4gh:VA.fixture", "spdi": "NC_000011.10:5227001:T:A", "refget": refget,
                          "most_severe_consequence": consequence, "transcripts": [{"gene_symbol": "HBB", "mane_select": "NM_1",
                          "transcript_id": "ENST1", "hgvsc": "c.1T>A", "hgvsp": "p.Ala1Gly"}]}],
             "population_frequency": {"reference_assembly": "GRCh38", "dataset": dataset,
-                                     **({"absence_basis": {"method": "complete-normalized-region-v1", "strata": ["exome"],
-                                         "vrs_id": "ga4gh:VA.fixture", "refget": refget, "interval": [5227001, 5227002]}}
+                                     **({"absence_basis": {"method": "callable-normalized-region-v1", "strata": ["exome"],
+                                         "vrs_id": "ga4gh:VA.fixture", "refget": refget, "interval": [5227001, 5227002]},
+                                         "coverage_details": {"exome": {"status": "callable", "min_an": 20,
+                                             "minimum_observed_an": 100, "an_intervals": [[5227001, 5227002, 100]],
+                                             "source_sha256": "sha256:" + "a" * 64}}}
                                         if coverage == "not_in_release_slice" else {}),
                                      "coverage": {"exome": coverage}, "exome": {"af": af}}}
 
@@ -178,9 +183,13 @@ def test_thresholds_refget_and_sample_privacy(tmp_path):
     absent = compare(snap(coverage="not_in_release_slice"), now)
     assert items(absent, "gnomad.af")[0]["from"] == "absent" and items(absent, "gnomad.af")[0]["material"]
     legacy = variant(coverage="not_in_release_slice")
-    legacy["population_frequency"].pop("absence_basis")
+    legacy["population_frequency"]["absence_basis"]["method"] = "complete-normalized-region-v1"
     uncertain = compare(capture(tmp_path, p, lambda *_: legacy), now)
     assert items(uncertain, "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
+    misplaced = variant(coverage="not_in_release_slice")
+    misplaced["population_frequency"]["absence_basis"]["interval"] = [5227002, 5227003]
+    misplaced["population_frequency"]["coverage_details"]["exome"]["an_intervals"] = [[5227002, 5227003, 100]]
+    assert items(compare(capture(tmp_path, p, lambda *_: misplaced), now), "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
     assert items(compare(snap(af=.0005), now), "gnomad.af")[0]["material"]
     assert not items(compare(snap(af=.003), now), "gnomad.af")[0]["material"]
     assert items(compare(snap(dataset="gnomad_r4_non_ukb"), now), "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
@@ -189,10 +198,8 @@ def test_thresholds_refget_and_sample_privacy(tmp_path):
     output = json.dumps(report) + markdown(report)
     for secret in ["11-5227002-T-A", "NC_000011.10:", "ga4gh:VA.fixture", "c.1T>A", "HBB"]:
         assert secret not in output
-    bad = snap(refget="SQ.other")
-    out = tmp_path / "invalid"
-    assert main(["recheck", str(old.root), "--against", str(bad.root), "--out", str(out)]) == 2
-    assert not out.exists()
+    with pytest.raises(ValueError, match="refget differs"):
+        snap(refget="SQ.other")
 
 
 def test_protein_literature_batch_and_errors(tmp_path):
@@ -339,6 +346,7 @@ def test_redacted_input_and_distinct_snapshot_output(tmp_path):
     p = project(genes=[], variants=["11-5227002-T-A"], sample_derived=["variants"])
     redacted = Snapshot(snapshots.freeze(tmp_path / "store", project=p, redact_sample=True)["directory"])
     assert redacted.compare_content(redacted)["scientific_content_equal"] is None
+    assert redacted.identifiers()["execution_digest"] is None and redacted.identifiers()["evidence_digest"] is None
     out = tmp_path / "drift"
     assert main(["recheck", str(redacted.root), "--against", "current", "--out", str(out)]) == 2
     assert main(["recheck", str(redacted.root), "--against", str(redacted.root), "--out", str(out)]) == 1
@@ -355,8 +363,40 @@ def test_scientific_comparison_separates_bytes_from_measurements(tmp_path, capsy
     assert not comparison["archive_equal"] and comparison["scientific_content_equal"]
     assert not b.compare_content(c)["scientific_content_equal"]
     assert a.identifiers()["scientific_content_sha256"] == a.manifest["scientific_content_sha256"]
+    options = project(genes=[], proteins=["P68871"], constraint_thresholds={"default": {"LOEUF": .35}})
+    different_rule = capture(tmp_path, options, lambda *_: ">protein\nMGL\n")
+    changed = a.compare_content(different_rule)
+    assert changed["evidence_equal"] and not changed["execution_equal"] and not changed["scientific_content_equal"]
+    assert a.manifest["execution"]["release_lock_sha256"] == a.manifest["release_lock_sha256"]
     (a.root / "protein/P68871/sequence.fasta").write_text(">different header\nMGL\n")
     assert main(["verify", str(a.root), "--compare", str(b.root)]) == 1
+
+
+def test_execution_identity_legacy_and_descriptor_mismatch(tmp_path):
+    from biomount import execution
+    from biomount.projects import json_bytes
+    snap = capture(tmp_path, project(genes=[], proteins=["P68871"]), lambda *_: ">protein\nMGL\n")
+    copy = tmp_path / "copy"
+    shutil.copytree(snap.root, copy)
+    manifest = snap.manifest.copy()
+    def reseal():
+        manifest.pop("snapshot_id", None)
+        manifest["snapshot_id"] = snapshots.digest(json_bytes(manifest))
+        (copy / "manifest.json").write_bytes(json_bytes(manifest))
+    manifest["execution"] = {**manifest["execution"], "release_lock_sha256": "a" * 64}
+    manifest["execution_digest"] = execution.digest(manifest["execution"])
+    reseal()
+    with pytest.raises(ValueError, match="execution descriptor"):
+        Snapshot(copy).verify()
+    for field in ("execution", "execution_digest", "evidence_digest", "evidence_format"):
+        del manifest[field]
+    manifest["release_lock"] = {k: v for k, v in manifest["release_lock"].items() if k != "analysis_rules"}
+    manifest["release_lock_sha256"] = snapshots.digest(json_bytes(manifest["release_lock"]))
+    reseal()
+    previous = Snapshot(copy)
+    assert previous.verify() == previous.id
+    check = previous.compare_content(snap)
+    assert check["evidence_equal"] and check["execution_equal"] is None and not check["archive_equal"]
 
 
 def test_project_rejects_mixed_observed_provider_releases(tmp_path):

@@ -33,9 +33,9 @@ python -m benchmarks.compare --snapshot ./copied-snapshot --peer results/first.j
 
 ## 模型和人工实验
 
-模型引用按实际显示的字符范围评分。每份文件每页最多 18,000 字符，整次回复的序列化上限为 32,000 字符。模型可用单文件读取和 `offset` 续读，直到同一轮实验已覆盖整个引用文件。批次溢出后省略的文件、错误回复和只列出名称的文件都不计入证据。每一步的 `displayed_ranges` 可用来复核评分。
+模型引用按实际送达的文件版本和字符范围评分。每页最多 18,000 个 Unicode 码点，整次回复的序列化上限为 32,000 字符。模型可用单文件读取和 `offset` 续读。每轮的 `read_set` 绑定 `snapshot_id`，分别记录后台取回的路径和字节摘要（`fetched`）、客户端收到下一次成功模型响应后确认送达的区段及全文和区段 SHA-256（`delivered`）、最终报告各字段的引用和覆盖情况（`cited`）。整批出错、字节与快照不符、回复被截断或超时均可从轮次和 `errors` 追查。同一版本的已送达区段覆盖全文才给予引用分。
 
-独立重建和跨机器报告分别给出 `archive_equal` 和 `scientific_content_equal`。移交副本仍按原始归档 ID 逐文件验收。旧报告若缺少科学指纹且归档不同，跨机器科学比较为 `not_comparable`。
+独立重建和跨机器报告分别给出 `archive_equal`、`evidence_equal` 和 `execution_equal`，同时保留旧版 `scientific_content_equal`。回归用三个独立 Python 进程、三个空缓存、同一套上游响应和两把临时测试密钥核验。前两次使用同一测试密钥，三个标识均相同。第三次仅换密钥，归档标识随审计 MAC 改变，观察和执行摘要仍相同。旧报告缺少执行描述时返回 `null`。
 
 模型实验需要一个显式指定的、支持 Chat Completions 和温度 0 的端点。每组以相同快照、任务、请求的模型 ID 和轮次预算开启新对话，入口指令与各自访问方式对应。CLI 用 list/read，原生 MCP 用资源方法，两种文件系统用 ls/glob/cat。适配器将动作送入实际入口，可批量读取最多 8 份文件。每轮最多 16 次模型响应。输出保留操作、回答、返回的模型标识、用量及同一套证据评分。模型侧是受限的文件操作实验，完整交互 shell 的效率需要另行测量。
 
@@ -89,6 +89,17 @@ python -m benchmarks.vep_parity local-vep.json remote-vep.json
 [本次 Linux 实测结果及数据来源](results/linux-local.json)
 
 Inciteful 文献验收使用仓库附带的 VEP、MANE 实际采集包。在 Linux 无网命名空间中运行 `unshare -Urnm python tests/fuse_smoke.py --literature`，可从空目录导入样本，并通过内核挂载检查四个文献工具、两个书目文件和出口台账。[文献验收记录](results/inciteful-linux.json)
+
+## 实时项目路径索引
+
+`python -m benchmarks.project_paths` 使用合成 PMID 调用真实 `Project._read()`，只把数据库获取和文件渲染替换为空操作。下表在同一台 Linux 主机、同一 Python 和同一脚本下各运行 9 次，取中位数。构建索引和随后逐条读取全部路径分别计时。真实内核挂载的测量见本页的四入口实验。[原始测量](results/project-paths-linux.json)
+
+| 项目 PMID 数 | `9ddafa0` 逐条读取 | 当前冷建索引 | 当前逐条读取 |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 65.080 ms | 0.250 ms | 1.253 ms |
+| 2,000 | 280.679 ms | 0.538 ms | 2.772 ms |
+| 4,000 | 992.944 ms | 1.248 ms | 5.264 ms |
+| 8,000 | 3,924.745 ms | 2.432 ms | 10.486 ms |
 
 ## 证据漂移复核
 

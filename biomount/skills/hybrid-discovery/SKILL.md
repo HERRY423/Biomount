@@ -50,7 +50,7 @@ Review unresolved candidates and their reasons. Each accepted variant has a loca
 
 ## Freeze and verify
 
-Resolve any build conflict in the source record before adopting an allele. Keep the original unresolved candidate in the receipt. Check gnomAD coverage separately for each stratum. A negative local observation needs a complete normalized interval and an `absence_basis` for that stratum.
+Check the project, source, enclosing record, explicit build prefix, versioned chromosome accession and any `assembly_pointer` together. Keep conflicting candidates in the receipt as unresolved. For a gnomAD non-observation, inspect the stratum's `absence_basis` and `coverage_details`. The full normalized interval and indel flanks need continuous measured AN meeting the specified minimum from the same release and stratum.
 
 Install the local reference, compatible VEP cache, MANE, ClinVar variant summary, gnomAD sites slice and a PubMed XML release covering the selected identifiers. The example includes ready-to-use inputs for one public allele. Inspect the frozen variant's transcript annotation, ClinVar release, accession and report, and each gnomAD stratum's coverage, AC and AN. Inspect the independent paper record for publication and correction metadata. Missing releases or fields stay visible as coverage gaps.
 

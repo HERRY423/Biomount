@@ -30,7 +30,7 @@ jq '.sources[] | {operation, version, sha256, candidates}' "$base/discovery.json
 | ClinVar | VCV000018088.2 → .62，分类均为 Pathogenic，审评星级 1 → 2，提交方 4 → 12 |
 | PubMed | 已收录 PMID 1671712。这次本地记录没有撤稿标记 |
 
-历史演示固定其他数据，单独切换 ClinVar 的两个真实归档版本。这样可以检查规则是否发现了真实变化。复查还报告两项覆盖缺口，分别是缺少基因约束指标和旧 VEP 缓存缺少转录本 MANE 标记。基因层有独立的 MANE 数据。项目里的频率阈值用于演示监测，未用于推导临床诊断。
+历史演示用 `freeze --use` 和 `recheck --use` 分别固定 ClinVar 的两个真实归档版本，可以在同一活动数据库上重跑。两份归档在审评星级和提交方数上有实测差异，`evidence_equal` 和 `execution_equal` 均为 `false`。复查还报告两项覆盖缺口，分别是缺少基因约束指标和旧 VEP 缓存缺少转录本 MANE 标记。基因层有独立的 MANE 数据。项目里的频率阈值用于演示监测。
 
 ## 重跑完整案例
 

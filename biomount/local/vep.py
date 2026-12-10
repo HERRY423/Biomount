@@ -14,6 +14,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
+from functools import lru_cache
 from pathlib import Path
 
 from ..config import CONFIG
@@ -65,17 +66,44 @@ def _panel_regions(spec):
     return regions if span <= 4_000_000 else {}
 
 
-def _fingerprint(spec):
+def _input_files(spec):
     folder = _cache_path(spec)
     fasta = Path(spec["fasta"])
     files = [("cache/" + p.relative_to(folder).as_posix(), p) for p in sorted(folder.rglob("*")) if p.is_file()]
     files += [("fasta", fasta), ("fasta.fai", Path(str(fasta) + ".fai"))]
     if fasta.suffix in (".gz", ".bgz"):
         files.append(("fasta.gzi", Path(str(fasta) + ".gzi")))
+    return files
+
+
+def _fingerprint(spec):
     h = hashlib.sha256()
-    for label, path in files:
+    for label, path in _input_files(spec):
         h.update(json.dumps([label, _hash(path)], separators=(",", ":")).encode() + b"\n")
     return h.hexdigest()
+
+
+def input_stamp(spec):
+    """Include every cache shard, even when its enclosing directory and info.txt are unchanged."""
+    h = hashlib.sha256()
+    for label, path in _input_files(spec):
+        h.update(json.dumps([label, _stamp(path)], separators=(",", ":")).encode() + b"\n")
+    return h.hexdigest()
+
+
+@lru_cache(maxsize=8)
+def _check_registered_inputs(cache_dir, release, assembly, fasta, expected, stamp):
+    spec = {"cache_dir": cache_dir, "release": release, "assembly": assembly, "fasta": fasta}
+    if _fingerprint(spec) != expected or input_stamp(spec) != stamp:
+        raise ValueError("local VEP cache or FASTA differs from its registered digest")
+
+
+def freeze_stamp(spec):
+    stamp = input_stamp(spec)
+    if spec.get("input_tree_stamp") != stamp:
+        _check_registered_inputs(spec["cache_dir"], spec["release"], spec["assembly"], spec["fasta"], spec["inputs_sha256"], stamp)
+    _verify_sif(spec)
+    return stamp
 
 
 def _select_runtime(runtime, image):
@@ -182,6 +210,7 @@ def configure(assembly, release, cache_dir, fasta, image, runtime="auto", isolat
     spec["transcript_regions"] = _transcript_regions(spec)
     if not spec["transcript_regions"]:
         raise ValueError("VEP cache contains no primary-chromosome transcript interval files")
+    spec["input_tree_stamp"] = input_stamp(spec)
     spec["inputs_sha256"] = _fingerprint(spec)
     spec["stamps"] = [list(_stamp(p)) for p in (info, fasta, Path(str(fasta) + ".fai"))]
     if _runtime(spec) in SIF_RUNTIMES:
@@ -201,6 +230,8 @@ def configure(assembly, release, cache_dir, fasta, image, runtime="auto", isolat
                              "--isolation node-offline only on a compute node with site-enforced egress blocking.")
     else:
         spec["engine_version"] = _exercise(spec)
+    if spec["input_tree_stamp"] != input_stamp(spec):
+        raise ValueError("local VEP inputs changed during configuration")
     directory = CONFIG.data_dir / "vep" / assembly
     directory.mkdir(parents=True, exist_ok=True)
     atomic_json(directory / "active.json", spec)

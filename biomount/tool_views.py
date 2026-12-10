@@ -210,6 +210,9 @@ def compact(name, value, provenance, project):
     if name == "literature_paper":
         summary["paper"] = _select(value["paper"], PAPER)
     if name == "gnomad_variant":
+        if value.get("coverage_details"):
+            summary["coverage_details"] = {k: {field: row[field] for field in ("status", "min_an", "minimum_observed_an") if field in row}
+                                          for k, row in value["coverage_details"].items()}
         for stratum in ("exome", "genome"):
             if stratum in value:
                 summary[stratum] = _select(value[stratum], STRATUM) if value[stratum] else value[stratum]

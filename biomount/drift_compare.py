@@ -1,8 +1,10 @@
 """Scientific field comparisons. Every observation is traceable to the two frozen records."""
 
+from . import variants
 from .clinvar_variants import FORMAT as VARIANTS
 from .drift_records import stable_id, unique_matches
 from .drift_schema import threshold
+from .local.callability import supports_absence
 
 RANK = {"B": (0, 0), "B/LB": (0, 1), "LB": (1, 1), "VUS": (2, 2),
         "LP": (3, 3), "P/LP": (3, 4), "P": (4, 4)}
@@ -164,13 +166,25 @@ def _af(data, stratum, identity=None):
     coverage = data.get("coverage", {}).get(stratum)
     if coverage == "not_in_release_slice":
         proof = data.get("absence_basis") or {}
-        if (proof.get("method") == "complete-normalized-region-v1" and stratum in proof.get("strata", [])
-                and proof.get("vrs_id") and proof.get("refget")
-                and (identity is None or all(proof[k] == identity.get(k) for k in ("vrs_id", "refget")))):
-            return "absent"
-        return None
+        assay = (data.get("coverage_details") or {}).get(stratum, {})
+        interval = proof.get("interval")
+        if (proof.get("method") != "callable-normalized-region-v1" or stratum not in proof.get("strata", [])
+                or not proof.get("vrs_id") or not proof.get("refget") or not supports_absence(assay, interval)):
+            return None
+        if identity is not None:
+            spdi = identity.get("spdi") or ""
+            if (not variants.SPDI.fullmatch(spdi) or any(proof[k] != identity.get(k) for k in ("vrs_id", "refget"))):
+                return None
+            try:
+                edit = variants.parse_edit(spdi, data["reference_assembly"])
+            except (KeyError, ValueError):
+                return None
+            if list(variants.footprint(spdi, edit.contig)) != interval or edit.contig.refget != proof["refget"]:
+                return None
+        return "absent"
     if coverage == "observed" or (stratum == "joint" and (coverage or "").startswith("reported_in_")):
-        return (data.get("combined" if stratum == "joint" else stratum) or {}).get("af")
+        counts = data.get("combined" if stratum == "joint" else stratum) or {}
+        return counts.get("af") if counts.get("an") != 0 else None
     return None
 
 

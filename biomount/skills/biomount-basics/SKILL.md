@@ -18,6 +18,10 @@ and `snapshot/<id>/manifest.json`. The manifest maps evidence records to raw
 response files and pins the SOP digests. Use the protein evidence file to check
 the SHA-256 of the complete FASTA bytes. For a copied snapshot directory, run
 `biomount verify DIRECTORY --expect ID` using the ID supplied by the producer.
+For independent rebuilds use `biomount verify FIRST --compare SECOND`. Inspect
+`evidence_equal` for measured observations and `execution_equal` for the
+capture environment, data versions and analysis parameters. Each laboratory
+can retain its own audit key.
 
 For a project with a literature network, open `literature/<network>/network.json`
 or call `literature_network` for one ranking. Inspect its seeds, upstream method,

@@ -21,6 +21,9 @@ class Unavailable(Exception):
     """The host lacks the capability to run this route."""
 
 
+READ_ERRORS = (OSError, ValueError, LookupError, RuntimeError, subprocess.SubprocessError)
+
+
 class CLI:
     def __init__(self, snapshot):
         self.snapshot = snapshot

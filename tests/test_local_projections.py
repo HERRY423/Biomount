@@ -69,12 +69,21 @@ def freq(variant):
     return server.call_tool("gnomad_variant", {"variant": variant}, None)
 
 
+def measured_an(store, lines, *, stratum="joint", version="r4"):
+    path = store / "all-sites.bed"
+    path.write_text(f"#assembly=GRCh38\n#dataset=gnomad_r4\n#stratum={stratum}\n#data_version={version}\n" + lines)
+    return ["--data-version", version, "--callability-bed", str(path), "--min-an", "20"]
+
+
 def test_population_projection_is_allele_specific_and_coverage_aware(store):
     assert slice_data(store) == 0
     with policy.mount("offline"):
         value = freq("11-5227002-T-C")["structuredContent"]
         assert value["exome"]["ac"] == 2 and value["exome"]["homozygote_count"] == 1
         assert value["exome"]["filters"] == [] and value["genome"] is None
+        source, = value["allele_sources"]["exome"]
+        assert source["alt_index"] == 2 and source["original_vcf_record"].split("\t")[4] == "A,C"
+        assert source["reference_digest"] == value["refget"] and source["contextual_spdi"] == value["spdi"]
         assert value["combined"] == dict(ac=None, an=None, af=None, method="not_local")
         assert value["provenance"]["backend"] == "local" and value["gnomad_sites_release"] == "panel"
         assert "ambiguous" in freq("rs123456")["content"][0]["text"]
@@ -82,9 +91,11 @@ def test_population_projection_is_allele_specific_and_coverage_aware(store):
         assert freq("11-5227001-C-G")["_meta"]["biomount/status"] == "local_miss"
     assert main(["data", "verify", "gnomad-sites:gnomad_r4:exome"]) == 0
     assert slice_data(store, release="bad", content=VCF.replace("AC=1,2;", "AC=1;")) == 1
+    assert slice_data(store, release="bad-an", content=VCF.replace("AC=1,2;AN=100", "AC=0,0;AN=0")) == 1
     assert slice_data(store, release="samples", content=VCF.replace("#CHROM POS ID REF ALT QUAL FILTER INFO",
                               "#CHROM POS ID REF ALT QUAL FILTER INFO FORMAT sample")) == 1
     assert slice_data(store, release="wrong-build", content=VCF.replace("GRCh38", "GRCh37")) == 1
+    assert slice_data(store, release="wrong-accession", content=VCF.replace("chr11", "NC_000011.9")) == 1
     assert active_versions()["gnomad-sites:gnomad_r4:exome"] == "panel"
     assert slice_data(store, release="other-release", stratum="genome") == 0
     with policy.mount("private"):
@@ -126,7 +137,17 @@ def test_negative_requires_reference_whole_region_and_no_unknown_allele(store):
         def find(vid):
             return sites.lookup(sites.installed("gnomad_r4"), {"dataset": "gnomad_r4", "reference_assembly": "GRCh38"},
                                 vid, None, partial=True)
-        assert freq("11-5227002-T-G")["structuredContent"]["found"] is False
+        snv = "11-5227002-T-G"
+        unmeasured = freq(snv)["structuredContent"]
+        assert unmeasured["found"] is None and unmeasured["coverage_details"]["joint"]["status"] == "unmeasured_callability"
+        card = server.call_tool("gnomad_variant", {"variant": snv, "view": "compact"}, None)["structuredContent"]["summary"]
+        assert card["coverage_details"] == {"joint": {"status": "unmeasured_callability"}} and card["found"] is None
+        opts["extra"] += measured_an(store, "chr1\t40819436\t40819448\t45\nchr11\t5227001\t5227002\t50\n")
+        assert slice_data(store, release="measured", content=head, **opts) == 0
+        fetch.start_call(None)
+        negative = freq(snv)["structuredContent"]
+        assert negative["found"] is False and negative["coverage_details"]["joint"]["minimum_observed_an"] == 50
+        assert _af(negative, "joint") == "absent"
         for vid in ("1-40819438-T-TCTC", "11-5227001-CT-C", "1-1002-A-G"):
             assert find(vid)["found"] is None and _af(find(vid), "joint") is None
         bed.write_text("chr1\t40819437\t40819447\n")
@@ -138,6 +159,87 @@ def test_negative_requires_reference_whole_region_and_no_unknown_allele(store):
                           "chr1 40000000 . C <DEL> . PASS AC=1;AN=50;END=40819447\n", **opts) == 0
         fetch.start_call(None)
         assert find("1-40819441-C-CCTC")["found"] is None
+
+
+def test_all_sites_denominator_and_normalized_footprint(store):
+    head = VCF[:VCF.index("chr11")]
+    bed = store / "repeat.bed"
+    bed.write_text("chr1\t40819435\t40819448\n")
+    repeat = "1-40819441-C-CCTC"
+    def cut(tag, spans, **kw):
+        return slice_data(store, stratum="joint", release=tag, content=head, region=["--bed", str(bed)],
+                          extra=["--complete-regions", *measured_an(store, spans, **kw)])
+    for tag, spans, expected in [
+            ("gap", "chr1\t40819435\t40819439\t100\nchr1\t40819440\t40819448\t100\n", "incomplete_callability"),
+            ("low", "chr1\t40819435\t40819440\t19\nchr1\t40819440\t40819448\t100\n", "insufficient_callability"),
+            ("called", "chr1\t40819435\t40819440\t20\nchr1\t40819440\t40819448\t100\n", "callable")]:
+        assert cut(tag, spans) == 0
+        with policy.mount("offline"):
+            value = freq(repeat)["structuredContent"]
+            assert value["coverage_details"]["joint"]["status"] == expected
+            assert value["found"] is (False if tag == "called" else None)
+            assert freq("11-5227002-T-G")["_meta"]["biomount/coverage"]["joint"]["status"] == "outside_selected_region"
+    assert cut("wrong-stratum", spans, stratum="genome") == 1
+    assert cut("overlap", spans + "chr1\t40819442\t40819445\t25\n") == 1
+    assert active_versions()["gnomad-sites:gnomad_r4:joint"] == "called"
+    assert main(["data", "verify", "gnomad-sites:gnomad_r4:joint"]) == 0
+
+
+def test_repeat_vcf_reencoding_is_not_material_frequency_drift(store):
+    key = "ga4gh:VA.Oop4kjdTtKcg1kiZjIJAAR3bp7qi4aNT"
+    spellings = ["1-40819438-T-TCTC", "1-40819441-C-CCTC"]
+    panel = Project.parse({"format": PROJECT_FORMAT, "name": "repeat", "assembly": "GRCh38", "variants": spellings,
+                           "frequency_thresholds": {"default": {"PM2": "absent_or_below:0.0001"}}})
+    bed = store / "repeat.bed"
+    bed.write_text("chr1\t40819435\t40819448\n")
+    head = VCF[:VCF.index("chr11")]
+    with policy.mount("offline"):
+        for tag, spelling in zip(("left", "right"), spellings):
+            chrom, pos, ref, alt = spelling.split("-")
+            row = f"chr{chrom} {pos} rs201 {ref} {alt} . PASS AC=2;AN=100;AF=.02"
+            assert slice_data(store, release=tag, stratum="joint", content=head + row + "\n", region=["--bed", str(bed)],
+                              extra=["--complete-regions", "--data-version", "r4"]) == 0
+            for identifier in [*spellings, "rs201"]:
+                value = freq(identifier)["structuredContent"]
+                origin, = value["allele_sources"]["joint"]
+                assert (origin["original_vcf_record"], origin["alt_index"], origin["source_release"]) == (row.replace(" ", "\t"), 1, "r4")
+                assert origin["vrs_id"] == value["vrs_id"] == key and value["combined"]["af"] == .02
+                assert value["combined"]["ac"] == 2 and value["combined"]["an"] == 100
+            if tag == "left":
+                base = Snapshot(freeze(store / "base", project=panel)["directory"])
+        out = store / "monitor"
+        assert main(["recheck", str(base.root), "--against", "current", "--out", str(out), "--fail-on", "contradicted"]) == 0
+        report = json.loads((out / "drift.json").read_bytes())
+        af, = [item for item in report["items"] if item["evidence"] == "gnomad.af"]
+        # Both local slices name distinct releases and preserve their original bytes.
+        assert (af["from"], af["to"], af["status"], af["material"]) == (.02, .02, "VERSION_ONLY", False)
+        assert report["evidence_equal"] and not report["archive_equal"] and not report["execution_equal"]
+        source_bytes = [base.read(path)[1] for path in base.files if path.startswith("sources/")]
+        assert any(b"original_vcf_record" in body and b"rs201" in body for body in source_bytes)
+
+
+def test_joint_nonobservation_cannot_override_observed_stratum(store):
+    head = VCF[:VCF.index("chr11")]
+    assert slice_data(store, stratum="joint", content=head, extra=["--complete-regions",
+                      *measured_an(store, "chr11\t5227001\t5227003\t100\n")]) == 0
+    assert slice_data(store, stratum="exome", extra=["--data-version", "r4"]) == 0
+    with policy.mount("offline"):
+        result = freq("11-5227002-T-C")
+        assert result["isError"] and "conflict" in result["content"][0]["text"]
+
+
+def test_changing_min_an_requalifies_the_same_observation(store):
+    panel = Project.parse({"format": PROJECT_FORMAT, "name": "callable", "assembly": "GRCh38", "variants": ["11-5227002-T-G"]})
+    snapshots = []
+    with policy.mount("offline"):
+        for cutoff in (20, 21):
+            args = measured_an(store, "chr11\t5227001\t5227003\t20\n")
+            args[-1] = str(cutoff)
+            assert slice_data(store, stratum="joint", release=f"min{cutoff}", content=VCF[:VCF.index("chr11")],
+                              extra=["--complete-regions", *args]) == 0
+            snapshots.append(Snapshot(freeze(store / "frozen", project=panel)["directory"]))
+        result = snapshots[0].compare_content(snapshots[1])
+        assert result["evidence_equal"] and not result["execution_equal"] and not result["scientific_content_equal"]
 
 
 def test_legacy_slice_recovers_shifted_hits_and_abstains_on_unproven_absence(store):
@@ -161,7 +263,8 @@ def test_project_regions_and_authoritative_joint_counts(store):
     spec = store / "project.json"
     spec.write_text(json.dumps({"format": PROJECT_FORMAT, "name": "blood", "assembly": "GRCh38", "genes": ["HBB"]}))
     args = ["--project", str(spec)]
-    assert slice_data(store, stratum="joint", region=args, extra=["--complete-regions"]) == 0
+    assert slice_data(store, stratum="joint", region=args,
+                      extra=["--complete-regions", *measured_an(store, "chr11\t5227001\t5227003\t130\n")]) == 0
     with policy.mount("offline"):
         assert freq("11-5227002-T-C")["structuredContent"]["combined"] == dict(ac=2, an=100, af=.02, method="gnomad_joint")
         assert freq("11-5227002-T-G")["structuredContent"]["found"] is False
@@ -190,16 +293,16 @@ def test_stale_catalog_is_reported_and_live_reads_follow_active_source(store):
         assert project.has_resource(project.prefix + "gene/HBB/live.json")
 
 
-def test_project_freeze_holds_release_across_registry_switch(store, monkeypatch):
+def test_project_freeze_holds_release_across_registry_switch(store, monkeypatch, capsys):
     from biomount import snapshots
     header = "symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tlocus_group\n"
     for version in ("a", "b"):
         rows = (f"{symbol}\t{version}-{symbol}\tHGNC:{i}\t{i}\t\tprotein-coding gene\n"
-                for i, symbol in enumerate(["HBB", "MYH7"], 1))
+                for i, symbol in enumerate(["HBB", "TP53"], 1))
         install(store, "hgnc", header + "".join(rows), version)
     assert main(["data", "use", "hgnc", "a"]) == 0
     catalog.build()
-    project = Project.parse({"format": PROJECT_FORMAT, "name": "lock", "assembly": "GRCh38", "genes": ["HBB", "MYH7"]})
+    project = Project.parse({"format": PROJECT_FORMAT, "name": "lock", "assembly": "GRCh38", "genes": ["HBB", "TP53"]})
     capture = snapshots._capture_record
     def switch_after_hbb(kind, key, assembly, allow_miss):
         value = capture(kind, key, assembly, allow_miss)
@@ -213,11 +316,53 @@ def test_project_freeze_holds_release_across_registry_switch(store, monkeypatch)
             snap = Snapshot(freeze(store / "snapshots", project=project)["directory"])
             assert snap.verify() == snap.id
             lock = snap.manifest["release_lock"]
+            assert lock["analysis_rules"]["version"] and len(lock["analysis_rules"]["implementation_sha256"]) == 64
             assert (lock["gene_catalog_sha256"] is not None) == (expected == "a")
             for symbol in project.genes:
                 record = json.loads(snap.read(f"gene/{symbol}/record.json")[1])
                 assert record["gene"]["name"] == f"{expected}-{symbol}"
                 assert record["provenance"]["data_versions"]["datasets"]["hgnc"] == lock["datasets"]["hgnc"]
+        monkeypatch.setattr(snapshots, "_capture_record", capture)
+        spec = store / "lock.json"
+        spec.write_text(json.dumps(project.spec()))
+        registry = (CONFIG.data_dir / "manifest.json").read_bytes()
+        capsys.readouterr()
+        assert main(["freeze", "--project", str(spec), "--use", "hgnc=a", "--store", str(store / "explicit")]) == 0
+        historical = Snapshot(json.loads(capsys.readouterr().out)["directory"])
+        assert historical.verify() == historical.id
+        assert historical.manifest["release_lock"]["datasets"]["hgnc"]["release"] == "a"
+        assert json.loads(historical.read("gene/TP53/record.json")[1])["gene"]["name"] == "a-TP53"
+        assert (CONFIG.data_dir / "manifest.json").read_bytes() == registry
+        assert main(["freeze", "--project", str(spec), "--use", "hgnc=missing", "--store", str(store / "no-publish")]) == 1
+        assert not list((store / "no-publish").glob("*/manifest.json"))
+
+
+def test_freeze_rejects_changed_vep_shard_before_publication(store, monkeypatch):
+    from biomount import snapshots
+    cache = store / "cache/homo_sapiens/84_GRCh38"
+    shard = cache / "1/1-100.gz"
+    shard.parent.mkdir(parents=True)
+    shard.write_bytes(b"original shard")
+    (cache / "info.txt").touch()
+    fasta = store / "ref.fa"
+    fasta.touch()
+    (store / "ref.fa.fai").touch()
+    spec = {"cache_dir": str(store / "cache"), "fasta": str(fasta), "assembly": "GRCh38", "release": "84",
+            "engine_version": "test", "runtime": "native", "options": {}}
+    spec["inputs_sha256"] = vep._fingerprint(spec)
+    assert vep.freeze_stamp(spec) == vep.input_stamp(spec)  # historical registration
+    spec["input_tree_stamp"] = vep.input_stamp(spec)
+    monkeypatch.setattr(vep, "_worker_selection", lambda _: spec)
+    def acquire(kind, *_):
+        if kind == "variant":
+            shard.write_bytes(b"modified shard")
+            return {"results": []}
+        return {}
+    monkeypatch.setattr(snapshots, "acquire", acquire)
+    panel = Project.parse({"format": PROJECT_FORMAT, "name": "test", "assembly": "GRCh38", "variants": ["11-5227002-T-A"]})
+    with policy.mount("offline"), pytest.raises(ValueError, match="cache or FASTA differs"):
+        freeze(store / "snapshots", project=panel)
+    assert not list((store / "snapshots").glob("*/manifest.json"))
 
 
 def test_catalog_files_are_local_size_exact_and_mount_pinned(store):

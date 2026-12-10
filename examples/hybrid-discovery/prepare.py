@@ -105,7 +105,7 @@ def local_inputs(work, inputs):
     bed.write_text("21\t25891783\t25891784\n")
     version = "APP-r4-" + digest(vcf)[:16]
     cli(work, "data", "slice", "gnomad", "--input", vcf, "--bed", bed, "--stratum", "exome", "--dataset",
-        "gnomad_r4", "--release", version + "-norm1", "--data-version", version,
+        "gnomad_r4", "--release", version + "-norm2", "--data-version", version,
         "--source-url", "https://gnomad.broadinstitute.org/api")
     return {"historical_clinvar": old_tag, "current_clinvar": latest}
 

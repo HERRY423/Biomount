@@ -43,7 +43,7 @@ $BIO/tools/gnomad_variant --variant 17-7674220-C-T
   disease-specific (prevalence, penetrance, inheritance). Use ClinGen VCEP
   specifications where one exists for the gene.
 * Check `filters`: an AC from a filtered site (e.g. `AC0`, `RF`) is not reliable.
-* Absence from gnomAD is only informative where coverage is adequate.
+* For local non-observations inspect `absence_basis` and the stratum's `coverage_details`, including the minimum called allele number across the normalized interval. A `null` result or a local coverage miss leaves frequency unknown. Use the source VCF row and one-based ALT index in `allele_sources` to trace a positive observation.
 
 ## 3. Clinical assertions (ClinVar)
 

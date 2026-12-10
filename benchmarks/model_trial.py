@@ -1,12 +1,14 @@
 """Optional fresh model sessions over a bounded adapter for each real route."""
 
 import fnmatch
+import hashlib
 import json
 import os
 import time
 import urllib.error
 import urllib.request
 
+from .routes import READ_ERRORS
 from .task import TASK, grade
 
 SYSTEM = (
@@ -40,7 +42,12 @@ def read_reply(reader, paths, snapshot, offset):
         raise ValueError("unknown relative path")
     reply, spans = {}, []
     for path in dict.fromkeys(paths):
-        value = reader.read(path).decode("utf-8", "replace")
+        data = reader.read(path)
+        sha = hashlib.sha256(data).hexdigest()
+        expected = hashlib.sha256(snapshot.raw_manifest).hexdigest() if path == "manifest.json" else snapshot.files[path]["sha256"]
+        if sha != expected:
+            raise ValueError("resource bytes differ from the selected snapshot")
+        value = data.decode("utf-8")
         if offset > len(value):
             raise ValueError("offset beyond end of file")
         end = min(len(value), offset + FILE_CHARS)
@@ -50,7 +57,8 @@ def read_reply(reader, paths, snapshot, offset):
                 "offset": offset, "next_offset": end if end < len(value) else None, "text": part, "length": len(value)}
             if len(encode({**reply, path: item})) <= REPLY_CHARS:
                 reply[path] = item
-                spans.append((path, offset, end, len(value)))
+                spans.append({"path": path, "sha256": sha, "start": offset, "end": end, "length": len(value),
+                              "text_sha256": hashlib.sha256(part.encode()).hexdigest()})
                 break
             if reply:
                 # Leave this file for a subsequent turn. Its bytes were never displayed.
@@ -63,10 +71,10 @@ def read_reply(reader, paths, snapshot, offset):
 
 def fully_shown(spans):
     by_path = {}
-    for path, start, end, size in spans:
-        by_path.setdefault((path, size), []).append((start, end))
+    for part in spans:
+        by_path.setdefault((part["path"], part["sha256"], part["length"]), []).append((part["start"], part["end"]))
     complete = set()
-    for (path, size), parts in by_path.items():
+    for (path, _, size), parts in by_path.items():
         covered = 0
         for start, end in sorted(parts):
             if start > covered:
@@ -126,16 +134,23 @@ def trial(reader, route, snapshot, model, url):
     messages = [{"role": "system", "content": SYSTEM + "\n" + interface}, {"role": "user", "content": TASK}]
     started = time.perf_counter()
     turns, report, stop = [], {}, "turn_limit"
-    displayed = []
-    for _ in range(16):
+    delivered, pending, fetched, errors = [], [], [], []
+    for turn_number in range(1, 17):
         try:
             answer, usage, resolved = complete(url, model, messages)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError, LookupError) as exc:
             stop = "model_error: " + str(exc)
+            errors.append({"turn": turn_number, "stage": "delivery", "error": type(exc).__name__})
             break
+        # A successful client response acknowledges the preceding outbound message.
+        if pending:
+            turns[-1]["displayed_ranges"] = [[p["path"], p["start"], p["end"], p["length"]] for p in pending]
+            delivered.extend(pending)
+            pending = []
         messages.append({"role": "assistant", "content": answer or ""})
         turn = {"usage": usage, "returned_model": resolved, "answer": answer}
         turns.append(turn)
+        offset = len(reader.operations)
         try:
             cmd = json.loads(answer)
             if not isinstance(cmd, dict):
@@ -145,8 +160,10 @@ def trial(reader, route, snapshot, model, url):
                 stop = "submitted"
                 break
             response, spans = action(reader, route, cmd, snapshot)
-        except (TypeError, KeyError, ValueError, OSError) as exc:
+        except (TypeError, *READ_ERRORS) as exc:
             response, spans = {"error": str(exc)}, []
+            errors.append({"turn": turn_number, "stage": "command", "error": type(exc).__name__})
+        fetched.extend({"turn": turn_number, **op} for op in reader.operations[offset:] if op["operation"] == "read")
         text = encode(response)
         if len(text) > REPLY_CHARS:
             preview = text[:FILE_CHARS]
@@ -155,8 +172,18 @@ def trial(reader, route, snapshot, model, url):
             text = encode({"preview": preview, "truncated": True})
             spans = []
         turn["response"] = text
-        turn["displayed_ranges"] = spans
-        displayed.extend(spans)
+        turn["displayed_ranges"] = []
+        pending = [{"turn": turn_number, **p} for p in spans]
         messages.append({"role": "user", "content": turn["response"]})
+    seen = fully_shown(delivered)
+    score = grade(report, seen)
+    known = {p["path"]: p["sha256"] for p in delivered if p["path"] in seen}
+    invalid = set(score["missing_fields"] + score["unsupported_citations"] + score["unexpected_fields"])
+    cited = [{"field": field, "path": item["path"], "delivered_sha256": known.get(item["path"]),
+              "supported": item["path"] in seen and field not in invalid}
+             for field, item in (report.items() if isinstance(report, dict) else ())
+             if isinstance(item, dict) and isinstance(item.get("path"), str)]
     return {"stop": stop, "seconds": round(time.perf_counter() - started, 3), "turns": turns,
-            "report": report, "grade": grade(report, fully_shown(displayed)), "operations": reader.operations}
+            "report": report, "grade": score, "operations": reader.operations,
+            "read_set": {"format": "biomount.model-read-set.v1", "snapshot_id": snapshot.id, "offset_unit": "unicode_codepoint",
+                         "fetched": fetched, "delivered": delivered, "cited": cited, "errors": errors}}

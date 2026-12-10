@@ -120,7 +120,18 @@ python -m biomount --mode offline call gnomad_variant --variant 11-5227002-T-A
 
 项目筛选可将 `--bed "$PANEL_BED"` 换为 `--project examples/hematology.project.json`。切片保留各 ALT 的 AC、AN、AF、纯合计数、FILTER 和输入提供的 FAF95。v4 联合计数来自 VCF 中的 `AC_joint/AN_joint` 或独立 joint 文件。缺数显示为 `null`。默认把未收录的位点视为覆盖缺口。只有确认 VCF 含有所选范围和分层的全部记录时才传入 `--complete-regions`。查询结果会报告各分层覆盖状况，原始 VCF 的 SHA-256 保存在切片的 `source.jsonl` 首行和查询证据中。
 
-报告“该分层未收录”还要求 REF 核对成功、等位基因全部等价位置及 indel 两侧锚点落在连续覆盖区内，并且区内没有可能对应它的未解析记录。`absence_basis` 给出 VRS ID、refget、区间和适用分层。这个结果指向发布的位点表，个体的可检出性和人群频率为零都需要独立证据。历史切片仍支持阳性查找和原哈希校验。要为阴性结果补上这些依据，请从源 VCF 以新的本地 `--release` 重切，保留原 `--data-version`。
+本地按 GRCh 组装、refget 和 VRS 2.0 统一索引与查询。同一重复区插入的左式、右式、上下文 SPDI 和可唯一解析的 rsID 都可查到同一计数。`allele_sources` 可追到原始 VCF 行、从 1 起计的 ALT 序号、源文件 SHA-256 和发布版本。同一身份的计数冲突会中止安装，活动版本保持可用。
+
+要报告某分层在有足够检出数据的区域未观察到变异，切片时同时传入 `--complete-regions --callability-bed "$ALL_SITES_AN_BED" --min-an "$MIN_AN"`。BED4 使用同一发布和分层的全位点 allele number，四列依次为染色体、0-based 起点、开区间终点和实测 AN，以制表符分隔。每条染色体内坐标递增且区间互不重叠。文件开头须提供以下四行，值与切片参数对应。
+
+```text
+#assembly=GRCh38
+#dataset=gnomad_r4
+#stratum=exome
+#data_version=4.1
+```
+
+`--min-an` 指定区间每个碱基的最少已调用等位基因数，缺省为 1，研究项目应按分析要求选取。Biomount 核对 REF、所有等价位置及 indel 两侧锚点，并检查区间内影响判断的未解析记录。`absence_basis` 给出身份和区间，`coverage_details` 保留对应的 AN 区段、最低实测 AN、门槛及覆盖文件摘要。该分层的阴性证据指向给定数据发布。仅声明区域完整、缺数据或 AN 不足时，`found` 为 `null`，复查将相应频率标为 `NOT_COMPARABLE`。全局 `found: false` 还要求 joint 或该数据集的全部所需分层满足条件。已有切片继续支持阳性查询和原哈希校验，需要补充可调用性时可用新的本地 `--release` 从原输入重切，保留原 `--data-version`。
 
 **全基因组目录**用已安装的 HGNC complete set 构建。额外安装 `gene-spans:GRCh38`、`mane`、`gnomad-constraint`、`clinvar`、`uniprot-human` 后重新构建，可加入基因坐标、转录本、约束、分类计数和蛋白功能。基因坐标来自 GTF 的 gene 行，采用 1-based 闭区间。仅有 HGNC 时可使用其 `mane_select` 字段中的版本化转录本对。该字段的来源写入记录。
 
@@ -253,18 +264,28 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 
 克隆仓库后即可离线验证随附的 [合成血液学快照](sample/README.md)。四种访问方式的实验方法、运行命令和已测范围见 [对照实验](benchmarks/README.md)。
 
-新快照的 `release_lock` 固定整次冻结使用的本地数据库、VEP、基因目录和 Layer 0 快照。冻结期间切换活动版本只影响后续冻结。逐记录可观测的上游版本也需一致；上游没有公布版本时，仍可核对原始响应的 SHA-256。脱敏包只公开版本锁摘要。
+新快照的 `release_lock` 固定整次冻结使用的数据集和索引摘要、参考序列 refget、基因目录、VEP 引擎和 cache、Layer 0 快照，以及分析规则实现和项目参数。冻结开始后切换活动版本只影响后续冻结。需要复现历史选择时，使用 `biomount freeze --project project.json --store frozen --use hgnc=RELEASE`，可重复指定不同数据集。归档验证会核对逐记录版本和归一化等位基因所用的参考序列。脱敏包只公开版本锁摘要。
 
 ```bash
 biomount verify "$BASELINE" --ids
 biomount verify "$BASELINE" --compare "$CURRENT"
 ```
 
-比较会先逐文件验证两份归档。`archive_equal` 检查完整归档身份，`scientific_content_equal` 比较同一版规则下的组装、项目阈值与结论、逐实体结构化观察和蛋白序列。临床分类、带版本的转录本、分层频率和缺数状态都会参与比较。修改 SOP、原始响应的排版或 FASTA 换行可单独改变归档身份。旧快照可就地计算科学指纹，脱敏包的科学比较结果为 `null`。
+比较会先逐文件验证两份归档，然后分别回答三个问题。
+
+| 标识 | 比较字段 | 核验内容 |
+| --- | --- | --- |
+| `snapshot_id` | `archive_equal` | 完整归档字节，包括可追溯的原始响应、审计 MAC 和 SOP |
+| `evidence_digest` | `evidence_equal` | 同一组装下按实体归一的科学观察，包括临床分类、版本化转录本、分层频率、缺数状态和蛋白序列 |
+| `execution_digest` | `execution_equal` | 软件实现、Python、SQLite、操作系统、架构、采集模式及数据与规则版本锁 |
+
+实验室可使用各自的审计密钥独立重建，再比较后两项。`scientific_content_equal` 继续提供含阈值与项目声明的历史比较口径。旧快照可以从归档记录计算观察摘要，缺少执行描述时 `execution_equal` 为 `null`。脱敏包的观察和执行比较均返回 `null`。
 
 ## 从联邦探索到每周离线复查
 
 在开放的 `wide` 环境检索公开基因、论文、试验或药物，保存完整 JSON 结果。将响应带入本地，按来源和 JSON Pointer 选择候选。项目导入会在离线模式核对变异参考组装和 REF，将同一等位基因归并到 VRS 2.0 身份，并记录每个选择或未解决的原因。样本关联的探索文件应保存在项目的受控目录中。
+
+项目和来源声明、记录及祖先对象的组装、显式的 `hg19:` 或 `hg38:` 前缀、版本化染色体 accession 和 `assembly_pointer` 必须相容。举例来说，标记为 GRCh37 的来源行里即使出现 `hg38:11-5227002-T-A`，也会保留为 `unresolved`。冻结与脱离原环境的归档验证都会复核已采纳候选与原始响应的关系。
 
 ```sh
 biomount project ingest --input examples/hybrid-discovery/plan.json --out app-case

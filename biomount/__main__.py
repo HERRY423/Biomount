@@ -246,13 +246,14 @@ def _main(cmd, argv, selected_project, prefix):
             parser.add_argument("uri")
         if cmd == "freeze":
             parser.add_argument("--store", required=True)
+            parser.add_argument("--use", action="append", default=[], metavar="DATASET=RELEASE")
             parser.add_argument("--redact-sample", action="store_true")
             mode.add_argument("--genes", nargs="+")
         if cmd == "verify":
             parser.add_argument("directory")
             parser.add_argument("--expect")
             output = parser.add_mutually_exclusive_group()
-            output.add_argument("--ids", action="store_true", help="show archive and scientific content identifiers")
+            output.add_argument("--ids", action="store_true", help="show archive, evidence and execution identifiers")
             output.add_argument("--compare", metavar="DIRECTORY", help="verify and compare both archives")
         opts = parser.parse_args(argv)
         try:
@@ -278,8 +279,10 @@ def _main(cmd, argv, selected_project, prefix):
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
             project = selected_project if project_path else None
             if cmd == "freeze":
+                from .local import release_overrides
                 genes = None if project else (opts.genes or CONFIG.genes)
-                receipt = freeze(opts.store, genes, project=project, redact_sample=opts.redact_sample)
+                receipt = freeze(opts.store, genes, project=project, redact_sample=opts.redact_sample,
+                                 use=release_overrides(opts.use))
                 print(json.dumps(receipt, indent=2))
                 if opts.redact_sample or (project and project.sample_derived):
                     print("contains_sample_data: true. This snapshot contains sample-derived records.", file=sys.stderr)

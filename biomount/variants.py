@@ -68,6 +68,14 @@ def _trim(start, ref, alt):
     return start + prefix, ref[prefix:], alt[prefix:]
 
 
+def footprint(spdi, contig):
+    """Reference bases at all justified placements, including both indel flanks."""
+    _, offset, ref, alt = spdi.split(":")
+    start = int(offset)
+    flank = int(len(ref) != len(alt))
+    return max(0, start - flank), min(contig.length, start + len(ref) + flank)
+
+
 def _object_digest(value):
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
     return truncated(hashlib.sha512(encoded))

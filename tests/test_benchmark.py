@@ -1,6 +1,10 @@
 from unittest.mock import patch
 from types import SimpleNamespace
 import json
+import hashlib
+import os
+import subprocess
+import sys
 
 from benchmarks import fixture, model_trial, routes, task
 from benchmarks.compare import Traced, compare_peer, tree_hash
@@ -50,8 +54,9 @@ def test_model_adapter_does_not_credit_unread_citations(tmp_path):
 
 def test_model_only_gets_citation_credit_for_delivered_pages():
     paths = {task.GENE: "A" * 17000, task.FASTA: "B" * 17000}
-    snapshot = SimpleNamespace(files=paths)
     def run(commands, bodies):
+        snapshot = SimpleNamespace(id="fixture", files={p: {"sha256": hashlib.sha256(bodies.get(p, "").encode()).hexdigest()}
+                                                        for p in paths})
         reader = Traced(SimpleNamespace(read=lambda p: bodies[p].encode()))
         report = {"report": {"fasta_length": {"value": 8, "path": task.FASTA}}}
         moves = [(json.dumps(cmd), {}, "model") for cmd in [*commands, report]]
@@ -80,3 +85,91 @@ def test_peer_comparison_keeps_integrity_and_scientific_identity_distinct():
     assert not compare_peer(local, {**peer, "scientific_content_sha256": "different"})["scientific_content_equal"]
     del peer["scientific_content_sha256"]
     assert compare_peer(local, peer)["scientific_content_equal"] is None
+    modern = {**local, "evidence_format": "e1", "execution_format": "x1", "evidence_digest": "observed", "execution_digest": "x"}
+    rebuilt = {**modern, **peer, "execution_digest": "y", "scientific_content_sha256": "different-settings"}
+    same_observations = compare_peer(modern, rebuilt)
+    assert same_observations["evidence_equal"] and not same_observations["execution_equal"]
+    assert not same_observations["scientific_content_equal"] and same_observations["status"] == "matched_reported_hosts"
+
+
+def test_independent_labs_with_separate_caches_and_audit_keys(tmp_path):
+    build = """
+import json, sys
+from pathlib import Path
+from benchmarks.fixture import build
+from biomount.snapshots import Snapshot
+root = Path(sys.argv[1])
+snap = Snapshot(build(root / "store", root / "cache.sqlite")["directory"])
+snap.verify()
+print(json.dumps({**snap.identifiers(), "sources": sorted(p for p in snap.files if p.startswith("sources/"))}))
+"""
+    a, b = os.urandom(32), os.urandom(32)
+    runs = []
+    for number, key in enumerate((a, a, b)):
+        lab = tmp_path / str(number)
+        lab.mkdir()
+        (lab / "ledger.key").write_bytes(key)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("BIOMOUNT_")}
+        env.update(BIOMOUNT_DATA_DIR=str(lab / "data"), BIOMOUNT_CACHE_DIR=str(lab / "cache"),
+                   BIOMOUNT_EGRESS_LEDGER=str(lab / "ledger"))
+        runs.append(json.loads(subprocess.check_output([sys.executable, "-c", build, str(lab)],
+                                                       cwd=fixture.ROOT, env=env, timeout=30)))
+    first, same, separate = runs
+    assert first == same and first["sources"] == separate["sources"] and first["sources"]
+    assert first["snapshot_id"] != separate["snapshot_id"]
+    assert first["evidence_digest"] == separate["evidence_digest"] and first["evidence_digest"]
+    assert first["execution_digest"] == separate["execution_digest"] and first["execution_digest"]
+
+
+def test_client_read_receipts_and_batch_failures(tmp_path):
+    snap = Snapshot(fixture.build(tmp_path / "store", tmp_path / "fixture.sqlite")["directory"])
+    directory = routes.Directory(snap.root)
+    report = task.extract(Traced(directory))
+    paths = list(dict.fromkeys(item["path"] for item in report.values()))
+    assert len(paths) == 5
+
+    def run(batch, backend=directory, next_reply=None):
+        submit = (json.dumps({"report": report}), {}, "fixture")
+        replies = [(json.dumps({"cat": batch}), {}, "fixture"), next_reply or submit]
+        with patch.object(model_trial, "complete", side_effect=replies):
+            return model_trial.trial(Traced(backend), "directory", snap, "fixture", "local")
+
+    good = run(paths)
+    seen = good["read_set"]
+    assert good["grade"]["pass"] and seen["snapshot_id"] == snap.id and not seen["errors"]
+    assert len(seen["fetched"]) == len(seen["delivered"]) == 5 and len(seen["cited"]) == 9
+    for segment in seen["delivered"]:
+        assert segment["sha256"] == snap.files[segment["path"]]["sha256"] == segment["text_sha256"]
+    assert all(c["supported"] and c["delivered_sha256"] == snap.files[c["path"]]["sha256"] for c in seen["cited"])
+    for blocked in (["unknown", *paths], [*paths, "unknown"]):
+        row = run(blocked)
+        assert row["grade"]["unsupported_citations"] == list(task.FIELDS) and not row["grade"]["pass"]
+        assert not row["read_set"]["delivered"] and not row["read_set"]["fetched"]
+        assert row["read_set"]["errors"][0]["stage"] == "command"
+    def fails_last(path):
+        if path == paths[-1]:
+            raise RuntimeError("MCP resource unavailable")
+        return directory.read(path)
+    partial = run(paths, SimpleNamespace(read=fails_last))
+    assert len(partial["read_set"]["fetched"]) == 4 and not partial["read_set"]["delivered"]
+    assert partial["operations"][-1]["operation"] == "read_error" and not partial["grade"]["pass"]
+    stale = run([paths[0]], SimpleNamespace(read=lambda _: b"superseded"))
+    assert len(stale["read_set"]["fetched"]) == 1 and not stale["read_set"]["delivered"]
+    failed = run(paths, next_reply=TimeoutError("no response"))
+    assert len(failed["read_set"]["fetched"]) == 5 and not failed["read_set"]["delivered"]
+    assert not failed["grade"]["pass"] and failed["read_set"]["errors"][0]["stage"] == "delivery"
+
+
+def test_live_paper_sweeps_enumerate_the_project_once(monkeypatch):
+    from benchmarks.project_paths import measure
+    from biomount.projects import Project
+    groups = Project.groups
+    visits = []
+    def counted(self):
+        for entry in groups(self):
+            visits.append(entry[0])
+            yield entry
+    monkeypatch.setattr(Project, "groups", counted)
+    result = measure([1000, 2000, 4000, 8000], 1)
+    assert visits.count("paper") == 15000 and visits.count("releases") == 4
+    assert [row["papers"] for row in result["results"]] == [1000, 2000, 4000, 8000]

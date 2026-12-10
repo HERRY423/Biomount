@@ -1144,8 +1144,11 @@ def gnomad_variant(args):
     current().data_versions.update(reference_assembly=assembly, gnomad_dataset=ds)
     selection = {"dataset": ds, "reference_assembly": assembly, "gnomad_dataset": ds, **normalization}
     if slices:
-        value = sites.lookup(slices, selection, vid, rsid)
+        value = sites.lookup(slices, selection, vid, rsid, partial=CONFIG.restricted, with_sources=True)
         if value is not None:
+            if value["found"] is None and set(value["coverage"].values()) == {"local_miss"}:
+                raise LocalMiss("The selected gnomAD slices cannot establish this allele's frequency.",
+                                coverage=value.get("coverage_details"))
             if rsid and value.get("found"):
                 edit = variants.parse_edit(value["variant"], assembly)
                 value.update(_identity_fields(variants.identify(edit, Sequence(edit.contig))))

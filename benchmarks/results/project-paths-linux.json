@@ -1,0 +1,72 @@
+{
+  "baseline": {
+    "format": "biomount.project-path-benchmark.v1",
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "repeats": 9,
+    "measurement": "median live Project._read dispatch; acquisition and rendering stubbed",
+    "results": [
+      {
+        "papers": 1000,
+        "cold_index_ms": null,
+        "warm_full_sweep_ms": 65.08,
+        "warm_us_per_path": 65.08
+      },
+      {
+        "papers": 2000,
+        "cold_index_ms": null,
+        "warm_full_sweep_ms": 280.679,
+        "warm_us_per_path": 140.339
+      },
+      {
+        "papers": 4000,
+        "cold_index_ms": null,
+        "warm_full_sweep_ms": 992.944,
+        "warm_us_per_path": 248.236
+      },
+      {
+        "papers": 8000,
+        "cold_index_ms": null,
+        "warm_full_sweep_ms": 3924.745,
+        "warm_us_per_path": 490.593
+      }
+    ],
+    "revision": "9ddafa0fadb931fdabab734ae9a22af05c04d962"
+  },
+  "indexed": {
+    "format": "biomount.project-path-benchmark.v1",
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "repeats": 9,
+    "measurement": "median live Project._read dispatch; acquisition and rendering stubbed",
+    "results": [
+      {
+        "papers": 1000,
+        "cold_index_ms": 0.25,
+        "warm_full_sweep_ms": 1.253,
+        "warm_us_per_path": 1.253
+      },
+      {
+        "papers": 2000,
+        "cold_index_ms": 0.538,
+        "warm_full_sweep_ms": 2.772,
+        "warm_us_per_path": 1.386
+      },
+      {
+        "papers": 4000,
+        "cold_index_ms": 1.248,
+        "warm_full_sweep_ms": 5.264,
+        "warm_us_per_path": 1.316
+      },
+      {
+        "papers": 8000,
+        "cold_index_ms": 2.432,
+        "warm_full_sweep_ms": 10.486,
+        "warm_us_per_path": 1.311
+      }
+    ]
+  },
+  "format": "biomount.project-path-comparison.v1"
+}

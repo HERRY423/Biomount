@@ -10,6 +10,7 @@ from .drift_schema import PROJECT_FIELDS
 
 
 FORMAT = "biomount.scientific-content.v1"
+EVIDENCE_FORMAT = "biomount.evidence.v1"
 
 
 def _numbers(value):
@@ -34,11 +35,11 @@ def _sort_fields(value, names):
             value[name].sort(key=_encode)
 
 
-def content_id(spec, index, read):
-    """Hash measured content and interpretive settings, independent of archive packaging."""
+def content_ids(spec, index, read):
+    """Compute the historical content digest and the observation-only evidence digest in one pass."""
     if spec.get("format") == "biomount.redacted-project.v1":
-        return None
-    members, records = {}, []
+        return None, None
+    members, records, observations = {}, [], []
     for entry in index["records"]:
         kind, path = entry["kind"], entry["path"]
         if kind == "releases":
@@ -90,6 +91,27 @@ def content_id(spec, index, read):
             _sort_fields(freq, ("rsids",))
         record_digest = hashlib.sha256(_encode(value)).hexdigest()
         records.append((kind, key, record_digest))
+        if isinstance(freq, dict) and "coverage_details" in freq:
+            measured = False
+            for detail in freq["coverage_details"].values():
+                detail.pop("source_sha256", None)
+                detail.pop("min_an", None)
+                if detail.get("status") in ("callable", "insufficient_callability"):
+                    detail["status"] = "measured_callability"
+                    measured = True
+            if measured:
+                # The observed AN interval survives a threshold change. Qualification
+                # under a particular cutoff belongs to the frozen record and rule lock.
+                freq.pop("absence_basis", None)
+                if freq.get("found") is not True:
+                    freq.pop("found", None)
+            record_digest = hashlib.sha256(_encode(value)).hexdigest()
+        observations.append((kind, key, record_digest))
     projection = {"format": FORMAT, "assembly": spec["assembly"], "records": sorted(records),
                   "interpretation": {k: spec[k] for k in PROJECT_FIELDS if k in spec}}
-    return hashlib.sha256(_encode(projection)).hexdigest()
+    evidence = {"format": EVIDENCE_FORMAT, "assembly": spec["assembly"], "observations": sorted(observations)}
+    return hashlib.sha256(_encode(projection)).hexdigest(), hashlib.sha256(_encode(evidence)).hexdigest()
+
+
+def content_id(spec, index, read):
+    return content_ids(spec, index, read)[0]

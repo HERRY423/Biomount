@@ -11,7 +11,7 @@ from pathlib import Path
 from . import policy, variants
 from .local.pubmed import pmid
 from .projects import PROJECT_FORMAT, Project, _identifier, json_bytes
-from .reference import Sequence, chromosome
+from .reference import CONTIGS, Sequence, chromosome
 
 INPUT_FORMAT = "biomount.discovery.v1"
 RECEIPT_FORMAT = "biomount.discovery-receipt.v1"
@@ -76,7 +76,7 @@ def at(value, pointer):
 
 def assembly_name(value):
     for tag, names in (("GRCh37", ("hg19", "grch37")), ("GRCh38", ("hg38", "grch38"))):
-        if isinstance(value, str) and value.casefold() in names:
+        if isinstance(value, str) and (value.strip().casefold() in names or re.fullmatch(tag + r"\.p\d+", value.strip(), re.I)):
             return tag
     raise ValueError("unknown source assembly")
 
@@ -145,17 +145,18 @@ def native_choices(obj, entity):
     return choices
 
 
-def declared_build(obj, source, choice):
+def declared_build(obj, source, choice, assembly):
     builds = []
+    accessions = set()
     if "assembly" in source:
         builds.append(source["assembly"])
     if "assembly_pointer" in choice:
         builds.append(at(obj, choice["assembly_pointer"]))
     # Native BioMCP can assign alternative assemblies to the very same spelling.
     # Check the containing record even when the operator specifies a source build.
-    pointer = choice["pointer"]
+    row_pointer = choice["pointer"].rpartition("/")[0]
+    pointer = row_pointer
     while True:
-        pointer = pointer.rpartition("/")[0]
         parent = at(obj, pointer)
         if isinstance(parent, dict):
             if parent.get("build_ambiguous") is True:
@@ -163,12 +164,35 @@ def declared_build(obj, source, choice):
             for key in ("genome_build", "assembly", "assembly_name", "reference_assembly", "build"):
                 if parent.get(key) is not None:
                     builds.append(parent[key])
+            fields = ("reference_accession", "sequence_accession", "chromosome_accession")
+            if pointer == row_pointer:
+                fields += ("id", "canonical_spdi", "spdi")
+            for field in fields:
+                spelling = parent.get(field)
+                if not isinstance(spelling, str):
+                    continue
+                token, sep, rest = spelling.strip().partition(":")
+                if sep and token.casefold() in ("hg19", "hg38", "grch37", "grch38"):
+                    builds.append(token)
+                    token = rest.partition(":")[0]
+                if re.fullmatch(r"NC_[0-9]+\.[0-9]+", token, re.I):
+                    accession = chromosome(assembly, token).accession
+                    accessions.add(accession)
+                    other = "GRCh37" if assembly == "GRCh38" else "GRCh38"
+                    if (other, accession) not in CONTIGS:
+                        builds.append(assembly)
         if not pointer:
             break
+        pointer = pointer.rpartition("/")[0]
     declared = {assembly_name(value) for value in builds}
     if len(declared) > 1:
         raise ValueError("source assembly declarations disagree")
-    return next(iter(declared), None)
+    build = next(iter(declared), None)
+    if accessions:
+        selected = allele_id(at(obj, choice["pointer"]), assembly, build)
+        if accessions != {variants.parse_edit(selected, assembly).contig.accession}:
+            raise ValueError("selected allele and source reference accession disagree")
+    return build
 
 
 def candidates(obj, source, assembly):
@@ -190,7 +214,7 @@ def candidates(obj, source, assembly):
             item["assembly_pointer"] = choice["assembly_pointer"]
         try:
             if kind == "variant":
-                item.update(variant_candidate(value, assembly, declared_build(obj, source, choice)))
+                item.update(variant_candidate(value, assembly, declared_build(obj, source, choice, assembly)))
             elif kind == "paper":
                 item["identifier"] = pmid(value)
             else:
@@ -235,8 +259,14 @@ def verify_source(source, raw, assembly):
             raise ValueError("invalid discovery selection status")
         kind = item["kind"]
         if kind == "variant":
-            build = declared_build(obj, source, item)
+            build = declared_build(obj, source, item, assembly)
             identifier = allele_id(value, assembly, build)
+            edit = variants.parse_edit(identifier, assembly)
+            contig = edit.contig
+            if (not isinstance(item.get("spdi"), str) or not variants.SPDI.fullmatch(item["spdi"])
+                    or variants.parse_edit(item["spdi"], assembly).contig != contig or item.get("refget") != contig.refget
+                    or item.get("vrs_version") != "2.0" or item.get("ref_check") != ("resolved_by_length" if isinstance(edit.deleted, int) else "match")):
+                raise ValueError("discovery reference and selected allele disagree")
         elif kind == "paper":
             identifier = pmid(value)
         elif kind == "gene":
@@ -272,6 +302,8 @@ def links(receipt, index):
                 link = {"source_sha256": source["sha256"], "pointer": item["pointer"], "record": record["path"]}
                 if item["kind"] == "variant":
                     observed = record.get("vrs_id")
+                    if observed and (observed != item["vrs_id"] or index["alleles"][observed]["spdi"] != item["spdi"]):
+                        raise ValueError("discovery identity disagrees with the normalized frozen allele")
                     link.update(ingest_vrs_id=item["vrs_id"], frozen_vrs_id=observed,
                                 identity_match=(observed == item["vrs_id"]) if observed else None)
                 result.append(link)

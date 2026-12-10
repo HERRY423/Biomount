@@ -32,9 +32,13 @@ class Traced:
         return sorted(self.backend.list())
 
     def read(self, path):
-        data = self.backend.read(path)
+        try:
+            data = self.backend.read(path)
+        except routes.READ_ERRORS as exc:
+            self.operations.append({"operation": "read_error", "path": path, "error": type(exc).__name__})
+            raise
         self.observed[path] = hashlib.sha256(data).hexdigest()
-        self.operations.append({"operation": "read", "path": path, "bytes": len(data)})
+        self.operations.append({"operation": "read", "path": path, "bytes": len(data), "sha256": self.observed[path]})
         return data
 
 
@@ -57,14 +61,24 @@ def compare_peer(result, peer):
         same_content = peer["scientific_content_sha256"] == result["scientific_content_sha256"]
     else:
         same_content = True if same_archive else None
-    if same_id != same_tree or same_content is False:
+    def matching(name):
+        key = name + "_digest"
+        fmt = name + "_format"
+        if result.get(fmt) and result.get(fmt) == peer.get(fmt) and result.get(key) and peer.get(key):
+            return result[key] == peer[key]
+        return None
+    evidence = matching("evidence")
+    execution = matching("execution")
+    comparable = evidence if evidence is not None else same_content
+    if same_id != same_tree or comparable is False or (same_archive and (execution is False or same_content is False)):
         status = "mismatch"
-    elif same_content is None:
+    elif comparable is None:
         status = "not_comparable"
     else:
         status = "same_host_label" if peer["host"]["label"] == result["host"]["label"] else "matched_reported_hosts"
     return {"status": status, "peer": peer["host"], "archive_equal": same_archive,
-            "scientific_content_equal": same_content, "equal_evidence": same_content}
+            "scientific_content_equal": same_content, "evidence_equal": evidence, "execution_equal": execution,
+            "equal_evidence": comparable}
 
 
 def prepare_snapshot(args, work):

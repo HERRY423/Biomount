@@ -70,6 +70,16 @@ def release_selection():
     return active_versions() if versions is None else dict(versions)
 
 
+def release_overrides(entries):
+    pins = {}
+    for entry in entries:
+        name, sep, tag = entry.partition("=")
+        if not sep or name not in DATASETS or name in pins:
+            raise ValueError("--use requires a distinct known DATASET=RELEASE")
+        pins[name] = _release(tag)
+    return pins
+
+
 @contextmanager
 def pin_releases(overrides, *, current_only=True):
     versions = release_selection()
@@ -432,6 +442,8 @@ def data_command(argv, project=None):
     slice_cmd.add_argument("--bed", type=Path, help="0-based half-open selection, or supply --project")
     slice_cmd.add_argument("--build", choices=["GRCh37", "GRCh38"])
     slice_cmd.add_argument("--complete-regions", action="store_true", help="input covers all records of this stratum in the selected regions")
+    slice_cmd.add_argument("--callability-bed", type=Path, help="release-labelled BED4 of per-base allele numbers")
+    slice_cmd.add_argument("--min-an", type=int, help="minimum called alleles at every base (default 1 with --callability-bed)")
     vep = sub.add_parser("configure-vep", help="register and check an installed offline Ensembl VEP cache")
     vep.add_argument("--build", choices=("GRCh37", "GRCh38"), required=True)
     vep.add_argument("--release", required=True)

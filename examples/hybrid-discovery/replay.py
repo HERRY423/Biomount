@@ -12,14 +12,11 @@ def replay(work):
     imported = json.loads(cli(work, "project", "ingest", "--input", HERE / "plan.json", "--out", work / "project"))
     if (imported["genes"], imported["alleles"], imported["papers"], imported["unresolved"]) != (1, 1, 1, 0):
         raise ValueError("the APP discovery did not resolve all three candidates")
-    cli(work, "data", "use", "clinvar-variants", releases["historical_clinvar"])
-    try:
-        baseline = json.loads(cli(work, "freeze", "--project", imported["project"], "--store", work / "baseline"))
-    finally:
-        cli(work, "data", "use", "clinvar-variants", releases["current_clinvar"])
+    baseline = json.loads(cli(work, "freeze", "--project", imported["project"], "--store", work / "baseline",
+                              "--use", "clinvar-variants=" + releases["historical_clinvar"]))
     cli(work, "verify", baseline["directory"], "--expect", baseline["snapshot_id"])
     report = json.loads(cli(work, "recheck", baseline["directory"], "--against", "current", "--out", work / "monitor",
-                            codes=(0, 1)))
+                            "--use", "clinvar-variants=" + releases["current_clinvar"], codes=(0, 1)))
     current = work / "monitor/snapshots" / report["current"]
     cli(work, "verify", current, "--expect", report["current"])
     for root in (Path(baseline["directory"]), current):
@@ -36,10 +33,11 @@ def replay(work):
             raise ValueError("incomplete local APP annotation or population evidence")
         if json.loads((root / "paper/1671712/record.json").read_bytes())["status"] != "ok":
             raise ValueError("missing independent PubMed evidence")
-    if report["archive_equal"] or report["scientific_content_equal"] is not False:
+    if any(report[k] is not False for k in ("archive_equal", "evidence_equal", "execution_equal", "scientific_content_equal")):
         raise ValueError("the historical ClinVar review change is missing from the content comparison")
     print(json.dumps({"ingest": imported, "historical_baseline": baseline["directory"], "current": str(current),
                       "report": str(work / "monitor/drift.json"), "vrs_id": row["vrs_id"],
+                      "evidence_equal": report["evidence_equal"], "execution_equal": report["execution_equal"],
                       "scientific_content_equal": report["scientific_content_equal"],
                       "clinical_release": releases, "drift_id": report["drift_id"]}, indent=2))
 

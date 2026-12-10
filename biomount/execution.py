@@ -1,0 +1,59 @@
+"""Portable capture of the software, rules and parameters used for a freeze."""
+
+import hashlib
+import json
+import platform
+import sqlite3
+from functools import lru_cache
+from importlib import resources
+from typing import NamedTuple
+
+from . import __version__, policy
+from .config import CONFIG
+from .drift_schema import PROJECT_FIELDS, VERSION
+
+FORMAT = "biomount.execution.v1"
+RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_records.py", "drift.py",
+              "scientific.py", "variants.py", "reference.py", "clinvar_variants.py", "local/sites.py",
+              "local/callability.py", "data/clinvar-review-stars.v1.tsv")
+
+
+class Implementation(NamedTuple):
+    software_sha256: str
+    rules_sha256: str
+
+
+def digest(value):
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+@lru_cache(maxsize=1)
+def implementation():
+    root = resources.files("biomount")
+    files = {}
+    for directory in ("", "local", "data"):
+        base = root / directory if directory else root
+        for item in base.iterdir():
+            if item.is_file() and item.name.endswith((".py", ".pl", ".tsv")):
+                name = f"{directory}/{item.name}" if directory else item.name
+                files[name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    return Implementation(digest(files), digest({name: files[name] for name in RULE_FILES}))
+
+
+def options_digest(spec):
+    return digest({k: spec[k] for k in PROJECT_FIELDS if k in spec})
+
+
+def rules(spec):
+    return {"version": VERSION, "implementation_sha256": implementation().rules_sha256, "settings_sha256": options_digest(spec)}
+
+
+def capture(lock_sha256, data_origin, allow_local_miss):
+    return {"format": FORMAT, "biomount": __version__, "implementation_sha256": implementation().software_sha256,
+            "runtime": {"python": platform.python_implementation(), "python_version": platform.python_version(),
+                        "system": platform.system(), "os_release": platform.release(), "machine": platform.machine(),
+                        "libc": list(platform.libc_ver()), "sqlite": sqlite3.sqlite_version},
+            "release_lock_sha256": lock_sha256, "data_origin": data_origin, "mode": policy.current().mode,
+            "prefer": CONFIG.prefer, "allow_local_miss": allow_local_miss,
+            "allow_public_ids": policy.current().public_ids, "gnomad_dataset": CONFIG.gnomad_dataset}
