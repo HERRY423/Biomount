@@ -245,9 +245,13 @@ def _worker_selection(assembly):
 
 @contextmanager
 def pin_workers(assemblies):
-    token = _pinned_workers.set({assembly: _worker_selection(assembly) for assembly in assemblies})
+    selections = dict(_pinned_workers.get() or {})
+    for assembly in assemblies:
+        if assembly not in selections:
+            selections[assembly] = _worker_selection(assembly)
+    token = _pinned_workers.set(selections)
     try:
-        yield
+        yield selections
     finally:
         _pinned_workers.reset(token)
 

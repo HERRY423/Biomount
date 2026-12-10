@@ -91,6 +91,11 @@ def build_index(source, output):
     return meta
 
 
+def source_digest(path):
+    with closing(_open_index(path)) as db:
+        return _metadata(db)["tsv_sha256"]
+
+
 def gene_counts(path, gene):
     try:
         with closing(_open_index(path)) as db:

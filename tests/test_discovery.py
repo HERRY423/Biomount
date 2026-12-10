@@ -48,6 +48,27 @@ def test_local_identity_aliases_and_ambiguous_build(tmp_path):
     assert discovery.ingest(path, out) == result
 
 
+def test_inline_build_cannot_override_source_or_enclosing_object(tmp_path):
+    value = "GRCh38:11-5227002-T-A"
+    rows = {"records": [{"build": "hg19", "variant": {"id": value}},
+                        {"reference_assembly": "GRCh38", "id": "hg19:11-5227002-T-A"},
+                        {"id": "NC_000011.9:5227001:T:A"}, {"id": value}]}
+    pointers = ["/records/0/variant/id", "/records/1/id", "/records/2/id", "/records/3/id"]
+    plan, raw = write_plan(tmp_path, rows, {"assembly": "GRCh38", "select": [
+        {"kind": "variant", "pointer": p} for p in pointers]})
+    result = discovery.ingest(plan, tmp_path / "project")
+    assert (result["alleles"], result["unresolved"]) == (1, 3)
+    source, = json.loads((tmp_path / "project/discovery.json").read_bytes())["sources"]
+    assert [x["status"] for x in source["candidates"]] == ["unresolved"] * 3 + ["selected"]
+    assert discovery.allele_id(value, "GRCh38", "hg38") == "11-5227002-T-A"
+    with pytest.raises(ValueError, match="assembly_mismatch"):
+        discovery.allele_id(value, "GRCh38", "hg19")
+    # Verification independently replays even a forged candidate whose VRS is otherwise valid.
+    source["candidates"] = [{**source["candidates"][-1], "pointer": pointers[0]}]
+    with pytest.raises(ValueError, match="assembly"):
+        discovery.verify_source(source, raw, "GRCh38")
+
+
 def test_raw_bytes_portable_snapshot_and_redaction(tmp_path):
     public = {"results": [{"pmid": "1671712"}], "notes": "sensitive discovery marker"}
     body = {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": json.dumps(public)}]}}

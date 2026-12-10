@@ -36,8 +36,11 @@ def replay(work):
             raise ValueError("incomplete local APP annotation or population evidence")
         if json.loads((root / "paper/1671712/record.json").read_bytes())["status"] != "ok":
             raise ValueError("missing independent PubMed evidence")
+    if report["archive_equal"] or report["scientific_content_equal"] is not False:
+        raise ValueError("the historical ClinVar review change is missing from the content comparison")
     print(json.dumps({"ingest": imported, "historical_baseline": baseline["directory"], "current": str(current),
                       "report": str(work / "monitor/drift.json"), "vrs_id": row["vrs_id"],
+                      "scientific_content_equal": report["scientific_content_equal"],
                       "clinical_release": releases, "drift_id": report["drift_id"]}, indent=2))
 
 

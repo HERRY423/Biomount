@@ -234,6 +234,7 @@ def run(args):
             publish(directory, report)
             if not opts.only_material or report["summary"]["material"] or not opts.store:
                 summary.append({"baseline": snapshot.id, "current": current.id, "drift_id": report["drift_id"],
+                                "archive_equal": report["archive_equal"], "scientific_content_equal": report["scientific_content_equal"],
                                 "material": report["summary"]["material"], "directory": str(directory)})
             blocked |= any(i["material"] and i["status"] in fail for i in report["items"])
     if opts.store:

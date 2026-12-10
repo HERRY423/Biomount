@@ -108,7 +108,7 @@ biomount data configure-vep --build GRCh38 --release "$VEP_CACHE_RELEASE" \
 
 Podman 使用 `--runtime podman --image "$VEP_IMAGE"`。SIF 默认用真实 VEP worker 依次探测 userns、fakeroot 和站点默认权限下的 `--net --network none`。每个新 worker 在接收输入前报告网络命名空间和非回环接口数。自动探测全部失败时登记失败，原有配置保留。在站点已封锁外网的计算节点，可显式用 `--isolation node-offline` 声明该主机的出口条件。此选择绑定主机名，依赖集群管理员的防火墙保证。`data verify vep` 重算输入摘要并实际启动引擎，溯源记录 `network_isolation`、保障来源 `network_assurance` 及观察到的非回环接口数。原生 Perl 标记为 `vep-offline`。stdio 服务在后台启动已登记的本地 worker，`status.json` 的 `vep_workers.GRCh38.state` 变为 `ready` 后可直接提交首批。小面板可提前载入实际特征块，全基因组 cache 按位点读取。项目只预热有变异的组装，快照直接回放冻结结果。
 
-**gnomAD 位点**按项目或 BED 从已有的人类 sites-only VCF、gzip 或 BGZF 文件建立 SQLite 切片。BED 使用 0-based 半开区间，按 VCF 的 POS 锚点筛选。项目基因优先采用 GRCh38 的基因 GTF 跨度，其次采用本地 MANE 转录本跨度。精确的外显子或捕获范围可通过 BED 给出。每次导入一种统计分层，`--data-version` 标识提供方版本，`--release` 标识这个本地切片。
+**gnomAD 位点**按项目或 BED 从人类 sites-only VCF、gzip 或 BGZF 文件建立 SQLite 切片。BED 使用从零开始的半开区间。导入和查询共用本地参考上的 VRS 2.0 归一化，重复区中等价的 VCF、SPDI 和 rsID 可取回同一等位基因的计数。相同分层的等价记录若统计冲突，导入会失败并保留原活动发布。项目基因优先采用 GRCh38 的基因 GTF 跨度，其次采用本地 MANE 转录本跨度。精确的外显子或捕获范围可通过 BED 给出。`--data-version` 标识提供方版本，`--release` 标识本地切片。
 
 ~~~bash
 python -m biomount --mode offline data slice gnomad --dataset gnomad_r4 --stratum exome \
@@ -119,6 +119,8 @@ python -m biomount --mode offline call gnomad_variant --variant 11-5227002-T-A
 ~~~
 
 项目筛选可将 `--bed "$PANEL_BED"` 换为 `--project examples/hematology.project.json`。切片保留各 ALT 的 AC、AN、AF、纯合计数、FILTER 和输入提供的 FAF95。v4 联合计数来自 VCF 中的 `AC_joint/AN_joint` 或独立 joint 文件。缺数显示为 `null`。默认把未收录的位点视为覆盖缺口。只有确认 VCF 含有所选范围和分层的全部记录时才传入 `--complete-regions`。查询结果会报告各分层覆盖状况，原始 VCF 的 SHA-256 保存在切片的 `source.jsonl` 首行和查询证据中。
+
+报告“该分层未收录”还要求 REF 核对成功、等位基因全部等价位置及 indel 两侧锚点落在连续覆盖区内，并且区内没有可能对应它的未解析记录。`absence_basis` 给出 VRS ID、refget、区间和适用分层。这个结果指向发布的位点表，个体的可检出性和人群频率为零都需要独立证据。历史切片仍支持阳性查找和原哈希校验。要为阴性结果补上这些依据，请从源 VCF 以新的本地 `--release` 重切，保留原 `--data-version`。
 
 **全基因组目录**用已安装的 HGNC complete set 构建。额外安装 `gene-spans:GRCh38`、`mane`、`gnomad-constraint`、`clinvar`、`uniprot-human` 后重新构建，可加入基因坐标、转录本、约束、分类计数和蛋白功能。基因坐标来自 GTF 的 gene 行，采用 1-based 闭区间。仅有 HGNC 时可使用其 `mane_select` 字段中的版本化转录本对。该字段的来源写入记录。
 
@@ -134,7 +136,7 @@ scripts/mount.sh ~/bio --mode offline
 
 **禁止对 `resources/bio/gene/` 做 `grep -r`。全表筛选请用 `resources/bio/index/*.tsv`，单基因精读请打开 `resources/bio/gene/<SYM>/record.json`。**
 
-每个读取线程复用自己的只读 SQLite 连接，整次挂载固定同一份经过 SHA-256 校验的目录。整次挂载的 `BIOMOUNT_CATALOG_MMAP_MIB` 默认为 32，各线程共享这一映射额度，设为 0 可关闭 mmap，有效范围为 0–2048 MiB。`resources/bio/index/` 中的四个 TSV 按基因符号排序，每个蛋白编码基因占一行，可直接用 `awk` 或 `join` 筛选。旧目录在首次读取时从同一版记录生成汇总，重新执行 `data build-catalog` 可将汇总和字节数写入新目录。
+每个读取线程可复用只读 SQLite 连接。切换活动发布后，实时服务会比较物化目录中记录的来源版本和文件摘要。过期目录退出服务，基因记录按当前数据读取。`biomount data list` 和 `bio://about/status.json` 的 `release_mismatches` 列出差异，`biomount data verify gene-catalog` 在来源不一致时返回失败。执行 `biomount data build-catalog` 可恢复汇总视图。整次挂载的 `BIOMOUNT_CATALOG_MMAP_MIB` 默认为 32，各线程共享这一映射额度。设为 0 可关闭 mmap，有效范围为 0–2048 MiB。`resources/bio/index/` 中的四个 TSV 按基因符号排序，每个蛋白编码基因占一行，可用 `awk` 或 `join` 筛选。
 
 | 文件 | 可筛选的字段 |
 | --- | --- |
@@ -224,6 +226,8 @@ python -m biomount --mode offline data import-inciteful --release annotation-v2 
 
 用项目文件声明本次研究需要的基因、参考组装、变异和 UniProt accession。仓库中的血液学示例选择 HBB、GRCh38 上的 11-5227002-T-A 和 P68871。查看目录只读取配置，第一次读取生物学记录时才访问上游。
 
+实时项目为资源路径建索引。首次列举后，读取指定记录或订阅路径可直接定位项目成员。联邦导入时，项目组装、源记录及其父对象的组装声明、等位基因内嵌前缀和 RefSeq 登录号必须相容。冲突候选保存在发现回执中，状态为 `unresolved`。
+
 ~~~bash
 python -m biomount list --project examples/hematology.project.json
 python -m biomount warm --project examples/hematology.project.json
@@ -248,6 +252,15 @@ BIOMOUNT_SNAPSHOT="$SNAPSHOT" scripts/mount.sh ~/bio-frozen --background
 快照的 `manifest.json` 通过 `data_versions.by_record` 索引每份记录的版本，通过 `source_notices` 列出本次采集涉及的数据提供方、条款和引用要求。`freeze` 会把来源提示写到标准错误，标准输出仍是 JSON。软件与上游数据的使用说明见 [NOTICE](NOTICE)。
 
 克隆仓库后即可离线验证随附的 [合成血液学快照](sample/README.md)。四种访问方式的实验方法、运行命令和已测范围见 [对照实验](benchmarks/README.md)。
+
+新快照的 `release_lock` 固定整次冻结使用的本地数据库、VEP、基因目录和 Layer 0 快照。冻结期间切换活动版本只影响后续冻结。逐记录可观测的上游版本也需一致；上游没有公布版本时，仍可核对原始响应的 SHA-256。脱敏包只公开版本锁摘要。
+
+```bash
+biomount verify "$BASELINE" --ids
+biomount verify "$BASELINE" --compare "$CURRENT"
+```
+
+比较会先逐文件验证两份归档。`archive_equal` 检查完整归档身份，`scientific_content_equal` 比较同一版规则下的组装、项目阈值与结论、逐实体结构化观察和蛋白序列。临床分类、带版本的转录本、分层频率和缺数状态都会参与比较。修改 SOP、原始响应的排版或 FASTA 换行可单独改变归档身份。旧快照可就地计算科学指纹，脱敏包的科学比较结果为 `null`。
 
 ## 从联邦探索到每周离线复查
 

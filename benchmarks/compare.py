@@ -47,16 +47,40 @@ def tree_hash(reader):
     return hashlib.sha256(json_bytes(by_name)).hexdigest(), len(by_name)
 
 
+def compare_peer(result, peer):
+    if peer.get("format") != result["format"] or not all(r.get("host", {}).get("label") for r in (result, peer)):
+        raise ValueError("peer comparison requires compatible reports and explicit host labels")
+    same_id = peer["snapshot_id"] == result["snapshot_id"]
+    same_tree = peer["tree_sha256"] == result["tree_sha256"]
+    same_archive = same_id and same_tree
+    if peer.get("scientific_format") == result["scientific_format"] and peer.get("scientific_content_sha256"):
+        same_content = peer["scientific_content_sha256"] == result["scientific_content_sha256"]
+    else:
+        same_content = True if same_archive else None
+    if same_id != same_tree or same_content is False:
+        status = "mismatch"
+    elif same_content is None:
+        status = "not_comparable"
+    else:
+        status = "same_host_label" if peer["host"]["label"] == result["host"]["label"] else "matched_reported_hosts"
+    return {"status": status, "peer": peer["host"], "archive_equal": same_archive,
+            "scientific_content_equal": same_content, "equal_evidence": same_content}
+
+
 def prepare_snapshot(args, work):
+    rebuild = None
     if args.snapshot:
         snapshot = Snapshot(args.snapshot)
     else:
         store = args.store or work / "store"
         first = fixture.build(store, work / "first.sqlite")
         second = fixture.build(work / "rebuild", work / "independent.sqlite")
-        if first["snapshot_id"] != second["snapshot_id"]:
-            raise ValueError("two independent fixture builds differed")
-        snapshot = Snapshot(first["directory"], second["snapshot_id"])
+        snapshot = Snapshot(first["directory"], first["snapshot_id"])
+        rebuilt = Snapshot(second["directory"], second["snapshot_id"])
+        rebuilt.verify()
+        rebuild = snapshot.compare_content(rebuilt)
+        if not rebuild["scientific_content_equal"]:
+            raise ValueError("two independent fixture builds differed in scientific content")
     if snapshot.manifest.get("data_origin") != "synthetic-fixture" or snapshot.manifest["project"] != "hematology-fixture":
         raise ValueError("this benchmark grades the hematology fixture only")
     snapshot.verify()
@@ -68,17 +92,18 @@ def prepare_snapshot(args, work):
                                        cwd=routes.ROOT, env=env, timeout=60).decode().strip()
     if verified != snapshot.id or empty_cache.exists():
         raise ValueError("detached copy verification failed")
-    return snapshot
+    return snapshot, rebuild
 
 
 def run(args, work):
-    snapshot = prepare_snapshot(args, work)
+    snapshot, rebuild = prepare_snapshot(args, work)
     expected_tree, file_count = tree_hash(routes.Directory(snapshot.root))
     result = {"format": "biomount.benchmark.v1", "created_at": datetime.now(timezone.utc).isoformat(),
               "host": {"label": args.host_label, "system": platform.system(), "release": platform.release(),
                        "arch": platform.machine(), "python": platform.python_version()},
-              "snapshot_id": snapshot.id, "tree_sha256": expected_tree, "file_count": file_count, "data_origin": "synthetic-fixture",
+              **snapshot.identifiers(), "tree_sha256": expected_tree, "file_count": file_count, "data_origin": "synthetic-fixture",
               "independent_rebuild": "not_run_for_supplied_snapshot" if args.snapshot else "pass",
+              "rebuild_comparison": rebuild,
               "detached_copy_empty_cache": "pass", "cross_machine": {"status": "not_measured"},
               "human_interventions": {"status": "not_measured", "count": None},
               "model": {"status": "not_run", "reason": "supply a model ID and a chat completions endpoint"},
@@ -93,13 +118,7 @@ def run(args, work):
         result["human_interventions"] = {"status": "operator_reported", "events": records,
                                          "counts": {k: len(v) for k, v in records.items()}}
     if args.peer:
-        peer = json.loads(args.peer.read_bytes())
-        if peer.get("format") != result["format"] or not peer.get("host", {}).get("label") or not args.host_label:
-            raise ValueError("peer comparison requires compatible reports and explicit host labels")
-        same_data = peer["snapshot_id"] == snapshot.id and peer["tree_sha256"] == expected_tree
-        status = ("mismatch" if not same_data else
-                  "same_host_label" if peer["host"]["label"] == args.host_label else "matched_reported_hosts")
-        result["cross_machine"] = {"status": status, "peer": peer["host"], "equal_evidence": same_data}
+        result["cross_machine"] = compare_peer(result, json.loads(args.peer.read_bytes()))
     creators = {"cli": lambda: routes.CLI(snapshot), "mcp": lambda: routes.MCP(snapshot),
                 "mcpfs": lambda: routes.Mount(snapshot, work), "directory": lambda: routes.export(snapshot, work / "export")}
     backends = {}
@@ -194,7 +213,7 @@ def main():
         for route, row in result["routes"].items()}, "model": result["model"]["status"]}, indent=2))
     bad = {"failed", "unavailable"} if args.require_all else {"failed"}
     return int(any(r["status"] in bad for r in result["routes"].values())
-               or result["cross_machine"]["status"] == "mismatch"
+               or result["cross_machine"]["status"] in ("mismatch", "not_comparable")
                or result["model"]["status"] in ("endpoint_error", "unverified_model_identity"))
 
 

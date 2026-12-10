@@ -85,13 +85,13 @@ def allele_id(raw, assembly, source_build):
     if not isinstance(raw, str):
         raise ValueError("expected an explicit genomic allele")
     raw = raw.strip()
+    if source_build is not None and assembly_name(source_build) != assembly:
+        raise ValueError("assembly_mismatch")
     prefix, sep, rest = raw.partition(":")
     if sep and prefix.casefold() in ("hg19", "hg38", "grch37", "grch38"):
         if assembly_name(prefix) != assembly:
             raise ValueError("assembly_mismatch")
         raw, source_build = rest, assembly
-    if source_build and assembly_name(source_build) != assembly:
-        raise ValueError("assembly_mismatch")
     match = re.fullmatch(r"(NC_[0-9]+\.[0-9]+|(?:chr)?(?:[0-9]+|X|Y|M|MT)):g\.([1-9][0-9]*)([ACGT])>([ACGT])",
                          raw, re.IGNORECASE)
     if match:
@@ -153,13 +153,18 @@ def declared_build(obj, source, choice):
         builds.append(at(obj, choice["assembly_pointer"]))
     # Native BioMCP can assign alternative assemblies to the very same spelling.
     # Check the containing record even when the operator specifies a source build.
-    parent = at(obj, choice["pointer"].rpartition("/")[0])
-    if isinstance(parent, dict):
-        if parent.get("build_ambiguous") is True:
-            raise ValueError("ambiguous_source_assembly")
-        for key in ("genome_build", "assembly", "assembly_name"):
-            if parent.get(key) is not None:
-                builds.append(parent[key])
+    pointer = choice["pointer"]
+    while True:
+        pointer = pointer.rpartition("/")[0]
+        parent = at(obj, pointer)
+        if isinstance(parent, dict):
+            if parent.get("build_ambiguous") is True:
+                raise ValueError("ambiguous_source_assembly")
+            for key in ("genome_build", "assembly", "assembly_name", "reference_assembly", "build"):
+                if parent.get(key) is not None:
+                    builds.append(parent[key])
+        if not pointer:
+            break
     declared = {assembly_name(value) for value in builds}
     if len(declared) > 1:
         raise ValueError("source assembly declarations disagree")

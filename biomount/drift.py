@@ -111,7 +111,7 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
     options = {**settings(x.spec), "material_gene_counts": material_gene_counts}
     files = resources.files("biomount")
     dependencies = {f: digest((files / f).read_text(encoding="utf-8").encode("utf-8")) for f in (
-        "drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py", "data/clinvar-review-stars.v1.tsv")}
+        "drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py", "scientific.py", "data/clinvar-review-stars.v1.tsv")}
     rule_hash = digest(json_bytes({"version": VERSION, "rules": RULES, "options": options, "implementation": dependencies}))
     drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "biomount": __version__}))
     items, unmatched, claims = [], [], []
@@ -158,9 +158,11 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
     by_claim = defaultdict(lambda: defaultdict(list))
     for impact in claims:
         by_claim[impact["id"]][impact["effect"]].append(impact["item"])
+    equality = baseline.compare_content(current)
     return {"format": "biomount.drift.v1", "drift_id": "sha256:" + drift_id, "biomount": __version__,
             "baseline": {"snapshot_id": baseline.id, "data_versions": _source_versions(x)},
             "current": {"snapshot_id": current.id, "data_versions": _source_versions(y)},
+            "archive_equal": equality["archive_equal"], "scientific_content_equal": equality["scientific_content_equal"],
             "rules": {"version": VERSION, "sha256": rule_hash}, "contains_sample_data": bool(private),
             "summary": {"material": sum(i["material"] for i in items), "by_status": {k: counts[k] for k in STATUSES}},
             "items": items, "unmatched": unmatched, **({"claims": claims, "claim_summary": dict(by_claim)} if options.get("claims") else {})}

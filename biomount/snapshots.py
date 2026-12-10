@@ -8,12 +8,14 @@ import json
 import re
 import tempfile
 import threading
+from contextlib import ExitStack
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
-from . import __version__, policy
+from . import __version__, policy, scientific
 from .config import CONFIG
 from .fetch import LocalMiss, NotFound, start_call
 from .drift_capture import enrich, entity_identity
@@ -26,6 +28,41 @@ FORMAT = "biomount.snapshot.v1"
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _observed_versions(lock, by_record):
+    """Check every record against the pinned local inputs and against its peers."""
+    datasets, providers, inherited = {}, {}, {}
+
+    def check(versions, archived=False):
+        for name, value in versions.get("datasets", {}).items():
+            if name in lock["datasets"]:
+                expected = lock["datasets"][name]
+            elif archived:
+                expected = inherited.setdefault(name, value)
+            elif isinstance(value, dict) and set(value) == {"release"}:
+                # A provider can report a release tag without using the local registry.
+                expected = datasets.setdefault(name, value)
+            else:
+                raise ValueError(f"unlocked dataset in frozen record: {name}")
+            if value != expected:
+                raise ValueError(f"record differs from project release lock: {name}")
+        for name, value in versions.items():
+            if value is not None and name.endswith(("_release", "_last_update", "_version")):
+                if isinstance(value, list) or value != providers.setdefault(name, value):
+                    raise ValueError(f"inconsistent provider version during freeze: {name}")
+        if not archived and versions.get("local_vep") is not None and versions["local_vep"] != lock["vep"]:
+            raise ValueError("VEP record differs from project release lock")
+        if versions.get("reference_assembly", lock["assembly"]) != lock["assembly"]:
+            raise ValueError("record assembly differs from project release lock")
+        for prior in versions.get("layer0_record_versions", {}).values():
+            check(prior, archived=True)
+
+    for versions in by_record.values():
+        check(versions)
+    if any(datasets[k] != inherited[k] for k in datasets.keys() & inherited.keys()):
+        raise ValueError("inherited dataset differs from observed project releases")
+    return {"datasets": datasets, "providers": providers, "inherited_datasets": inherited}
 
 
 def safe_path(root: Path, relative: str) -> Path:
@@ -86,6 +123,14 @@ class Snapshot:
                   if p.is_file() or p.is_symlink()}
         if actual != set(self.files) | {"manifest.json"}:
             raise ValueError("snapshot contains unlisted files")
+        lock = self.manifest.get("release_lock")
+        if "release_lock_sha256" in self.manifest:
+            if (not re.fullmatch("[0-9a-f]{64}", str(self.manifest["release_lock_sha256"]))
+                    or (lock is None and not self.manifest.get("sample_inputs_redacted"))):
+                raise ValueError("invalid project release lock digest")
+        if lock is not None and (digest(json_bytes(lock)) != self.manifest.get("release_lock_sha256")
+                                 or lock.get("format") != "biomount.release-lock.v1" or lock.get("assembly") != self.manifest["assembly"]):
+            raise ValueError("invalid project release lock")
         record_versions = self.manifest.get("data_versions", {}).get("by_record")
         if record_versions is not None and set(record_versions) != set(self.manifest["evidence"]):
             raise ValueError("snapshot version index does not cover the evidence records")
@@ -99,6 +144,8 @@ class Snapshot:
             for h in hashes:
                 if self.files.get(f"sources/{h}.bin", {}).get("sha256") != h:
                     raise ValueError(f"missing source bytes for {path}: {h}")
+        if lock is not None and (record_versions is None or _observed_versions(lock, record_versions) != lock.get("observed")):
+            raise ValueError("observed versions differ from project release lock")
         for skill in self.manifest["skills"]:
             for item in skill["resources"]:
                 meta = self.files.get("skills/" + item["uri"][len("skill://"):], {})
@@ -150,7 +197,26 @@ class Snapshot:
                     group["aliases"] = sorted(set(group["aliases"]) | set(r["aliases"]))
             if index["alleles"] != expected:
                 raise ValueError("variant alias index does not match frozen evidence")
+        if "scientific_content_sha256" in self.manifest or "scientific_format" in self.manifest:
+            if (self.manifest.get("scientific_format") != scientific.FORMAT
+                    or self.scientific_id() != self.manifest.get("scientific_content_sha256")):
+                raise ValueError("scientific content digest mismatch")
         return self.id
+
+    def scientific_id(self):
+        spec = json.loads(self.read("project.json")[1])
+        index = json.loads(self.read("evidence.json")[1])
+        return scientific.content_id(spec, index, lambda p: self.read(p)[1])
+
+    def identifiers(self):
+        return {"snapshot_id": self.id, "scientific_format": scientific.FORMAT,
+                "scientific_content_sha256": self.scientific_id()}
+
+    def compare_content(self, other):
+        left, right = self.identifiers(), other.identifiers()
+        a, b = left["scientific_content_sha256"], right["scientific_content_sha256"]
+        return {"left": left, "right": right, "archive_equal": self.id == other.id,
+                "scientific_content_equal": a == b if a is not None and b is not None else None}
 
     def list_resources(self):
         index = {"manifest.json": {"mime_type": JSON, "size": len(self.raw_manifest)}, **self.files}
@@ -218,9 +284,59 @@ class SnapshotWriter:
 
 def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False, allow_local_miss=False,
            record_cache=None):
-    mode = "offline" if project and project.discovery_sha256 else ("private" if redact_sample else None)
+    if project is None:
+        project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
+    elif genes is not None:
+        raise ValueError("choose either genes or a project")
+    else:
+        # Aliases and paths may have been resolved previously against a different reference.
+        project = replace(project)
+    mode = "offline" if project.discovery_sha256 else ("private" if redact_sample else None)
     with policy.mount(mode=mode, project=project):
-        return _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss, record_cache)
+        return _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache)
+
+
+def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache):
+    from .local import _stamp, catalog, load, pin_releases, pointer_stamps
+    from .local.vep import pin_workers, provenance as worker_provenance
+    from .local_knowledge import pin_inputs
+    from .variants import parse_edit
+
+    root = CONFIG.data_dir
+    pointers = [root / "manifest.json", root / "gene-catalog" / "active.json"]
+    if project.variants:
+        pointers.append(root / "vep" / project.assembly / "active.json")
+    with ExitStack() as pins:
+        # Pointer replacement is atomic. Capture a coherent vector without holding a
+        # writer lock over the project or requiring write access to a read-only store.
+        for _ in range(3):
+            before = pointer_stamps(pointers)
+            versions = pins.enter_context(pin_releases({}, current_only=False))
+            workers = pins.enter_context(pin_workers([project.assembly] if project.variants else []))
+            path = pins.enter_context(catalog.pin(versions))
+            if before == pointer_stamps(pointers):
+                break
+            pins.close()
+        else:
+            raise ValueError("local release selections kept changing while acquiring the project lock")
+        legacy = pins.enter_context(pin_inputs())
+        contigs = {parse_edit(v, project.assembly).contig for v in project.variants}
+        # The optional standalone counts database predates immutable release directories.
+        # Check its inode and timestamps across acquisition before publishing any bytes.
+        legacy_path = Path(CONFIG.clinvar_index) if CONFIG.clinvar_index and project.genes else None
+        legacy_stamp = _stamp(legacy_path) if legacy_path else None
+        lock = {"format": "biomount.release-lock.v1", "assembly": project.assembly,
+                "reference_sequences": {c.accession: c.refget for c in contigs},
+                "datasets": {k: load(k, tag).version for k, tag in versions.items()},
+                "vep": worker_provenance(workers[project.assembly]) if project.variants and workers.get(project.assembly) else None,
+                "gene_catalog_sha256": path.stem if path else None, **legacy}
+        if legacy_path:
+            from .clinvar_index import source_digest
+            lock["clinvar_counts_source_sha256"] = source_digest(legacy_path)
+        def check_inputs():
+            if legacy_path and _stamp(legacy_path) != legacy_stamp:
+                raise ValueError("standalone ClinVar index changed during freeze")
+        return _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs)
 
 
 def _redacted_record(kind, value):
@@ -271,16 +387,12 @@ def _reuse(writer, previous, record, files, kind):
     return data, provenance
 
 
-def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss, record_cache):
+def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs):
     if data_origin is None:
         can_query = policy.current().mode == "private" and (policy.current().public_ids or any(
             policy.local_host(urlsplit(url).hostname) for url in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url)))
         data_origin = "local-knowledge" if CONFIG.restricted and not can_query else "upstream-or-cache"
     store = Path(store).resolve()
-    if project is None:
-        project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
-    elif genes is not None:
-        raise ValueError("choose either genes or a project")
     store.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=store, prefix=".freeze-") as tmp:
         stage = Path(tmp) / "tree"
@@ -290,13 +402,15 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
         writer.put("project.json", json_bytes(spec), JSON)
         redacted_records = []
         evidence, versions, record_versions, names = {}, {}, {}, set()
+        redacted_versions = {}
         if project.discovery_sha256 and not redact_sample:
             from . import discovery
             names.update(discovery.capture(project, writer))
         observed_alleles, entities, cache_entries = {}, {}, {}
         # The caller owns this cache for one batch with immutable release selection.
         # Separate privacy scopes even when two projects select the same public ID.
-        scope = (project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
+        lock_digest = digest(json_bytes(lock))
+        scope = (lock_digest, project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
         for kind, key, files in project.groups():
             if redact_sample:
                 if kind in ("releases", "literature", "paper"):
@@ -304,6 +418,7 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
                 ctx = start_call(None, tool="freeze")
                 value = acquire(kind, key, project.assembly)
                 record = f"records/{len(redacted_records) + 1:05}.json"
+                redacted_versions[record] = dict(ctx.data_versions)
                 # A release label and source URL can also contain an operator's private text.
                 datasets = {name: details["files"] for name, details in ctx.data_versions.get("datasets", {}).items()}
                 record_versions[record] = {"reference_assembly": project.assembly, "dataset_files": datasets}
@@ -354,8 +469,14 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
                     "assembly": project.assembly, "data_origin": data_origin, "evidence": evidence,
                     "data_versions": {**versions, "by_record": record_versions}, "source_notices": usage_notices(names),
                     "skills": [] if redact_sample else list_skills(), "files": writer.files}
+        check_inputs()
+        lock = {**lock, "observed": _observed_versions(lock, redacted_versions if redact_sample else record_versions)}
         if not redact_sample:
+            manifest["release_lock"] = lock
             manifest["entities"] = entities
+            manifest["scientific_format"] = scientific.FORMAT
+            manifest["scientific_content_sha256"] = scientific.content_id(spec, index, lambda p: safe_path(stage, p).read_bytes())
+        manifest["release_lock_sha256"] = digest(json_bytes(lock))
         if redact_sample:
             manifest["sample_inputs_redacted"] = True
         if project.sample_derived or redact_sample:
@@ -383,5 +504,6 @@ def _freeze(store, genes, project, data_origin, redact_sample, allow_local_miss,
         temp_receipt = Path(tmp) / "receipt.json"
         temp_receipt.write_bytes(json_bytes(capture))
         temp_receipt.replace(receipt)
-    return {"snapshot_id": identifier, "directory": str(target), "receipt": str(receipt),
+    return {"snapshot_id": identifier, "scientific_content_sha256": manifest.get("scientific_content_sha256"),
+            "release_lock_sha256": manifest["release_lock_sha256"], "directory": str(target), "receipt": str(receipt),
             "source_providers": sorted(manifest["source_notices"])}

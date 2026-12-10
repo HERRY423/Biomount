@@ -13,7 +13,9 @@ SYSTEM = (
     "Complete the task by reading the local research files supplied through your interface. "
     "Respond with one JSON object per turn. You may batch up to eight reads per turn. "
     "Finish with {\"report\":{\"field\":{\"value\":VALUE,\"path\":\"relative/path\"}}}. "
-    "Cite files you actually read. Report only the fields requested."
+    "Cite files you actually read. Report only the fields requested. "
+    "For a chunked file repeat a single-file read with the returned next_offset until complete. "
+    "Retry omitted files in a smaller batch."
 )
 INTERFACES = {
     "cli": 'Issue {"argv":["list"]} or {"argv":["read","relative/path", ...]}. Batched reads invoke one CLI per path.',
@@ -22,17 +24,70 @@ INTERFACES = {
 }
 
 
+FILE_CHARS = 18000
+REPLY_CHARS = 32000
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def read_reply(reader, paths, snapshot, offset):
+    if (not isinstance(paths, list) or not 1 <= len(paths) <= 8 or type(offset) is not int or offset < 0
+            or (offset and len(paths) != 1)):
+        raise ValueError("read one to eight files; offsets require a single file")
+    if any(not isinstance(p, str) or (p != "manifest.json" and p not in snapshot.files) for p in paths):
+        raise ValueError("unknown relative path")
+    reply, spans = {}, []
+    for path in dict.fromkeys(paths):
+        value = reader.read(path).decode("utf-8", "replace")
+        if offset > len(value):
+            raise ValueError("offset beyond end of file")
+        end = min(len(value), offset + FILE_CHARS)
+        while True:
+            part = value[offset:end]
+            item = part if offset == 0 and end == len(value) else {
+                "offset": offset, "next_offset": end if end < len(value) else None, "text": part, "length": len(value)}
+            if len(encode({**reply, path: item})) <= REPLY_CHARS:
+                reply[path] = item
+                spans.append((path, offset, end, len(value)))
+                break
+            if reply:
+                # Leave this file for a subsequent turn. Its bytes were never displayed.
+                return reply, spans
+            if end - offset <= 1:
+                raise ValueError("response budget cannot display this file")
+            end = offset + (end - offset) // 2
+    return reply, spans
+
+
+def fully_shown(spans):
+    by_path = {}
+    for path, start, end, size in spans:
+        by_path.setdefault((path, size), []).append((start, end))
+    complete = set()
+    for (path, size), parts in by_path.items():
+        covered = 0
+        for start, end in sorted(parts):
+            if start > covered:
+                break
+            covered = max(covered, end)
+        if covered == size:
+            complete.add(path)
+    return complete
+
+
 def action(reader, route, command, snapshot):
     if route == "cli":
         argv = command.get("argv")
         if argv == ["list"]:
-            return reader.list()
+            return reader.list(), []
         if not isinstance(argv, list) or argv[:1] != ["read"]:
             raise ValueError("expected a list or read command")
         paths = argv[1:]
     elif route == "mcp":
         if command.get("method") == "resources/list":
-            return {"resources": [{"uri": snapshot.prefix + name} for name in reader.list()]}
+            return {"resources": [{"uri": snapshot.prefix + name} for name in reader.list()]}, []
         uris = command.get("uris")
         if command.get("method") != "resources/read" or not isinstance(uris, list) or not all(
                 isinstance(uri, str) and uri.startswith(snapshot.prefix) for uri in uris):
@@ -40,7 +95,7 @@ def action(reader, route, command, snapshot):
         paths = [uri[len(snapshot.prefix):] for uri in uris]
     else:
         if "glob" in command:
-            return sorted(fnmatch.filter(reader.list(), command["glob"]))
+            return sorted(fnmatch.filter(reader.list(), command["glob"])), []
         if "ls" in command:
             directory = command["ls"]
             prefix = "" if directory == "." else directory.rstrip("/") + "/"
@@ -49,16 +104,9 @@ def action(reader, route, command, snapshot):
                 if name.startswith(prefix):
                     head, sep, _ = name[len(prefix):].partition("/")
                     children.add(head + sep)
-            return sorted(children)
+            return sorted(children), []
         paths = command.get("cat")
-    if not isinstance(paths, list) or not 1 <= len(paths) <= 8:
-        raise ValueError("read one to eight files")
-    result = {}
-    for path in paths:
-        if path != "manifest.json" and path not in snapshot.files:
-            raise ValueError("unknown relative path")
-        result[path] = reader.read(path).decode("utf-8", "replace")[:18000]
-    return result
+    return read_reply(reader, paths, snapshot, command.get("offset", 0))
 
 
 def complete(url, model, messages):
@@ -78,6 +126,7 @@ def trial(reader, route, snapshot, model, url):
     messages = [{"role": "system", "content": SYSTEM + "\n" + interface}, {"role": "user", "content": TASK}]
     started = time.perf_counter()
     turns, report, stop = [], {}, "turn_limit"
+    displayed = []
     for _ in range(16):
         try:
             answer, usage, resolved = complete(url, model, messages)
@@ -95,11 +144,19 @@ def trial(reader, route, snapshot, model, url):
                 report = cmd["report"]
                 stop = "submitted"
                 break
-            response = action(reader, route, cmd, snapshot)
+            response, spans = action(reader, route, cmd, snapshot)
         except (TypeError, KeyError, ValueError, OSError) as exc:
-            response = {"error": str(exc)}
-        text = json.dumps(response, ensure_ascii=False, sort_keys=True)
-        turn["response"] = text[:32000]
+            response, spans = {"error": str(exc)}, []
+        text = encode(response)
+        if len(text) > REPLY_CHARS:
+            preview = text[:FILE_CHARS]
+            while len(encode({"preview": preview, "truncated": True})) > REPLY_CHARS and preview:
+                preview = preview[:len(preview) // 2]
+            text = encode({"preview": preview, "truncated": True})
+            spans = []
+        turn["response"] = text
+        turn["displayed_ranges"] = spans
+        displayed.extend(spans)
         messages.append({"role": "user", "content": turn["response"]})
     return {"stop": stop, "seconds": round(time.perf_counter() - started, 3), "turns": turns,
-            "report": report, "grade": grade(report, reader.observed), "operations": reader.operations}
+            "report": report, "grade": grade(report, fully_shown(displayed)), "operations": reader.operations}

@@ -4,14 +4,15 @@ import csv
 import hashlib
 import io
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .config import CONFIG
-from .local import selected
+from .local import _stamp, selected
 from .local.indexes import hgnc_row
 from .fetch import LocalMiss, current
 
@@ -38,9 +39,11 @@ def observe(name, url, artifact, value, *, dataset=None, release=None, files=Non
 
 
 @lru_cache(maxsize=2)
-def _genes(path, modified, size):
+def _genes(path, stamp):
     if path:
-        data = Path(path).read_bytes()
+        data = path.read_bytes()
+        if _stamp(path) != stamp:
+            raise ValueError("HGNC export changed while reading the gene catalog")
         provider, url = "HGNC", "https://www.genenames.org/download/statistics-and-files/"
     else:
         data = data_file("genes.tsv").read_bytes().replace(b"\r\n", b"\n")
@@ -62,12 +65,18 @@ def _genes(path, modified, size):
     return records, identifiers, hashlib.sha256(data).hexdigest(), provider, url
 
 
+_pinned_genes = ContextVar("biomount_legacy_genes", default=None)
+_pinned_layer = ContextVar("biomount_legacy_snapshot", default=None)
+
+
 def catalog():
+    frozen = _pinned_genes.get()
+    if frozen is not None:
+        return frozen
     if CONFIG.hgnc_tsv:
-        path = Path(CONFIG.hgnc_tsv)
-        info = path.stat()
-        return _genes(str(path.resolve()), info.st_mtime_ns, info.st_size)
-    return _genes(None, None, None)
+        path = Path(CONFIG.hgnc_tsv).resolve()
+        return _genes(path, _stamp(path))
+    return _genes(None, None)
 
 
 def gene_catalog_info():
@@ -82,8 +91,8 @@ def gene_catalog_info():
 
 
 def prefer_snapshot():
-    from .local import pinned
-    return bool(not pinned() and CONFIG.l0_snapshot and (CONFIG.restricted or CONFIG.prefer != "remote"))
+    from .local import current_releases_only
+    return bool(not current_releases_only() and CONFIG.l0_snapshot and (CONFIG.restricted or CONFIG.prefer != "remote"))
 
 
 def has_local_genes():
@@ -159,6 +168,19 @@ def _snapshot(directory, expected):
     return snap, paths
 
 
+@contextmanager
+def pin_inputs():
+    genes = catalog()
+    layer = _snapshot(CONFIG.l0_snapshot, CONFIG.l0_snapshot_id) if prefer_snapshot() else None
+    gene_token = _pinned_genes.set(genes)
+    layer_token = _pinned_layer.set(layer)
+    try:
+        yield {"fallback_gene_table_sha256": genes[2], "layer0_snapshot_id": layer[0].id if layer else None}
+    finally:
+        _pinned_layer.reset(layer_token)
+        _pinned_genes.reset(gene_token)
+
+
 def prepare():
     gene_catalog_info()
     if CONFIG.l0_snapshot:
@@ -166,10 +188,10 @@ def prepare():
 
 
 def frozen_record(kind, key, assembly=None):
-    from .local import pinned
-    if pinned() or not CONFIG.l0_snapshot:
+    from .local import current_releases_only
+    if current_releases_only() or not CONFIG.l0_snapshot:
         return None
-    snap, paths = _snapshot(CONFIG.l0_snapshot, CONFIG.l0_snapshot_id)
+    snap, paths = _pinned_layer.get() or _snapshot(CONFIG.l0_snapshot, CONFIG.l0_snapshot_id)
     if assembly and assembly != snap.manifest["assembly"]:
         return None
     path = paths.get((kind, key))

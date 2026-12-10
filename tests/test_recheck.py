@@ -160,6 +160,9 @@ def variant(coverage="observed", af=.002, *, refget="SQ.test", dataset="gnomad_r
                          "most_severe_consequence": consequence, "transcripts": [{"gene_symbol": "HBB", "mane_select": "NM_1",
                          "transcript_id": "ENST1", "hgvsc": "c.1T>A", "hgvsp": "p.Ala1Gly"}]}],
             "population_frequency": {"reference_assembly": "GRCh38", "dataset": dataset,
+                                     **({"absence_basis": {"method": "complete-normalized-region-v1", "strata": ["exome"],
+                                         "vrs_id": "ga4gh:VA.fixture", "refget": refget, "interval": [5227001, 5227002]}}
+                                        if coverage == "not_in_release_slice" else {}),
                                      "coverage": {"exome": coverage}, "exome": {"af": af}}}
 
 
@@ -174,6 +177,10 @@ def test_thresholds_refget_and_sample_privacy(tmp_path):
     assert items(report, "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
     absent = compare(snap(coverage="not_in_release_slice"), now)
     assert items(absent, "gnomad.af")[0]["from"] == "absent" and items(absent, "gnomad.af")[0]["material"]
+    legacy = variant(coverage="not_in_release_slice")
+    legacy["population_frequency"].pop("absence_basis")
+    uncertain = compare(capture(tmp_path, p, lambda *_: legacy), now)
+    assert items(uncertain, "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
     assert items(compare(snap(af=.0005), now), "gnomad.af")[0]["material"]
     assert not items(compare(snap(af=.003), now), "gnomad.af")[0]["material"]
     assert items(compare(snap(dataset="gnomad_r4_non_ukb"), now), "gnomad.af")[0]["status"] == "NOT_COMPARABLE"
@@ -331,10 +338,33 @@ def test_gnomad_strata_vep_and_stale_layer_zero(tmp_path, monkeypatch):
 def test_redacted_input_and_distinct_snapshot_output(tmp_path):
     p = project(genes=[], variants=["11-5227002-T-A"], sample_derived=["variants"])
     redacted = Snapshot(snapshots.freeze(tmp_path / "store", project=p, redact_sample=True)["directory"])
+    assert redacted.compare_content(redacted)["scientific_content_equal"] is None
     out = tmp_path / "drift"
     assert main(["recheck", str(redacted.root), "--against", "current", "--out", str(out)]) == 2
     assert main(["recheck", str(redacted.root), "--against", str(redacted.root), "--out", str(out)]) == 1
     assert not any("11-5227002" in p.read_text() for p in [out / "DRIFT.md", out / "drift.json"])
+
+
+def test_scientific_comparison_separates_bytes_from_measurements(tmp_path, capsys):
+    p = project(genes=[], proteins=["P68871"])
+    a = capture(tmp_path, p, lambda *_: ">protein\nMGL\n")
+    b = capture(tmp_path, project(name="other", genes=[], proteins=["P68871"]), lambda *_: ">relabelled\nMG\nL\n")
+    c = capture(tmp_path, p, lambda *_: ">protein\nMGI\n")
+    assert main(["verify", str(a.root), "--compare", str(b.root)]) == 0
+    comparison = json.loads(capsys.readouterr().out)
+    assert not comparison["archive_equal"] and comparison["scientific_content_equal"]
+    assert not b.compare_content(c)["scientific_content_equal"]
+    assert a.identifiers()["scientific_content_sha256"] == a.manifest["scientific_content_sha256"]
+    (a.root / "protein/P68871/sequence.fasta").write_text(">different header\nMGL\n")
+    assert main(["verify", str(a.root), "--compare", str(b.root)]) == 1
+
+
+def test_project_rejects_mixed_observed_provider_releases(tmp_path):
+    def factory(kind, key, assembly):
+        return mock_gene(key, "ENST123.1", 1, "v1" if key == "HBB" else "v2")
+    with pytest.raises(ValueError, match="release lock"):
+        capture(tmp_path, project(genes=["HBB", "MYH7"]), factory)
+    assert not list((tmp_path / "store").glob("*/manifest.json"))
 
 
 def test_inherited_versions_are_record_scoped(tmp_path):

@@ -27,6 +27,8 @@ def _status() -> dict:
     from .local.vep import worker_status
     mounted = policy.current()
     datasets = active_versions()
+    from .local.catalog import catalog_status
+    catalog_path, mismatches = catalog_status(datasets)
     layer0 = {}
     if CONFIG.restricted or datasets:
         from .local_knowledge import gene_catalog_info
@@ -41,6 +43,8 @@ def _status() -> dict:
         "privacy_mode": "local" if mounted.legacy_local else ("online" if mounted.mode == "open" else mounted.mode),
         "layer0": layer0,
         "vep_workers": worker_status(),
+        "gene_catalog": {"sha256": catalog_path.stem if catalog_path else None,
+                         "active": bool(catalog_path and not mismatches), "release_mismatches": mismatches},
         "egress": {"mode": mounted.mode, "allow_public_ids": mounted.public_ids,
                    **ledger.report()},
         "cache": None if CONFIG.restricted else cache().stats(),
@@ -145,12 +149,12 @@ def resource_kind(uri, project=None):
     return "data"
 
 
-def subscribable(uri, project, project_uris):
+def subscribable(uri, project):
     from .local import catalog
     if uri.startswith("skill://"):
         return any(f["uri"] == uri for skill in SKILLS for f in skill["files"])
     if project:
-        return uri in project_uris or uri == "bio://about/status.json"
+        return uri == "bio://about/status.json" or project.has_resource(uri)
     if uri in ("bio://about/status.json", "bio://about/releases.json", "bio://about/README.md", "bio://panel/genes.tsv"):
         return True
     path = catalog.current_catalog()

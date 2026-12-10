@@ -14,7 +14,7 @@
     biomount project ingest --input PLAN.json --out PROJECT_DIR
     biomount freeze --store DIR [--genes GENE ...]
     biomount recheck BASELINE --against SNAPSHOT_OR_current [--out DIR]
-    biomount verify DIRECTORY [--expect SHA256]
+    biomount verify DIRECTORY [--expect SHA256] [--ids | --compare OTHER_DIRECTORY]
     biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
     biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
     biomount serve --snapshot DIRECTORY
@@ -251,10 +251,22 @@ def _main(cmd, argv, selected_project, prefix):
         if cmd == "verify":
             parser.add_argument("directory")
             parser.add_argument("--expect")
+            output = parser.add_mutually_exclusive_group()
+            output.add_argument("--ids", action="store_true", help="show archive and scientific content identifiers")
+            output.add_argument("--compare", metavar="DIRECTORY", help="verify and compare both archives")
         opts = parser.parse_args(argv)
         try:
             if cmd == "verify":
-                print(Snapshot(opts.directory, opts.expect).verify())
+                snapshot = Snapshot(opts.directory, opts.expect)
+                snapshot.verify()
+                if opts.compare:
+                    other = Snapshot(opts.compare)
+                    other.verify()
+                    print(json.dumps(snapshot.compare_content(other), sort_keys=True))
+                elif opts.ids:
+                    print(json.dumps(snapshot.identifiers(), sort_keys=True))
+                else:
+                    print(snapshot.id)
                 return 0
             project_path = opts.project
             snapshot_path = getattr(opts, "snapshot", None)

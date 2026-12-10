@@ -91,6 +91,71 @@ def test_population_projection_is_allele_specific_and_coverage_aware(store):
         assert "different provider releases" in freq("11-5227002-T-C")["content"][0]["text"]
 
 
+def test_equivalent_repeat_alleles_at_import_query_and_freeze(store):
+    from biomount.drift_capture import enrich
+    head = VCF[:VCF.index("chr11")]
+    shifted = "chr1 40819441 rs201 C CCTC . PASS AC=3;AN=100;AF=.03\n"
+    left = "chr1 40819438 rs202 T TCTC . PASS AC=3;AN=100;AF=.03\n"
+    other = "chr1 40819441 rs203 CCTC C . PASS AC=4;AN=100;AF=.04\n"
+    bed = store / "repeat.bed"
+    # Neither shifted VCF starts in this BED. The justified alleles overlap it.
+    bed.write_text("chr1\t40819437\t40819438\n")
+    opts = {"region": ["--bed", str(bed)], "extra": ["--complete-regions"], "stratum": "joint"}
+    assert slice_data(store, content=head + shifted + left + other, **opts) == 0
+    with policy.mount("offline"):
+        results = [freq(s)["structuredContent"] for s in (
+            "rs201", "rs202", "1-40819438-T-TCTC", "1-40819441-C-CCTC", "NC_000001.11:40819441::CTC")]
+        assert {r["vrs_id"] for r in results} == {results[-1]["vrs_id"]}
+        assert all(r["rsids"] == ["rs201", "rs202"] and r["combined"]["ac"] == 3 for r in results)
+        assert freq("NC_000001.11:40819438:CTC:")["structuredContent"]["combined"]["ac"] == 4
+        record = enrich("variant", "1-40819441-C-CCTC", "GRCh38", {"results": [results[-1]]})
+        assert record["population_frequency"]["combined"]["ac"] == 3
+    assert slice_data(store, release="conflict", content=head + shifted + left.replace("AC=3", "AC=5"), **opts) == 1
+    assert active_versions()["gnomad-sites:gnomad_r4:joint"] == "panel"
+
+
+def test_negative_requires_reference_whole_region_and_no_unknown_allele(store):
+    from biomount.local import sites
+    from biomount.drift_compare import _af
+    bed = store / "coverage.bed"
+    bed.write_text("chr11\t5227001\t5227002\nchr1\t40819437\t40819438\nchr1\t1000\t1010\n")
+    head = VCF[:VCF.index("chr11")]
+    opts = {"region": ["--bed", str(bed)], "extra": ["--complete-regions"], "stratum": "joint"}
+    assert slice_data(store, content=head, **opts) == 0
+    with policy.mount("offline"):
+        def find(vid):
+            return sites.lookup(sites.installed("gnomad_r4"), {"dataset": "gnomad_r4", "reference_assembly": "GRCh38"},
+                                vid, None, partial=True)
+        assert freq("11-5227002-T-G")["structuredContent"]["found"] is False
+        for vid in ("1-40819438-T-TCTC", "11-5227001-CT-C", "1-1002-A-G"):
+            assert find(vid)["found"] is None and _af(find(vid), "joint") is None
+        bed.write_text("chr1\t40819437\t40819447\n")
+        assert slice_data(store, release="wide", content=head, **opts) == 0
+        fetch.start_call(None)
+        assert _af(find("1-40819441-C-CCTC"), "joint") == "absent"
+        # An unresolved symbolic record whose END crosses the BED precludes a negative.
+        assert slice_data(store, release="symbolic", content=head +
+                          "chr1 40000000 . C <DEL> . PASS AC=1;AN=50;END=40819447\n", **opts) == 0
+        fetch.start_call(None)
+        assert find("1-40819441-C-CCTC")["found"] is None
+
+
+def test_legacy_slice_recovers_shifted_hits_and_abstains_on_unproven_absence(store):
+    from biomount.local import _install, load, verify
+    meta = {"assembly": "GRCh38", "dataset": "gnomad_r4", "stratum": "joint", "complete_regions": True,
+            "regions": {"1": [[40819435, 40819455]]}, "input_sha256": "sha256:" + "1" * 64, "data_version": "r4"}
+    pop = {"ac": 4, "an": 100, "af": .04}
+    source = store / "legacy.jsonl"
+    source.write_text(json.dumps(meta) + "\n" + json.dumps(["1-40819441-C-CCTC", ["rs201"], pop, None]) + "\n")
+    name = "gnomad-sites:gnomad_r4:joint"
+    _install(name, "old", source, "https://example.org/sites", None, False)
+    verify(load(name, "old"))
+    with policy.mount("offline"):
+        assert freq("1-40819438-T-TCTC")["structuredContent"]["combined"]["ac"] == 4
+        assert freq("rs201")["structuredContent"]["variant"] == "1-40819438-T-TCTC"
+        assert freq("1-40819438-TCTC-T")["_meta"]["biomount/status"] == "local_miss"
+
+
 def test_project_regions_and_authoritative_joint_counts(store):
     install(store, "gene-spans:GRCh38", '#!genome-build GRCh38\n11\tEnsembl\tgene\t5227002\t5227003\t.\t-\t.\tgene_id "ENSG00000244734.2"; gene_name "HBB";\n')
     spec = store / "project.json"
@@ -102,6 +167,57 @@ def test_project_regions_and_authoritative_joint_counts(store):
         assert freq("11-5227002-T-G")["structuredContent"]["found"] is False
         assert freq("11-5227001-C-G")["_meta"]["biomount/status"] == "local_miss"
     assert slice_data(store, content=VCF.replace("GRCh38", "GRCh37"), region=args) == 1
+
+
+def test_stale_catalog_is_reported_and_live_reads_follow_active_source(store):
+    fields = "symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tlocus_group\n"
+    def hgnc(name):
+        return fields + f"HBB\t{name}\tHGNC:4827\t3043\tENSG00000244734\tprotein-coding gene\n"
+    install(store, "hgnc", hgnc("First"), "a")
+    catalog.build()
+    project = Project.parse({"format": PROJECT_FORMAT, "name": "test", "assembly": "GRCh38", "genes": ["HBB"]})
+    with policy.mount("offline"), catalog.pin(follow_updates=True):
+        assert catalog.current_catalog()
+        install(store, "hgnc", hgnc("Second"), "b")
+        assert catalog.current_catalog() is None
+        assert resources._status()["gene_catalog"]["release_mismatches"] == {"hgnc": {"catalog": "a", "selected": "b"}}
+        assert main(["data", "verify", "gene-catalog"]) == 1
+        uri = project.prefix + "gene/HBB/record.json"
+        assert json.loads(project.read(uri, fetch.start_call(None))[1])["gene"]["name"] == "Second"
+        assert not project.has_resource(project.prefix + "gene/HBB/live.json")
+        catalog.build()
+        assert catalog.current_catalog() and main(["data", "verify", "gene-catalog"]) == 0
+        assert project.has_resource(project.prefix + "gene/HBB/live.json")
+
+
+def test_project_freeze_holds_release_across_registry_switch(store, monkeypatch):
+    from biomount import snapshots
+    header = "symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tlocus_group\n"
+    for version in ("a", "b"):
+        rows = (f"{symbol}\t{version}-{symbol}\tHGNC:{i}\t{i}\t\tprotein-coding gene\n"
+                for i, symbol in enumerate(["HBB", "MYH7"], 1))
+        install(store, "hgnc", header + "".join(rows), version)
+    assert main(["data", "use", "hgnc", "a"]) == 0
+    catalog.build()
+    project = Project.parse({"format": PROJECT_FORMAT, "name": "lock", "assembly": "GRCh38", "genes": ["HBB", "MYH7"]})
+    capture = snapshots._capture_record
+    def switch_after_hbb(kind, key, assembly, allow_miss):
+        value = capture(kind, key, assembly, allow_miss)
+        if key == "HBB":
+            with ThreadPoolExecutor(1) as operator:
+                assert operator.submit(main, ["data", "use", "hgnc", "b"]).result() == 0
+        return value
+    monkeypatch.setattr(snapshots, "_capture_record", switch_after_hbb)
+    with policy.mount("offline"):
+        for expected in ("a", "b"):
+            snap = Snapshot(freeze(store / "snapshots", project=project)["directory"])
+            assert snap.verify() == snap.id
+            lock = snap.manifest["release_lock"]
+            assert (lock["gene_catalog_sha256"] is not None) == (expected == "a")
+            for symbol in project.genes:
+                record = json.loads(snap.read(f"gene/{symbol}/record.json")[1])
+                assert record["gene"]["name"] == f"{expected}-{symbol}"
+                assert record["provenance"]["data_versions"]["datasets"]["hgnc"] == lock["datasets"]["hgnc"]
 
 
 def test_catalog_files_are_local_size_exact_and_mount_pinned(store):

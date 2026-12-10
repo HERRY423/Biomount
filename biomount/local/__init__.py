@@ -54,13 +54,25 @@ URLS["clinvar-variants"] = URLS["clinvar"]
 _pins = ContextVar("biomount_pinned_datasets", default=None)
 
 
+_current_only = ContextVar("biomount_current_releases_only", default=False)
+
+
+def current_releases_only():
+    return _current_only.get()
+
+
 def pinned():
     return _pins.get() is not None
 
 
+def release_selection():
+    versions = _pins.get()
+    return active_versions() if versions is None else dict(versions)
+
+
 @contextmanager
-def pin_releases(overrides):
-    versions = active_versions()
+def pin_releases(overrides, *, current_only=True):
+    versions = release_selection()
     requested = dict(overrides)
     if "clinvar" in requested:
         # The public shorthand pins both projections of a release, or just the
@@ -77,9 +89,11 @@ def pin_releases(overrides):
         verify(load(name, tag), rebuild=False)
     versions.update(requested)
     token = _pins.set(versions)
+    origin = _current_only.set(current_only or _current_only.get())
     try:
         yield versions
     finally:
+        _current_only.reset(origin)
         _pins.reset(token)
 
 
@@ -206,6 +220,16 @@ def _stamp(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
+def pointer_stamps(paths):
+    stamps = []
+    for path in paths:
+        try:
+            stamps.append(_stamp(path))
+        except FileNotFoundError:
+            stamps.append(None)
+    return tuple(stamps)
+
+
 @lru_cache(maxsize=32)
 def _verified_index(path, expected, stamp):
     if _hash(path) != expected or _stamp(path) != stamp:
@@ -226,11 +250,11 @@ def load(name, release):
 
 def selected(name, *, local_only=False):
     from ..fetch import current
+    if not current_releases_only() and not local_only and not CONFIG.restricted and CONFIG.prefer == "remote":
+        return None
     versions = _pins.get()
     if versions is not None:
         return load(name, versions[name]) if name in versions else None
-    if not local_only and not CONFIG.restricted and CONFIG.prefer == "remote":
-        return None
     ctx = current()
     if ctx.dataset_root != CONFIG.data_dir:
         with ctx.dataset_lock:
@@ -478,12 +502,15 @@ def data_command(argv, project=None):
                         verify_worker(spec)
                     rows.append({"dataset": "vep:" + assembly, "active": True, **provenance(spec)})
         if getattr(opts, "name", None) in (None, "gene-catalog"):
-            from .catalog import current_catalog
-            path = current_catalog()
+            from .catalog import catalog_status
+            path, differences = catalog_status(active)
+            if opts.verb == "verify" and differences:
+                raise ValueError(f"stale gene catalog: {differences}; run biomount data build-catalog")
             if path:
                 if opts.verb == "verify" and _hash(path) != "sha256:" + path.stem:
                     raise ValueError("materialized gene catalog digest mismatch")
-                rows.append({"dataset": "gene-catalog", "active": True, "index_sha256": "sha256:" + path.stem})
+                rows.append({"dataset": "gene-catalog", "active": not differences, "release_mismatches": differences,
+                             "index_sha256": "sha256:" + path.stem})
         if opts.verb == "verify" and opts.name and not rows:
             raise ValueError(f"{opts.name} has no installed releases")
         result = rows

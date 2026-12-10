@@ -160,10 +160,15 @@ def gene(pair):
         field(pair, rule, "constraint." + k, old, new, ordered=True, **({"threshold": declared} if declared is not None else {}))
 
 
-def _af(data, stratum):
+def _af(data, stratum, identity=None):
     coverage = data.get("coverage", {}).get(stratum)
     if coverage == "not_in_release_slice":
-        return "absent"
+        proof = data.get("absence_basis") or {}
+        if (proof.get("method") == "complete-normalized-region-v1" and stratum in proof.get("strata", [])
+                and proof.get("vrs_id") and proof.get("refget")
+                and (identity is None or all(proof[k] == identity.get(k) for k in ("vrs_id", "refget")))):
+            return "absent"
+        return None
     if coverage == "observed" or (stratum == "joint" and (coverage or "").startswith("reported_in_")):
         return (data.get("combined" if stratum == "joint" else stratum) or {}).get("af")
     return None
@@ -200,7 +205,7 @@ def frequency(pair):
     if not strata:
         pair.emit("gnomad.af.value", "gnomad.af", None, None, status="NOT_COMPARABLE", reason="missing stratum coverage")
     for stratum in strata:
-        old, new = _af(a, stratum), _af(b, stratum)
+        old, new = _af(a, stratum, pair.left.identity), _af(b, stratum, pair.right.identity)
         crossings = []
         if old is not None and new is not None:
             for (label, declared), genes in declarations.items():

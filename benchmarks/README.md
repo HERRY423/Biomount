@@ -33,6 +33,10 @@ python -m benchmarks.compare --snapshot ./copied-snapshot --peer results/first.j
 
 ## 模型和人工实验
 
+模型引用按实际显示的字符范围评分。每份文件每页最多 18,000 字符，整次回复的序列化上限为 32,000 字符。模型可用单文件读取和 `offset` 续读，直到同一轮实验已覆盖整个引用文件。批次溢出后省略的文件、错误回复和只列出名称的文件都不计入证据。每一步的 `displayed_ranges` 可用来复核评分。
+
+独立重建和跨机器报告分别给出 `archive_equal` 和 `scientific_content_equal`。移交副本仍按原始归档 ID 逐文件验收。旧报告若缺少科学指纹且归档不同，跨机器科学比较为 `not_comparable`。
+
 模型实验需要一个显式指定的、支持 Chat Completions 和温度 0 的端点。每组以相同快照、任务、请求的模型 ID 和轮次预算开启新对话，入口指令与各自访问方式对应。CLI 用 list/read，原生 MCP 用资源方法，两种文件系统用 ls/glob/cat。适配器将动作送入实际入口，可批量读取最多 8 份文件。每轮最多 16 次模型响应。输出保留操作、回答、返回的模型标识、用量及同一套证据评分。模型侧是受限的文件操作实验，完整交互 shell 的效率需要另行测量。
 
 ~~~bash

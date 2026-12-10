@@ -17,7 +17,7 @@ FIELDS = {"AC", "AN", "AF", "nhomalt", "fafmax_faf95_max", "fafmax_faf95_max_gen
 
 
 def _regions(assembly, bed, project):
-    from . import GENE_SPANS, active_versions, load
+    from . import GENE_SPANS, release_selection, load
     from .catalog import mane_spans
     intervals = {}
 
@@ -39,7 +39,7 @@ def _regions(assembly, bed, project):
                     add(cols[0], int(cols[1]), int(cols[2]))
     elif project:
         if project.genes:
-            active = active_versions()
+            active = release_selection()
             missing = set(project.genes)
             if assembly == "GRCh38" and GENE_SPANS in active:
                 spans = load(GENE_SPANS, active[GENE_SPANS])
@@ -58,8 +58,13 @@ def _regions(assembly, bed, project):
                 raise ValueError("some project genes have no local GRCh38 gene or MANE span; supply a panel BED")
         for item in project.variants:
             edit = variants.parse_edit(item, assembly)
-            chrom, pos, ref, _ = variants.as_vcf(edit, Sequence(edit.contig))
-            add(chrom, pos-1, pos-1+len(ref))
+            seq = Sequence(edit.contig, online=False, capture=False)
+            identity = variants.identify(edit, seq)
+            if identity.get("vrs_id"):
+                add(edit.contig.chrom, *_footprint(identity["spdi"], edit.contig))
+            else:
+                chrom, pos, ref, _ = variants.as_vcf(edit, seq)
+                add(chrom, pos-1, pos-1+len(ref))
     if not intervals:
         raise ValueError("select regions with --bed or --project")
     merged = {}
@@ -74,9 +79,24 @@ def _regions(assembly, bed, project):
     return merged
 
 
-def _contains(spans, pos):
-    i = bisect_right(spans, [pos, float("inf")]) - 1
-    return i >= 0 and pos < spans[i][1]
+def _overlaps(spans, start, end):
+    i = bisect_right(spans, [end - 1, float("inf")]) - 1
+    return i >= 0 and start < spans[i][1]
+
+
+def _allele_key(vid, assembly):
+    edit = variants.parse_edit(vid, assembly)
+    seq = Sequence(edit.contig, online=False, capture=False)
+    identity = variants.identify(edit, seq)
+    return variants.representative(identity, seq) if identity.get("vrs_id") else vid, identity
+
+
+def _footprint(spdi, contig):
+    """Half-open reference interval including all justified placements and indel flanks."""
+    _, offset, ref, alt = spdi.split(":")
+    start = int(offset)
+    flank = int(len(ref) != len(alt))
+    return max(0, start - flank), min(contig.length, start + len(ref) + flank)
 
 
 def _alleles(cols, numbers):
@@ -96,6 +116,7 @@ def _alleles(cols, numbers):
             raise ValueError(f"{key} is not allele-specific on a multiallelic site")
     for i, alt in enumerate(alts):
         if not re.fullmatch("[ACGT]+", cols[3]) or not re.fullmatch("[ACGT]+", alt):
+            yield alt, None, None
             continue
         def number(key, convert=int):
             vals = raw.get(key)
@@ -126,7 +147,7 @@ def _project(source, out, assembly, ds, stratum, regions, original_sha, complete
     with source.open("rb") as f:
         compressed = f.read(2) == b"\x1f\x8b"
     numbers, header = {}, False
-    metadata = {"assembly": assembly, "dataset": ds, "stratum": stratum, "regions": regions,
+    metadata = {"allele_keys": "vrs2-v1", "assembly": assembly, "dataset": ds, "stratum": stratum, "regions": regions,
                 "input_sha256": original_sha, "complete_regions": complete, "data_version": version}
     def put(row):
         out.write(json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n")
@@ -163,18 +184,49 @@ def _project(source, out, assembly, ds, stratum, regions, original_sha, complete
             except ToolInputError:
                 continue
             pos = int(cols[1])
-            if c.chrom not in regions or not _contains(regions[c.chrom], pos-1):
+            spans = regions.get(c.chrom)
+            if not spans:
+                continue
+            start, end = pos - 1, pos - 1 + len(cols[3])
+            if not 0 <= start < end <= c.length:
+                raise ValueError("VCF record outside reference contig")
+            alts = cols[4].upper().split(",")
+            nonconcrete = any(not re.fullmatch("[ACGT]+", a) for a in (cols[3], *alts))
+            if nonconcrete:
+                sv_end = re.search(r"(?:^|;)END=([0-9]+)(?:;|$)", cols[7])
+                if sv_end:
+                    end = max(end, min(c.length, int(sv_end[1])))
+            radius = variants.MAX_EDIT if nonconcrete or any(len(a) != len(cols[3]) for a in alts) else 0
+            if not _overlaps(spans, start - radius, end + radius):
                 continue
             for alt, pop, joint in _alleles(cols, numbers):
+                # A padded substitution can start before the BED. A repeat indel can
+                # move by up to the normalizer's supported context in either direction.
+                radius = variants.MAX_EDIT if pop is None or len(cols[3]) != len(alt) else 0
+                window = [max(0, start - radius), min(c.length, end + radius)]
+                if not _overlaps(spans, *window):
+                    continue
                 rid = f"{c.chrom}-{pos}-{cols[3]}-{alt}"
+                if pop is None or max(len(cols[3]), len(alt)) > variants.MAX_EDIT:
+                    put({"uncertain": [c.chrom, *window]})
+                    continue
+                key, identity = _allele_key(rid, assembly)
+                if identity["status"] in ("ref_mismatch", "no_change"):
+                    raise ValueError(f"gnomAD {rid}: {identity['status']}")
+                if identity.get("vrs_id"):
+                    lo, hi = _footprint(identity["spdi"], c)
+                    if not (_overlaps(spans, start, end) or _overlaps(spans, lo, hi)):
+                        continue
+                else:
+                    put({"uncertain": [c.chrom, *window]})
                 rsids = sorted({v.lower() for v in re.split(r"[;,]", cols[2]) if re.fullmatch(r"rs[0-9]+", v, re.I)})
-                put([rid, rsids, pop, joint])
+                put([key, rsids, pop, joint, rid, identity.get("vrs_id")])
     if not header:
         raise ValueError("missing sites-only VCF header")
 
 
 def slice_vcf(opts, project):
-    from . import _hash, _install, _release, _stamp, _url
+    from . import _hash, _install, _release, _stamp, _url, pin_releases
     assembly, ds = gnomad_selection(project.assembly if project else opts.build, opts.dataset)
     if ((opts.stratum == "joint" and not ds.startswith("gnomad_r4"))
             or (ds.startswith("gnomad_r3") and opts.stratum != "genome") or (ds == "exac" and opts.stratum != "exome")):
@@ -183,14 +235,14 @@ def slice_vcf(opts, project):
         raise ValueError("project and --build differ")
     name = f"gnomad-sites:{ds}:{opts.stratum}"
     release, url = _release(opts.release), _url(name, opts.release, opts.source_url)
-    regions = _regions(assembly, opts.bed, project)
     stamp = _stamp(opts.input)
     digest = _hash(opts.input)
     if opts.sha256 and digest != "sha256:" + opts.sha256.removeprefix("sha256:").lower():
         raise ValueError("input VCF SHA-256 mismatch")
     with TemporaryDirectory() as tmp:
         subset = Path(tmp) / "sites.jsonl"
-        with subset.open("w", encoding="ascii", newline="\n") as out:
+        with pin_releases({}), subset.open("w", encoding="ascii", newline="\n") as out:
+            regions = _regions(assembly, opts.bed, project)
             _project(opts.input, out, assembly, ds, opts.stratum, regions, digest, opts.complete_regions, _release(opts.data_version or release))
         if stamp != _stamp(opts.input):
             raise ValueError("input VCF changed while building the slice")
@@ -209,6 +261,34 @@ def build(name, raw, index):
         db.executemany("INSERT INTO regions VALUES (?,?,?)", ((chrom, lo, hi) for chrom, spans in meta["regions"].items() for lo, hi in spans))
         db.execute("CREATE TABLE records(id TEXT PRIMARY KEY, data TEXT) WITHOUT ROWID")
         db.execute("CREATE TABLE rs(rsid TEXT,id TEXT,PRIMARY KEY(rsid,id)) WITHOUT ROWID")
+        if meta.get("allele_keys") == "vrs2-v1":
+            db.execute("CREATE TABLE aliases(alias TEXT PRIMARY KEY, id TEXT NOT NULL) WITHOUT ROWID")
+            db.execute("CREATE TABLE uncertain(chrom TEXT, start INTEGER, end INTEGER, PRIMARY KEY(chrom,start,end)) WITHOUT ROWID")
+            for line in f:
+                item = json.loads(line)
+                if isinstance(item, dict):
+                    db.execute("INSERT OR IGNORE INTO uncertain VALUES (?,?,?)", item["uncertain"])
+                    continue
+                key, ids, pop, joint, original, vrs = item
+                old = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
+                if old:
+                    previous, old_pop, old_joint = json.loads(old[0])
+                    if (pop, joint) != (old_pop, old_joint):
+                        raise ValueError("conflicting gnomAD counts for equivalent alleles")
+                    ids = sorted(set(ids) | set(previous))
+                db.execute("INSERT OR REPLACE INTO records VALUES (?,?)", (key, json.dumps([ids, pop, joint], sort_keys=True)))
+                for alias in (original, vrs):
+                    if alias:
+                        prior = db.execute("SELECT id FROM aliases WHERE alias=?", (alias,)).fetchone()
+                        if prior and prior[0] != key:
+                            raise ValueError("inconsistent normalized gnomAD allele alias")
+                        db.execute("INSERT OR IGNORE INTO aliases VALUES (?,?)", (alias, key))
+                db.executemany("INSERT OR IGNORE INTO rs VALUES (?,?)", ((rs, key) for rs in ids))
+            db.commit()
+            return
+        if "allele_keys" in meta:
+            raise ValueError("unsupported gnomAD allele key format")
+        # Keep legacy releases reproducible from their archived projection bytes.
         for line in f:
             rid, rsids, pop, joint = json.loads(line)
             try:
@@ -230,8 +310,60 @@ def resolve_rs(datasets, rsid):
         with closing(dataset.connect()) as db:
             rows = [r[0] for r in db.execute("SELECT id FROM rs WHERE rsid=? ORDER BY id", (rsid.lower(),))]
         dataset.record({"identifier": rsid, "alleles_in_slice": rows})
-        matches.update(rows)
+        assembly = DATASET_BUILDS[dataset.meta["dataset"].split(":")[1]]
+        matches.update(_allele_key(rid, assembly)[0] for rid in rows)
     return sorted(matches)
+
+
+def _nearby(db, chrom, lo, hi):
+    # Legacy primary keys are unpadded VCF strings. Each digit width is
+    # lexicographically ordered and can use the existing primary-key index.
+    low = max(1, lo + 1 - variants.MAX_EDIT)
+    high = hi + variants.MAX_EDIT
+    for width in range(len(str(low)), len(str(high)) + 1):
+        first = max(low, 10 ** (width - 1))
+        last = min(high, 10 ** width - 1)
+        yield from db.execute("SELECT id,data FROM records WHERE id>=? AND id<=? AND length(substr("
+                              "id,?,instr(substr(id,?),'-')-1))=?",
+                              (f"{chrom}-{first}-", f"{chrom}-{last}-~", len(chrom)+2, len(chrom)+2, width))
+
+
+def _find(db, assembly, vid, key, identity):
+    if identity["status"] in ("ref_mismatch", "no_change"):
+        return None, False
+    modern = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='aliases'").fetchone()
+    rows = dict(db.execute("SELECT id,data FROM records WHERE id IN (?,?)", (vid, key)))
+    vrs = identity.get("vrs_id")
+    if modern:
+        rows.update(db.execute("SELECT id,data FROM records JOIN aliases USING(id) WHERE alias IN (?,?)", (vid, vrs)))
+    if not vrs:
+        return _merge_hits(rows), False
+    edit = variants.parse_edit(identity["spdi"], assembly)
+    lo, hi = _footprint(identity["spdi"], edit.contig)
+    chrom = edit.contig.chrom
+    uncertain = not modern or db.execute("SELECT 1 FROM uncertain WHERE chrom=? AND start<? AND end>? LIMIT 1",
+                                         (chrom, hi, lo)).fetchone()
+    if uncertain:
+        for rid, data in _nearby(db, chrom, lo, hi):
+            if rid not in rows and _allele_key(rid, assembly)[1].get("vrs_id") == vrs:
+                rows[rid] = data
+    interval = db.execute("SELECT end FROM regions WHERE chrom=? AND start<=? ORDER BY start DESC LIMIT 1",
+                          (chrom, lo)).fetchone()
+    return _merge_hits(rows), bool(not uncertain and interval and hi <= interval[0])
+
+
+def _merge_hits(rows):
+    if not rows:
+        return None
+    ids = set()
+    counts = None
+    for data in rows.values():
+        rs, pop, joint = json.loads(data)
+        if counts is not None and counts != (pop, joint):
+            raise ValueError("conflicting gnomAD counts for equivalent alleles")
+        ids.update(rs)
+        counts = pop, joint
+    return [sorted(ids), *counts]
 
 
 def lookup(datasets, selection, vid, rsid, *, partial=False):
@@ -242,22 +374,20 @@ def lookup(datasets, selection, vid, rsid, *, partial=False):
         if not matches:
             return None
         vid = matches.pop()
-    chrom, pos, _, _ = vid.split("-")
+    assembly = selection["reference_assembly"]
+    key, identity = _allele_key(vid, assembly)
     pops, rsids, joints, covered = {}, set(), set(), {}
     releases = set()
     joint_sources = []
     for kind, dataset in datasets.items():
         with closing(dataset.connect()) as db:
-            row = db.execute("SELECT data FROM records WHERE id=?", (vid,)).fetchone()
+            row, inside = _find(db, assembly, vid, key, identity)
             complete, source_sha, version = db.execute("SELECT complete,input_sha,data_version FROM meta").fetchone()
             releases.add(version)
-            pos0 = int(pos)-1
-            interval = db.execute("SELECT end FROM regions WHERE chrom=? AND start<=? ORDER BY start DESC LIMIT 1", (chrom, pos0)).fetchone()
-            inside = bool(interval and pos0 < interval[0])
         covered[kind] = "observed" if row else ("not_in_release_slice" if inside and complete else "local_miss")
-        dataset.record({"variant": vid, "coverage": covered[kind], "source_vcf_sha256": source_sha, "record": json.loads(row[0]) if row else None})
+        dataset.record({"variant": vid, "coverage": covered[kind], "source_vcf_sha256": source_sha, "record": row})
         if row:
-            ids, pop, joint = json.loads(row[0])
+            ids, pop, joint = row
             rsids.update(ids)
             pops[kind] = pop
             if kind == "joint" and not joint:
@@ -267,7 +397,14 @@ def lookup(datasets, selection, vid, rsid, *, partial=False):
                 joint_sources.append(kind)
     if len(releases) > 1:
         raise ToolInputError("local gnomAD strata use different provider releases; select compatible slices with data use")
+    vid = key
     selection = {**selection, "gnomad_sites_release": releases.pop()}
+    negatives = sorted(k for k, value in covered.items() if value == "not_in_release_slice")
+    if negatives:
+        edit = variants.parse_edit(identity["spdi"], assembly)
+        selection["absence_basis"] = {"method": "complete-normalized-region-v1", "strata": negatives,
+                                      "vrs_id": identity["vrs_id"], "refget": edit.contig.refget,
+                                      "interval": list(_footprint(identity["spdi"], edit.contig))}
     ds = selection["dataset"]
     if not pops:
         expected = ["exome"] if ds == "exac" else ["genome"] if ds.startswith("gnomad_r3") else ["exome", "genome"]

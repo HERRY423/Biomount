@@ -131,7 +131,6 @@ class Subscriptions:
 
     def __init__(self, project, send):
         self.project = project
-        self.project_uris = None
         self.send = send
         self.watched = {}
         self.lock = threading.Lock()
@@ -141,9 +140,7 @@ class Subscriptions:
     def change(self, uri, subscribe):
         if not isinstance(uri, str):
             raise RpcError(-32602, "expected a resource URI")
-        if self.project and self.project_uris is None:
-            self.project_uris = {r["uri"] for r in self.project.list_resources()}
-        if not subscribable(uri, self.project, self.project_uris):
+        if not subscribable(uri, self.project):
             raise RpcError(-32002, "resource not found")
         kind = resource_kind(uri, self.project)
         if not subscribe:
@@ -286,7 +283,7 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
 def serve_stdio(*, snapshot=None, project=None) -> None:
     from .local.catalog import pin
     from contextlib import nullcontext
-    with policy.mount(project=project), (nullcontext() if snapshot else pin()):
+    with policy.mount(project=project), (nullcontext() if snapshot else pin(follow_updates=True)):
         _serve(snapshot, project)
 
 

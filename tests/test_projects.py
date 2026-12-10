@@ -11,6 +11,27 @@ from biomount import fetch, projects, server, snapshots
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "hematology.project.json"
 
 
+def test_live_project_path_reads_and_subscriptions_use_one_index(monkeypatch):
+    from biomount.resources import subscribable
+    project = projects.Project.parse({"format": projects.PROJECT_FORMAT, "name": "indexed", "assembly": "GRCh38",
+                                      "genes": [f"G{i:04d}" for i in range(1800)]})
+    enumerations = []
+    groups = projects.Project.groups
+    def count_groups(self):
+        enumerations.append(self.name)
+        yield from groups(self)
+    monkeypatch.setattr(projects.Project, "groups", count_groups)
+    monkeypatch.setattr(projects, "acquire", lambda kind, key, assembly: {"gene": {"symbol": key}})
+    monkeypatch.setattr("biomount.local.catalog.current_catalog", lambda: None)
+    for _ in range(3):
+        for key in ("G1799", "G0000", "G0850"):
+            uri = project.prefix + f"gene/{key}/record.json"
+            assert subscribable(uri, project)
+            assert json.loads(project.read(uri, fetch.start_call(None))[1])["gene"]["symbol"] == key
+    assert not subscribable(project.prefix + "gene/NONE/record.json", project)
+    assert enumerations == ["indexed"]
+
+
 def test_project_listing_and_selection():
     spec = projects.Project.load(EXAMPLE).spec()
     project = projects.Project.parse({**spec, "assembly": "GRCh37", "genes": ["hbb", "HBB"],

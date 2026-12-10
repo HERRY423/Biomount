@@ -183,15 +183,35 @@ class Project:
             records.append(record)
         return {"project": self.name, "assembly": self.assembly, "records": records, "alleles": identities}
 
-    def list_resources(self):
-        files = {"project.json": JSON, "evidence.json": JSON, "status.json": JSON}
+    @cached_property
+    def path_index(self):
+        """Resolve a mounted project path without walking the panel on every read."""
+        index = {path: (kind, key, mime) for kind, key, files in self.groups() for path, mime in files.items()}
+        for path in ("project.json", "evidence.json", "status.json"):
+            index[path] = ("project", path, JSON)
         if self.discovery_sha256:
-            files["discovery.json"] = JSON
+            index["discovery.json"] = ("project", "discovery.json", JSON)
+        return index
+
+    def live_gene(self, path):
+        match = re.fullmatch(r"gene/([^/]+)/live\.json", path)
+        if match and self.assembly == "GRCh38" and f"gene/{match[1]}/record.json" in self.path_index:
+            from .local.catalog import current_catalog
+            if current_catalog():
+                return match[1]
+        return None
+
+    def has_resource(self, uri):
+        if not uri.startswith(self.prefix):
+            return False
+        path = uri[len(self.prefix):]
+        return path in self.path_index or self.live_gene(path) is not None
+
+    def list_resources(self):
+        files = {path: entry[2] for path, entry in self.path_index.items()}
         from .local.catalog import current_catalog
-        if current_catalog() and self.assembly == "GRCh38":
+        if self.assembly == "GRCh38" and current_catalog():
             files.update({f"gene/{sym}/live.json": JSON for sym in self.genes})
-        for _, _, group in self.groups():
-            files.update(group)
         return [{"uri": self.prefix + path, "name": path, "mimeType": mime} for path, mime in files.items()]
 
     def read(self, uri, ctx):
@@ -214,39 +234,35 @@ class Project:
         if path == "evidence.json":
             return JSON, json_bytes(self.evidence_index()).decode()
         from .local import catalog
-        match = re.fullmatch(r"gene/([^/]+)/(record\.json|summary\.md|live\.json)", path)
-        local = catalog.current_catalog() if match and self.assembly == "GRCh38" else None
-        if local and match[1] in self.genes:
-            if match[2] != "live.json":
-                try:
-                    return catalog.read(local, match[1], match[2])
-                except ResourceNotFound:
-                    return self._gene_file(match[1], match[2], ctx)
-            value = acquire("gene", match[1], self.assembly)
+        entry = self.path_index.get(path)
+        symbol = self.live_gene(path) if entry is None else None
+        if symbol:
+            value = acquire("gene", symbol, self.assembly)
             if not value["gene"].get("summary"):
                 from . import policy
                 from .tools import gene_class
                 from .fetch import Request, fetch, q
                 mounted = policy.current()
-                sensitivity = gene_class(match[1])
+                sensitivity = gene_class(symbol)
                 if mounted.mode == "open" or (mounted.mode == "private" and mounted.public_ids and sensitivity == "S0"):
-                    result = fetch(Request(q("https://mygene.info/v3/query", q="symbol:" + match[1], species="human",
+                    result = fetch(Request(q("https://mygene.info/v3/query", q="symbol:" + symbol, species="human",
                                              fields="symbol,summary", size=1), "MyGene.info", input_class=sensitivity))
-                    hit = next((h for h in result.get("hits", []) if h.get("symbol") == match[1]), {})
+                    hit = next((h for h in result.get("hits", []) if h.get("symbol") == symbol), {})
                     value["gene"]["summary"] = hit.get("summary")
                     value["gene"].setdefault("components", {})["refseq_summary"] = {"status": "ok" if hit.get("summary") else "not_found"}
             return JSON, json_bytes({**value, "provenance": ctx.provenance()}).decode()
-        for kind, key, files in self.groups():
-            if path in files:
-                value = acquire(kind, key, self.assembly)
-                rendered = render(kind, key, path, value, ctx.provenance())
-                return files[path], rendered.decode("utf-8")
-        raise ResourceNotFound(uri)
-
-    def _gene_file(self, symbol, file, ctx):
-        value = gene_dossier(symbol, self.assembly)
-        mime = JSON if file == "record.json" else "text/markdown"
-        return mime, render("gene", symbol, file, value, ctx.provenance()).decode()
+        if entry is None:
+            raise ResourceNotFound(uri)
+        kind, key, mime = entry
+        if kind == "gene" and self.assembly == "GRCh38":
+            local = catalog.current_catalog()
+            if local:
+                try:
+                    return catalog.read(local, key, path.rsplit("/", 1)[1])
+                except ResourceNotFound:
+                    pass
+        value = acquire(kind, key, self.assembly)
+        return mime, render(kind, key, path, value, ctx.provenance()).decode("utf-8")
 
 
 def acquire(kind, key, assembly):
@@ -254,8 +270,8 @@ def acquire(kind, key, assembly):
         from .local.pubmed import record
         return record(key)
     if kind == "gene":
-        from .local import catalog, pinned
-        path = catalog.current_catalog() if assembly == "GRCh38" and not pinned() else None
+        from .local import catalog, current_releases_only
+        path = catalog.current_catalog() if assembly == "GRCh38" and not current_releases_only() else None
         if path:
             try:
                 return catalog.dossier(path, key)

@@ -19,11 +19,12 @@ from .. import __version__
 from ..config import CONFIG
 from ..dossier import ResourceNotFound, dossier_markdown
 from ..storage import atomic_json, locked
-from . import GENE_SPANS, PROVIDERS, _hash, _stamp, _verified_index, active_versions, load, verify
+from . import GENE_SPANS, PROVIDERS, _hash, _stamp, _verified_index, active_versions, load, pointer_stamps, release_selection, verify
 
 SOURCES = ("hgnc", GENE_SPANS, "mane", "gnomad-constraint", "clinvar", "uniprot-human")
 _UNSET = object()
 _mounted = ContextVar("biomount_gene_catalog", default=_UNSET)
+_live_stamps = ContextVar("biomount_live_catalog_stamps", default=None)
 _reader = ContextVar("biomount_catalog_reader", default=None)
 
 
@@ -204,6 +205,9 @@ def build():
         digest = _hash(path).split(":")[1]
         meta = {"sha256": digest, "genes": len(coding), "assembly": "GRCh38", "sources": provenance["sources"]}
         with locked(CONFIG.data_dir / ".catalog.lock"):
+            now = active_versions()
+            if any(active.get(k) != now.get(k) for k in SOURCES):
+                raise ValueError("gene catalog inputs changed during build; retry data build-catalog")
             target = root / (digest + ".sqlite")
             if not target.exists():
                 path.chmod(0o444)
@@ -224,10 +228,7 @@ def _open(pointer, stamp):
     return path.resolve()
 
 
-def current_catalog():
-    pinned = _mounted.get()
-    if pinned is not _UNSET:
-        return pinned
+def _registered():
     pointer = CONFIG.data_dir / "gene-catalog" / "active.json"
     try:
         stamp = _stamp(pointer)
@@ -236,16 +237,65 @@ def current_catalog():
     return _open(pointer, stamp)
 
 
+@lru_cache(maxsize=8)
+def _source_versions(path, stamp):
+    # Inspect metadata once per verified file, without spending a worker's mmap budget.
+    _verified_index(path, "sha256:" + path.stem, stamp)
+    with closing(sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+        record, = db.execute("SELECT record FROM genes ORDER BY symbol LIMIT 1").fetchone()
+    if _stamp(path) != stamp:
+        raise ValueError("gene catalog changed while reading its source releases")
+    return {s["dataset"]: {k: s[k] for k in ("release", "files", "index_sha256")}
+            for s in json.loads(record)["provenance"]["sources"]}
+
+
+def catalog_status(versions=None):
+    path = _registered()
+    if path is None:
+        return None, {}
+    selected = release_selection() if versions is None else versions
+    built = _source_versions(path, _stamp(path))
+    differences = {}
+    for name in SOURCES:
+        source, active = built.get(name), selected.get(name)
+        if source is None and active is None:
+            continue
+        if source is None or active != source["release"] or load(name, active).version != source:
+            differences[name] = {"catalog": source["release"] if source else None, "selected": active}
+    return path, differences
+
+
+def current_catalog():
+    pinned = _mounted.get()
+    stamps = _live_stamps.get()
+    if pinned is not _UNSET and (stamps is None or stamps == _selection_stamps()):
+        return pinned
+    path, differences = catalog_status()
+    return None if differences else path
+
+
+def _selection_stamps():
+    return pointer_stamps((CONFIG.data_dir / "manifest.json", CONFIG.data_dir / "gene-catalog" / "active.json"))
+
+
 @contextmanager
-def pin():
-    path = current_catalog()
+def pin(versions=None, *, follow_updates=False):
+    stamps = _selection_stamps() if follow_updates else None
+    if versions is None:
+        path = current_catalog()
+    else:
+        path, differences = catalog_status(versions)
+        if differences:
+            path = None
     readers = _PinnedReader(path, _mmap_budget()) if path else None
     token = _mounted.set(path)
+    live = _live_stamps.set(stamps)
     reader = _reader.set(readers)
     try:
-        yield
+        yield path
     finally:
         _reader.reset(reader)
+        _live_stamps.reset(live)
         _mounted.reset(token)
         if readers:
             # serve_stdio drains its worker pool before leaving the pinned session.
