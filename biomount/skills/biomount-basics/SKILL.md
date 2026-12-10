@@ -6,6 +6,9 @@ description: How to query biological databases through the biomount filesystem (
 
 Assume the mount is at `$BIO` (for example `export BIO=$HOME/bio`).
 
+Do not run `grep -r` on `resources/bio/gene/`. For a whole-catalog filter, use
+`resources/bio/index/*.tsv`. For one gene, open `resources/bio/gene/<SYM>/record.json`.
+
 ## 1. Discover
 
 Start with `ls "$BIO/resources/bio"`. A project mount exposes

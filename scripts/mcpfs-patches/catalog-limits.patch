@@ -1,0 +1,252 @@
+diff --git a/README.md b/README.md
+index 7da8b1e..39ce935 100644
+--- a/README.md
++++ b/README.md
+@@ -128,5 +128,7 @@ tools/do_stuff
+
+-Discovery reserves space for up to 262,144 projected nodes across all servers in the mount. Each path reserves space for its parent directories and any merged view, so shared prefixes can make the estimate larger than the final inode count. If the catalog exceeds the limit, the mount fails during discovery.
++Pass `--catalog-budget-mib MIB` or `--max-nodes N` before the server URI or named mountpoint to adjust mount-wide discovery limits. Both FUSE and virtio-fs accept positive integers. In virtio-fs, supply ownership options first.
+
+-All servers in a mount share a 64 MiB catalog budget. Discovery estimates the size of decoded entries and pagination cursors, and counts filesystem entries, generated tool scripts, and the search index against the same budget. If the catalog exceeds the budget, the mount fails to start. Total process memory can be higher while responses are in flight or temporary data is being built.
++By default discovery reserves space for up to 262,144 projected nodes across all servers in the mount. Each path reserves space for its parent directories and any merged view, so shared prefixes can make the estimate larger than the final inode count. If the catalog exceeds the limit, the mount fails during discovery.
++
++By default all servers in a mount share a 64 MiB catalog budget. Discovery estimates the size of decoded entries and pagination cursors, and counts filesystem entries, generated tool scripts, and the search index against the same budget. If the catalog exceeds the budget, the mount fails to start. Total process memory can be higher while responses are in flight or temporary data is being built.
+
+diff --git a/fusefs/src/main.rs b/fusefs/src/main.rs
+index 8747837..40461e2 100644
+--- a/fusefs/src/main.rs
++++ b/fusefs/src/main.rs
+@@ -7,3 +7,3 @@ use anyhow::{Context, Result, ensure};
+ use fuser::MountOption;
+-use mcpfs_vfs::{Vfs, parse_mount};
++use mcpfs_vfs::{CatalogLimits, Vfs, parse_mount};
+ use tokio::runtime::Runtime;
+@@ -17,2 +17,3 @@ In a named mount, --command consumes arguments up to the next --server.";
+ fn mount(args: &[OsString]) -> Result<bool> {
++    let (catalog, args) = CatalogLimits::parse(args)?;
+     let (mountpoint, servers) = parse_mount(args)?;
+@@ -24,3 +25,5 @@ fn mount(args: &[OsString]) -> Result<bool> {
+     let helper = std::env::current_exe()?;
+-    let (vfs, sessions) = rt.block_on(Vfs::connect(servers, &helper, None))?;
++    let (vfs, sessions) = rt.block_on(Vfs::connect_with_catalog_limits(
++        servers, &helper, None, catalog,
++    ))?;
+     let fs = fs::Mount::new(vfs, rt.handle().clone());
+@@ -49,3 +52,3 @@ fn run() -> Result<bool> {
+         [flag] if flag == "--help" || flag == "-h" => {
+-            println!("{USAGE}");
++            println!("{USAGE}\n\n{}", CatalogLimits::HELP);
+             Ok(true)
+diff --git a/vfs/src/catalog_budget.rs b/vfs/src/catalog_budget.rs
+index 90a39ec..4b87e94 100644
+--- a/vfs/src/catalog_budget.rs
++++ b/vfs/src/catalog_budget.rs
+@@ -1,4 +1,5 @@
++use std::ffi::OsString;
+ use std::sync::{Arc, Mutex};
+
+-use anyhow::{Context, Result};
++use anyhow::{Context, Result, ensure};
+ use serde_json::Value;
+@@ -9,2 +10,52 @@ const MAX_CATALOG_BYTES: usize = 64 * 1024 * 1024;
+
++/// Limits shared by every projected server, including merged paths.
++#[derive(Clone, Copy, Debug)]
++pub struct CatalogLimits {
++    pub bytes: usize,
++    pub nodes: usize,
++}
++
++impl Default for CatalogLimits {
++    fn default() -> Self {
++        Self {
++            bytes: MAX_CATALOG_BYTES,
++            nodes: 262_144,
++        }
++    }
++}
++
++impl CatalogLimits {
++    pub const HELP: &'static str = "Mount options before the URI or named mountpoint: --catalog-budget-mib MIB, --max-nodes N.";
++
++    /// Consume leading mount-wide options. Server options and command argv remain opaque.
++    pub fn parse(mut args: &[OsString]) -> Result<(Self, &[OsString])> {
++        let (mut bytes, mut nodes) = (None, None);
++        while let Some(flag) = args.first().and_then(|f| f.to_str()) {
++            let (field, multiplier) = match flag {
++                "--catalog-budget-mib" => (&mut bytes, 1024 * 1024),
++                "--max-nodes" => (&mut nodes, 1),
++                _ => break,
++            };
++            ensure!(field.is_none(), "duplicate {flag}");
++            let value = args
++                .get(1)
++                .and_then(|v| v.to_str())
++                .and_then(|v| v.parse::<usize>().ok())
++                .filter(|v| *v > 0)
++                .and_then(|v| v.checked_mul(multiplier))
++                .with_context(|| format!("{flag} requires a positive representable integer"))?;
++            *field = Some(value);
++            args = &args[2..];
++        }
++        let defaults = Self::default();
++        Ok((
++            Self {
++                bytes: bytes.unwrap_or(defaults.bytes),
++                nodes: nodes.unwrap_or(defaults.nodes),
++            },
++            args,
++        ))
++    }
++}
++
+ /// Cumulative discovery and projection allowance, shared by every server in a mount.
+@@ -87,2 +138,34 @@ mod tests {
+
++    #[test]
++    fn mount_limits_are_scoped_and_checked() {
++        let args = [
++            "--catalog-budget-mib",
++            "2",
++            "--max-nodes",
++            "1234",
++            "stdio://",
++            "/mnt",
++            "--",
++            "peer",
++            "--max-nodes",
++            "0",
++        ]
++        .map(OsString::from);
++        let (limits, rest) = CatalogLimits::parse(&args).unwrap();
++        assert_eq!((limits.bytes, limits.nodes), (2 * 1024 * 1024, 1234));
++        assert_eq!(rest, &args[4..]);
++        for invalid in [
++            ["--max-nodes", "0"],
++            ["--catalog-budget-mib", "-1"],
++            ["--catalog-budget-mib", "18446744073709551615"],
++        ] {
++            assert!(CatalogLimits::parse(&invalid.map(OsString::from)).is_err());
++        }
++        assert!(
++            CatalogLimits::parse(&["--max-nodes", "1", "--max-nodes", "2"].map(OsString::from))
++                .is_err()
++        );
++        assert!(CatalogLimits::parse(&["--catalog-budget-mib"].map(OsString::from)).is_err());
++    }
++
+     #[test]
+diff --git a/vfs/src/lib.rs b/vfs/src/lib.rs
+index 64cb1b8..42cd49f 100644
+--- a/vfs/src/lib.rs
++++ b/vfs/src/lib.rs
+@@ -26,2 +26,3 @@ use crate::tree::{Kind, MIME, Node, Tree};
+
++pub use catalog_budget::CatalogLimits;
+ pub use search::run as search_script;
+@@ -208,2 +209,11 @@ impl Vfs {
+         limits: Option<OpenLimits>,
++    ) -> anyhow::Result<(Arc<Self>, Sessions)> {
++        Self::connect_with_catalog_limits(servers, helper, limits, CatalogLimits::default()).await
++    }
++
++    pub async fn connect_with_catalog_limits(
++        servers: Vec<Server>,
++        helper: &Path,
++        limits: Option<OpenLimits>,
++        catalog: CatalogLimits,
+     ) -> anyhow::Result<(Arc<Self>, Sessions)> {
+@@ -222,3 +232,3 @@ impl Vfs {
+         };
+-        let (tree, sessions) = session::start_servers(servers, helper).await?;
++        let (tree, sessions) = session::start_servers(servers, helper, catalog).await?;
+         let backends = sessions
+diff --git a/vfs/src/session.rs b/vfs/src/session.rs
+index 8385292..17c6fa5 100644
+--- a/vfs/src/session.rs
++++ b/vfs/src/session.rs
+@@ -193,2 +193,3 @@ pub(crate) async fn start_servers(
+     helper: &Path,
++    limits: crate::CatalogLimits,
+ ) -> Result<(tree::Tree, Sessions)> {
+@@ -199,3 +200,3 @@ pub(crate) async fn start_servers(
+     );
+-    let paths = tree::Paths::for_mount(servers.len(), servers[0].name.is_some())?;
++    let paths = tree::Paths::with_limits(servers.len(), servers[0].name.is_some(), limits)?;
+     let helper: Arc<Path> = Arc::from(helper);
+@@ -306,3 +307,3 @@ mod tests {
+             std::time::Duration::from_secs(5),
+-            start_servers(servers, Path::new("mcpfs")),
++            start_servers(servers, Path::new("mcpfs"), Default::default()),
+         )
+diff --git a/vfs/src/tree.rs b/vfs/src/tree.rs
+index 473f96f..d911d0f 100644
+--- a/vfs/src/tree.rs
++++ b/vfs/src/tree.rs
+@@ -9,3 +9,3 @@ use sha2::{Digest, Sha256};
+
+-use crate::catalog_budget::CatalogBudget;
++use crate::catalog_budget::{CatalogBudget, CatalogLimits};
+
+@@ -171,3 +171,2 @@ pub(crate) fn uri_path(uri: &str) -> Vec<String> {
+ // into inodes. A conservative bound also limits temporary, unshared path keys.
+-const MAX_PROJECTED_NODES: usize = 262_144;
+
+@@ -182,9 +181,27 @@ pub(crate) struct Paths {
+ impl Paths {
++    #[cfg(test)]
+     pub(crate) fn for_mount(servers: usize, named: bool) -> Result<Vec<Self>> {
+-        Self::with_limit(servers, named, MAX_PROJECTED_NODES)
++        Self::with_limits(servers, named, CatalogLimits::default())
+     }
+
++    #[cfg(test)]
+     fn with_limit(servers: usize, named: bool, limit: usize) -> Result<Vec<Self>> {
++        Self::with_limits(
++            servers,
++            named,
++            CatalogLimits {
++                nodes: limit,
++                ..Default::default()
++            },
++        )
++    }
++
++    pub(crate) fn with_limits(
++        servers: usize,
++        named: bool,
++        limits: CatalogLimits,
++    ) -> Result<Vec<Self>> {
+         // Each backend gets a root. Named mounts add a merged root. All mounts add search.
+-        let remaining = limit
++        let remaining = limits
++            .nodes
+             .checked_sub(servers)
+@@ -193,3 +210,3 @@ impl Paths {
+         let remaining = Arc::new(Mutex::new(remaining));
+-        let bytes = CatalogBudget::default();
++        let bytes = CatalogBudget::with_limit(limits.bytes);
+         Ok((0..servers)
+diff --git a/virtiofs/src/main.rs b/virtiofs/src/main.rs
+index a3dbe0d..37950a0 100644
+--- a/virtiofs/src/main.rs
++++ b/virtiofs/src/main.rs
+@@ -14,3 +14,3 @@ use std::thread;
+ use anyhow::{Context, Result, ensure};
+-use mcpfs_vfs::{OpenLimits, Vfs, parse_mount};
++use mcpfs_vfs::{CatalogLimits, OpenLimits, Vfs, parse_mount};
+ use signal_hook_registry::SigId;
+@@ -116,3 +116,3 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
+     if matches!(args, [arg] if arg == "--help" || arg == "-h") {
+-        println!("{USAGE}");
++        println!("{USAGE}\n\n{}", CatalogLimits::HELP);
+         return Ok(ExitCode::SUCCESS);
+@@ -144,2 +144,3 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
+     }
++    let (catalog, mount_args) = CatalogLimits::parse(mount_args)?;
+     let (socket, servers) = parse_mount(mount_args)?;
+@@ -163,3 +164,3 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
+             signal = &mut shutdown => return signal,
+-            result = Vfs::connect(servers, helper, Some(OPEN_LIMITS)) => result?,
++            result = Vfs::connect_with_catalog_limits(servers, helper, Some(OPEN_LIMITS), catalog) => result?,
+         };

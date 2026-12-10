@@ -1,0 +1,149 @@
+{
+  "platform": "Linux 6.18.64",
+  "python": "3.12.14",
+  "mcpfs_revision": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
+  "catalog_sha256": "7091f395400c9bd73e80493cb55abca1df501278de10818d5e2f184eee10591b",
+  "mmap_mib_per_mount": 32,
+  "workers": 16,
+  "command": "BIOMOUNT_PREFER=remote unshare -Urnm python -m benchmarks.genome_catalog",
+  "single_server_mounts": [
+    {
+      "genes": 19299,
+      "resource_files": 38598,
+      "other_bio_files": 8,
+      "mount_seconds": 0.901,
+      "sample_size": 100,
+      "cold_read_p95_ms": 3.13,
+      "genes_tsv_awk_ms": 50.09,
+      "warm_filter_awk_median_ms": 8.49,
+      "recursive_grep_seconds": 15.23,
+      "internet_socket_operations": 0,
+      "sample_interval_s": 0.1,
+      "at_peak_rss_mib": {
+        "VmRSS": 118.9,
+        "RssAnon": 102.1,
+        "RssFile": 16.8,
+        "RssShmem": 0.0
+      },
+      "sampled_peaks_mib": {
+        "RssAnon": 102.1,
+        "RssFile": 16.8
+      },
+      "sum_process_peak_rss_mib": 122.2
+    },
+    {
+      "genes": 19299,
+      "resource_files": 38598,
+      "other_bio_files": 8,
+      "mount_seconds": 0.595,
+      "sample_size": 100,
+      "cold_read_p95_ms": 0.72,
+      "genes_tsv_awk_ms": 44.02,
+      "warm_filter_awk_median_ms": 5.86,
+      "recursive_grep_seconds": 15.53,
+      "internet_socket_operations": 0,
+      "sample_interval_s": 0.1,
+      "at_peak_rss_mib": {
+        "VmRSS": 114.3,
+        "RssAnon": 97.3,
+        "RssFile": 17.0,
+        "RssShmem": 0.0
+      },
+      "sampled_peaks_mib": {
+        "RssAnon": 97.3,
+        "RssFile": 17.0
+      },
+      "sum_process_peak_rss_mib": 117.6
+    },
+    {
+      "genes": 19299,
+      "resource_files": 38598,
+      "other_bio_files": 8,
+      "mount_seconds": 0.486,
+      "sample_size": 100,
+      "cold_read_p95_ms": 0.87,
+      "genes_tsv_awk_ms": 46.89,
+      "warm_filter_awk_median_ms": 6.32,
+      "recursive_grep_seconds": 16.06,
+      "internet_socket_operations": 0,
+      "sample_interval_s": 0.1,
+      "at_peak_rss_mib": {
+        "VmRSS": 128.2,
+        "RssAnon": 111.4,
+        "RssFile": 16.8,
+        "RssShmem": 0.0
+      },
+      "sampled_peaks_mib": {
+        "RssAnon": 111.4,
+        "RssFile": 16.8
+      },
+      "sum_process_peak_rss_mib": 133.7
+    }
+  ],
+  "governed_federation": {
+    "peer": "BioMCP CLI 0.9.3",
+    "runtime": "Apptainer 1.6.0",
+    "vep_version": "115.2",
+    "network_isolation": "userns",
+    "genes": 19299,
+    "mount_s": 1.259,
+    "first_awk_ms": 54.51,
+    "repeat_awk_median_ms": 8.24,
+    "ready_observed_s": 4.149,
+    "first_vep_ms": 303.96,
+    "pending": 0,
+    "annotation_status": [
+      "annotated",
+      "ref_mismatch"
+    ],
+    "gene_output_bytes": {
+      "full": 2361,
+      "compact": 394
+    }
+  },
+  "tools_list": {
+    "tools": 18,
+    "encoding": "o200k_base",
+    "jsonrpc_response_id": 1,
+    "open": {
+      "bytes": 20329,
+      "tokens": 4934
+    },
+    "offline": {
+      "bytes": 20343,
+      "tokens": 4934
+    },
+    "output_schema_bytes": 9224
+  },
+  "vep_verification": [
+    {
+      "runtime": "apptainer",
+      "version": "115.2",
+      "network_isolation": "userns",
+      "network_assurance": "namespace-verified",
+      "external_interfaces": 0
+    },
+    {
+      "runtime": "apptainer",
+      "version": "115.2",
+      "network_isolation": "fakeroot",
+      "network_assurance": "namespace-verified",
+      "external_interfaces": 0
+    },
+    {
+      "runtime": "apptainer",
+      "version": "115.2",
+      "network_isolation": "node-offline",
+      "network_assurance": "site-attested",
+      "external_interfaces": 0,
+      "test_environment": "Isolated Linux network namespace with no non-loopback interface; site attestation applies only to this fixture."
+    },
+    {
+      "runtime": "podman",
+      "version": "115.2",
+      "network_isolation": "oci-network-none",
+      "network_assurance": "namespace-verified",
+      "external_interfaces": 0
+    }
+  ]
+}

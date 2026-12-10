@@ -94,6 +94,15 @@ class PolicyDenied(Exception):
                          f"{req.input_class}. Use a local dataset or verified snapshot for this operation.")
 
 
+def peer_input_class(params, recognized):
+    """Unreviewed peer arguments never qualify for transmission through the stdio gateway."""
+    args = params.get("arguments") if isinstance(params, dict) else None
+    if args:
+        sensitive = {"variant", "variants", "coordinate", "coordinates", "sample", "sample_id"}
+        return "S2" if isinstance(args, dict) and args.keys() <= sensitive else "S3"
+    return "S0" if recognized else "S3"
+
+
 def permits(req):
     policy = current()
     parts = urlsplit(req.url)

@@ -26,6 +26,11 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/biomcp-peer"
           "$RUNNER_TEMP/biomcp-peer/bin/pip" install biomcp-cli==0.9.3
-          PATH="$RUNNER_TEMP/biomcp-peer/bin:$PATH" python3 tests/fuse_smoke.py --federation
+          export PATH="$RUNNER_TEMP/biomcp-peer/bin:$PATH"
+          if unshare -Urn true; then
+            unshare -Urnm python3 tests/fuse_smoke.py --federation
+          else
+            sudo env PATH="$PATH" unshare --net -- python3 tests/fuse_smoke.py --federation
+          fi
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs

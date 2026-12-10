@@ -8,6 +8,9 @@ Goal: a short, sourced background section for a gene of interest. Use it in a gr
 a report, or as context before an analysis. Every statement should trace to a
 `provenance` entry.
 
+Do not run `grep -r` on `resources/bio/gene/`. For a whole-catalog filter, use
+`resources/bio/index/*.tsv`. For one gene, open `resources/bio/gene/<SYM>/record.json`.
+
 ## Steps
 
 ```bash

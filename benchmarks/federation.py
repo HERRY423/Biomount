@@ -20,7 +20,7 @@ def measure(symbol, variant, build):
         env = {**os.environ, "BIOMOUNT_CACHE_DIR": str(work / "cache"), "BIOMOUNT_PYTHON": sys.executable}
         with (work / "server.log").open("w+") as log:
             start = time.monotonic()
-            proc = subprocess.Popen([ROOT / "scripts/mount.sh", mount, "--mode", "offline", "--with-biomcp"],
+            proc = subprocess.Popen([ROOT / "scripts/mount.sh", mount, "--mode", "offline", "--govern-peers", "--with-biomcp"],
                                     cwd=ROOT, env=env, stdout=log, stderr=log)
             try:
                 while not os.path.ismount(mount):

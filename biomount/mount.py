@@ -1,5 +1,7 @@
 """Compose independent MCP servers using the pinned mcpfs named-mount syntax."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -9,11 +11,13 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import policy
 from .config import CONFIG
+from .projects import Project
 
 
 def _stack(path):
@@ -31,8 +35,36 @@ def _stack(path):
     return data["servers"]
 
 
-def _peer(server, used):
-    if not isinstance(server, dict) or set(server) - {"name", "command", "url", "bearer_token_env", "resources", "initialize_first"}:
+@dataclass
+class Peer:
+    name: str
+    options: list[str]
+    command: list[str] | None
+    managed: bool
+
+    def arguments(self, mode, netns):
+        args = self.options.copy()
+        if self.managed:
+            if not netns:
+                raise ValueError(f"{self.name}: managed stdio requires working Linux unshare -Urn; use core alone on this host")
+            return [*args, "--command", sys.executable, "-m", "biomount.peer_proxy", mode, self.name, netns, *self.command]
+        isolate = self.command and mode == "offline" and netns
+        if self.command:
+            args.extend(("--command", "env"))
+            for key in sorted(k for k in os.environ if k.startswith("BIOMOUNT_")):
+                args.extend(("-u", key))
+            args.append("--")
+            if isolate:
+                args.extend((netns, "-Urn", "--"))
+            args.extend(self.command)
+        if mode != "open":
+            network = "separate network namespace" if isolate else "host network"
+            print(f"WARNING: unmanaged peer {self.name} ({network}); peer calls bypass Biomount policy and audit.", file=sys.stderr)
+        return args
+
+
+def _peer(server, used, *, mode="open", govern=False, unsafe=False):
+    if not isinstance(server, dict) or set(server) - {"name", "command", "url", "bearer_token_env", "resources", "initialize_first", "managed"}:
         raise ValueError("invalid stack server fields")
     name = server.get("name")
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name in used:
@@ -43,10 +75,19 @@ def _peer(server, used):
     uri = server.get("url", "stdio://")
     if "url" in server and (not isinstance(uri, str) or urlsplit(uri).scheme not in ("http", "https") or not urlsplit(uri).hostname):
         raise ValueError("expected an HTTP(S) MCP endpoint for " + name)
+    managed = server.get("managed", False)
+    if not isinstance(managed, bool):
+        raise ValueError("managed must be boolean")
+    managed = managed or govern
+    if managed and "command" not in server:
+        raise ValueError(f"{name}: managed peers require a local stdio command")
+    if mode != "open" and not managed and not unsafe:
+        raise ValueError(f"{mode} mount refuses unmanaged peer {name}; use a managed stdio peer "
+                         "or explicitly accept --unsafe-unmanaged-peers")
     args = ["--server", name, uri]
     if not isinstance(server.get("initialize_first", False), bool):
         raise ValueError("initialize_first must be boolean")
-    if server.get("initialize_first"):
+    if managed or server.get("initialize_first"):
         args.append("--initialize-first")
     resources = server.get("resources", [])
     if not isinstance(resources, list) or not all(isinstance(s, str) and "://" in s for s in resources):
@@ -58,22 +99,30 @@ def _peer(server, used):
         if not uri.startswith("https://") or not isinstance(key, str) or not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError("bearer_token_env requires an HTTPS endpoint and an environment variable name")
         args.extend(("--bearer-token-env", key))
-    if "command" in server:
-        command = server["command"]
-        if not isinstance(command, list) or not command or not all(isinstance(s, str) for s in command) or "--server" in command:
-            raise ValueError("expected a nonempty command argv array without the mcpfs --server separator")
-        # mcpfs strips named HTTP credentials. Scope Biomount's project, data and mode to core.
-        args.extend(("--command", "env"))
-        for key in sorted(k for k in os.environ if k.startswith("BIOMOUNT_")):
-            args.extend(("-u", key))
-        args.extend(("--", *command))
-    return args
+    command = server.get("command")
+    if "command" in server and (not isinstance(command, list) or not command or not all(isinstance(s, str) for s in command)
+                                or not command[0] or "--server" in command):
+        raise ValueError("expected a nonempty command argv array without the mcpfs --server separator")
+    return Peer(name, args, command, managed)
+
+
+def _network_namespace():
+    binary = shutil.which("unshare")
+    if binary:
+        try:
+            if subprocess.run([binary, "-Urn", "--", "true"], capture_output=True, timeout=5).returncode == 0:
+                return binary
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
 
 
 def run(argv, prefix):
-    parser = argparse.ArgumentParser(prog="biomount mount", description=__doc__)
+    parser = argparse.ArgumentParser(prog="biomount mount", description=__doc__, allow_abbrev=False)
     parser.add_argument("mountpoint", type=Path, nargs="?", default=Path.home() / "bio")
     parser.add_argument("--background", action="store_true")
+    parser.add_argument("--catalog-budget-mib", type=int, help="mount-wide mcpfs discovery budget in MiB")
+    parser.add_argument("--max-nodes", type=int, help="mount-wide mcpfs projected node limit")
     parser.add_argument("--mode", choices=policy.MODES)
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--project", type=Path)
@@ -83,11 +132,30 @@ def run(argv, prefix):
     parser.add_argument("--extra-server", nargs=2, action="append", default=[], metavar=("NAME", "COMMAND"),
                         help="repeat to add stdio peers; COMMAND is a quoted argv string")
     parser.add_argument("--stack", type=Path, help="TOML or JSON file declaring named peers")
+    safety = parser.add_mutually_exclusive_group()
+    safety.add_argument("--govern-peers", action="store_true", help="isolate local stdio peers and audit peer requests")
+    safety.add_argument("--unsafe-unmanaged-peers", action="store_true", help="allow peers outside mount policy and audit")
     opts = parser.parse_args(argv)
+    for limit in (opts.catalog_budget_mib, opts.max_nodes):
+        if limit is not None and limit <= 0:
+            raise ValueError("--catalog-budget-mib and --max-nodes require positive integers")
     peers = _stack(opts.stack) if opts.stack else []
     if opts.with_biomcp:
         peers.append({"name": "wide", "command": ["biomcp", "serve"], "initialize_first": True})
     peers.extend({"name": name, "command": shlex.split(command)} for name, command in opts.extra_server)
+    project_path = opts.project or (None if opts.snapshot else os.environ.get("BIOMOUNT_PROJECT"))
+    snapshot = opts.snapshot or (None if opts.project else os.environ.get("BIOMOUNT_SNAPSHOT"))
+    if project_path and snapshot:
+        raise ValueError("choose either a project or a snapshot")
+    project = Project.load(project_path) if project_path else None
+    with policy.mount("offline" if snapshot else opts.mode, project) as effective:
+        mode = effective.mode
+    # Validate every peer before discovery, namespace probing or mountpoint creation.
+    used = {"core"}
+    peers = [_peer(spec, used, mode=mode, govern=opts.govern_peers, unsafe=opts.unsafe_unmanaged_peers)
+             for spec in peers]
+    needs_ns = any(peer.command and (mode == "offline" or peer.managed) for peer in peers)
+    netns = _network_namespace() if needs_ns else None
     root = Path(__file__).resolve().parent.parent
     local = root / "third_party/mcpfs/target/release/mcpfs-fusefs"
     binary = os.environ.get("MCPFS_FUSEFS") or (str(local) if local.is_file() else shutil.which("mcpfs-fusefs"))
@@ -97,26 +165,26 @@ def run(argv, prefix):
     if mountpoint.is_mount():
         raise ValueError(f"{mountpoint} is already mounted")
     env = os.environ.copy()
-    core = [sys.executable, "-m", "biomount", *prefix]
-    if opts.mode:
-        mode = max((policy.current().mode, opts.mode), key=policy.MODES.index)
-        core.extend(("--mode", mode))
-    core.append("serve")
+    core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve"]
     if opts.project:
         core.extend(("--project", str(opts.project.resolve())))
     if opts.snapshot:
         core.extend(("--snapshot", str(opts.snapshot.resolve())))
-    if (not (opts.project or opts.snapshot or env.get("BIOMOUNT_PROJECT") or env.get("BIOMOUNT_SNAPSHOT"))
-            and (CONFIG.data_dir / "gene-catalog/active.json").is_file()):
-        env["MCPFS_BIOMOUNT_GENE_CATALOG"] = "1"
+    budget, nodes = opts.catalog_budget_mib, opts.max_nodes
+    if not (project_path or snapshot) and (CONFIG.data_dir / "gene-catalog/active.json").is_file():
+        budget = budget or 256
+        nodes = nodes or (524288 if peers else 262144)
+    limits = []
+    for option, value in (("--catalog-budget-mib", budget), ("--max-nodes", nodes)):
+        if value is not None:
+            limits.extend((option, str(value)))
     extra = [v for uri in opts.resource for v in ("--resource", uri)]
     if peers:
-        cmd = [binary, "mount", str(mountpoint), "--server", "core", "stdio://", *extra, "--command", *core]
-        used = {"core"}
-        for server in peers:
-            cmd.extend(_peer(server, used))
+        cmd = [binary, "mount", *limits, str(mountpoint), "--server", "core", "stdio://", *extra, "--command", *core]
+        for peer in peers:
+            cmd.extend(peer.arguments(mode, netns))
     else:
-        cmd = [binary, "mount", "stdio://", str(mountpoint), *extra, "--", *core]
+        cmd = [binary, "mount", *limits, "stdio://", str(mountpoint), *extra, "--", *core]
     mountpoint.mkdir(parents=True, exist_ok=True)
     print(f"For hosts running updatedb, include {mountpoint} in PRUNEPATHS in /etc/updatedb.conf.", file=sys.stderr)
     if not opts.background:

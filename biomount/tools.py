@@ -54,27 +54,22 @@ class Tool:
     def schema(self) -> dict:
         return {
             "name": self.name,
-            "title": self.title or self.name,
+            **({"title": self.title} if self.title else {}),
             "description": self.description,
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     **self.properties,
-                    **({"view": {"type": "string", "enum": ["full", "compact"],
-                                 "description": "JSON detail level. Compact previews up to three rows and links to full evidence."}}
+                    **({"view": {"type": "string", "enum": ["full", "compact"]}}
                        if self.name not in tool_views.TEXT_ONLY else {}),
-                    "with_provenance": {
-                        "type": "boolean",
-                        "description": "Include full provenance in compact JSON or wrap text output and provenance as JSON.",
-                    },
+                    "with_provenance": {"type": "boolean"},
                 },
                 "required": self.required,
                 "additionalProperties": False,
             },
             "outputSchema": tool_views.output_schema(self.name, self.properties.get("format") == FORMAT),
             "annotations": {"readOnlyHint": True, "openWorldHint": not self.local_only and (
-                policy.current().mode == "open" or (policy.current().mode == "private" and policy.current().public_ids)),
-                "idempotentHint": True},
+                policy.current().mode == "open" or (policy.current().mode == "private" and policy.current().public_ids))},
         }
 
 
@@ -83,12 +78,12 @@ TOOLS: dict[str, Tool] = {}
 FORMAT = {
     "type": "string",
     "enum": ["json", "tsv"],
-    "description": "Output format: json (default, one JSON document) or tsv (tab-separated table with header).",
+    "default": "json",
 }
 BUILD = {
     "type": "string",
     "enum": ["GRCh38", "GRCh37"],
-    "description": "Human genome assembly (default GRCh38).",
+    "default": "GRCh38",
 }
 
 
@@ -358,9 +353,7 @@ def gene_record(gene: str, build: str | None = None) -> dict:
 
 @tool(
     "gene_lookup",
-    "Gene identity card for a human gene: symbol, name, aliases, Entrez/HGNC/OMIM/Ensembl/UniProt IDs, "
-    "genomic location, canonical and MANE Select/Plus Clinical transcripts, RefSeq summary. "
-    "Sources: MyGene.info + Ensembl REST. Example: gene_lookup --gene TP53",
+    "Human gene identifiers, genomic location, MANE transcripts and summary.",
     {
         "gene": {"type": "string", "description": "Gene symbol (TP53), Ensembl gene ID (ENSG...), Entrez ID (7157) or HGNC:ID."},
         "build": BUILD,
@@ -377,8 +370,7 @@ GENE_SEARCH_COLS = ["symbol", "name", "entrez_id", "ensembl_gene_id", "type", "c
 
 @tool(
     "gene_search",
-    "Free-text search for human genes by symbol, alias, name or keyword (e.g. 'insulin receptor', 'p53'). "
-    "Returns ranked candidates with IDs. Source: MyGene.info.",
+    "Find human genes by symbol, alias, name or keyword.",
     {
         "query": {"type": "string", "description": "Search text, e.g. 'mismatch repair' or 'CD274'."},
         "size": {"type": "integer", "description": "Maximum hits (1-100, default 10)."},
@@ -438,10 +430,8 @@ def _texts(comment) -> list[str]:
 
 @tool(
     "protein_lookup",
-    "UniProtKB (Swiss-Prot) protein summary: names, gene, length, mass, function, subcellular location, "
-    "disease associations, domains/regions, keywords, PDB and AlphaFold cross-references. "
-    "Accepts a UniProt accession (P04637) or a human gene symbol (TP53).",
-    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}},
+    "Reviewed UniProt protein identity, function, domains and cross-references.",
+    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}},
     ["protein"],
     "Protein lookup",
 )
@@ -525,9 +515,8 @@ def protein_lookup(args):
 
 @tool(
     "protein_sequence",
-    "Protein sequence in FASTA format from UniProtKB. Accepts a UniProt accession (isoforms like P04637-2 allowed) "
-    "or a human gene symbol (canonical reviewed isoform). Output is plain FASTA text.",
-    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}},
+    "UniProt FASTA by accession, isoform or human gene symbol.",
+    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}},
     ["protein"],
     "Protein sequence",
 )
@@ -570,8 +559,7 @@ REGION = re.compile(
 
 @tool(
     "region_sequence",
-    "Reference genomic DNA for a human region as FASTA (Ensembl REST). Region like chr17:7668402-7687550 "
-    f"(1-based, inclusive, max {CONFIG.max_region_bp:,} bp). Optional reverse strand and flanks.",
+    "Human reference FASTA, 1-based inclusive, up to 1 Mb.",
     {
         "region": {"type": "string", "description": "chrom:start-end, e.g. chr17:7674200-7674240."},
         "build": BUILD,
@@ -723,7 +711,9 @@ def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: b
     if multiallelic:
         tcs = [t for t in tcs if t.get("variant_allele") == alt]
     chosen = tcs if all_tx else (
-        [t for t in tcs if t.get("mane_select")] or [t for t in tcs if t.get("canonical")] or tcs[:1]
+        [t for t in tcs if tool_views.vep_flag(t.get("mane_select"))]
+        or [t for t in tcs if tool_views.vep_flag(t.get("canonical"))]
+        or sorted(tcs, key=tool_views.transcript_rank)[:1]
     )
     tx = [
         {
@@ -732,7 +722,7 @@ def _vep_row(rec: dict, all_tx: bool, ref: str, alt: str | None, multiallelic: b
             "gene_id": t.get("gene_id"),
             "transcript_id": t.get("transcript_id"),
             "mane_select": t.get("mane_select"),
-            "canonical": bool(t.get("canonical")),
+            "canonical": tool_views.vep_flag(t.get("canonical")),
             "consequence": t.get("consequence_terms"),
             "impact": t.get("impact"),
             "hgvsc": t.get("hgvsc"),
@@ -768,8 +758,7 @@ VEP_COLUMNS = [
 ]
 
 
-@tool("variant_normalize", "Normalize explicit human small alleles to contextual SPDI and GA4GH VRS 2.0. "
-      "Accepts VCF-style or versioned genomic SPDI. Identifiers require reference verification.",
+@tool("variant_normalize", "Reference-verified human small alleles as contextual SPDI and GA4GH VRS 2.0.",
       {"variant": {"type": "string", "description": "One or more comma-separated alleles."}, "build": BUILD}, ["variant"])
 def variant_normalize(args):
     assembly = assembly_name(args.get("build"))
@@ -800,16 +789,11 @@ def _identity_fields(result):
 
 @tool(
     "variant_annotate",
-    "Annotate human variants with Ensembl VEP: consequence, impact, HGVS c./p., MANE Select transcript, "
-    "SIFT/PolyPhen, existing IDs (dbSNP/COSMIC), ClinVar significance and VEP-reported gnomAD AF. "
-    "Accepts rsIDs (rs28934574), HGVS (NM_000546.6:c.743G>A, ENST00000269305.9:c.743G>A) or VCF-style "
-    "chrom-pos-ref-alt (17-7674220-C-T); up to 200, comma-separated. VCF-style REF must match the "
-    "reference genome to receive annotation. Check annotation_status for each row. Slow upstream: if it prints "
-    "BIOMOUNT_PENDING, re-run the same command a few seconds later.",
+    "Human Ensembl VEP consequences, HGVS and population evidence. Accepts up to 200 rsIDs, HGVS or chrom-pos-ref-alt alleles. Check annotation_status per allele.",
     {
         "variant": {"type": "string", "description": "One or more variants, comma-separated."},
         "build": BUILD,
-        "all_transcripts": {"type": "boolean", "description": "Report every overlapping transcript (default: MANE/canonical only)."},
+        "all_transcripts": {"type": "boolean", "description": "Keep all overlapping transcripts."},
         "format": FORMAT,
     },
     ["variant"],
@@ -1082,9 +1066,7 @@ def _clinvar_row(d: dict) -> dict:
 
 @tool(
     "clinvar_search",
-    "Search NCBI ClinVar and return germline classification, review status, conditions, oncogenicity, "
-    "molecular consequence, GRCh38 location and dbSNP ID. Query may be an rsID, HGVS expression, or any "
-    "Entrez query, e.g. 'BRCA1[gene] AND \"clinsig pathogenic\"[Properties]'.",
+    "Search ClinVar with Entrez syntax for classifications, conditions and review status.",
     {
         "query": {"type": "string", "description": "rsID, HGVS, or Entrez ClinVar query."},
         "max": {"type": "integer", "description": "Maximum records (1-200, default 20)."},
@@ -1126,13 +1108,11 @@ def _gnomad_id(v: str) -> tuple[str | None, str | None]:
 
 @tool(
     "gnomad_variant",
-    "Population allele frequency from gnomAD (default v4.1, GRCh38): exome and genome AC/AN/AF, homozygotes, "
-    "filters and FAF95 popmax. Variant as chrom-pos-ref-alt (17-7674220-C-T) or rsID. gnomAD's API is slow; "
-    "on BIOMOUNT_PENDING re-run a few seconds later.",
+    "gnomAD exome and genome allele counts, frequencies, coverage and filters.",
     {
         "variant": {"type": "string", "description": "chrom-pos-ref-alt or rsID."},
         "build": BUILD,
-        "dataset": {"type": "string", "description": "gnomAD small-variant dataset compatible with the requested assembly. A dataset supplied alone selects its native assembly."},
+        "dataset": {"type": "string", "description": "Dataset alone selects its native assembly."},
     },
     ["variant"],
     "gnomAD variant frequency",
@@ -1223,8 +1203,7 @@ def gnomad_variant(args):
 
 @tool(
     "gnomad_constraint",
-    "Gene-level loss-of-function and missense constraint from gnomAD (pLI, LOEUF = oe_lof_upper, "
-    "observed/expected LoF, missense Z). Use for haploinsufficiency / intolerance assessment.",
+    "gnomAD gene constraint including pLI, LOEUF and missense Z.",
     {"gene": {"type": "string", "description": "Human gene symbol, e.g. TP53."}, "build": BUILD},
     ["gene"],
     "gnomAD gene constraint",
@@ -1281,10 +1260,9 @@ def gnomad_constraint(args):
 
 @tool(
     "structure_search",
-    "Experimental 3D structures (RCSB PDB, sorted by resolution) plus the AlphaFold DB model for a protein. "
-    "Accepts UniProt accession or human gene symbol. Returns PDB IDs, titles, methods, resolution and download URLs.",
+    "Experimental PDB structures by resolution and the AlphaFold model.",
     {
-        "protein": {"type": "string", "description": "UniProt accession or human gene symbol."},
+        "protein": {"type": "string", "description": "UniProt accession or gene symbol."},
         "max": {"type": "integer", "description": "Maximum PDB entries (1-50, default 10)."},
         "format": FORMAT,
     },
@@ -1344,9 +1322,8 @@ def structure_search(args):
 
 @tool(
     "pathways",
-    "Reactome pathways containing a human protein (lowest-level and parent pathways), with stable IDs and links. "
-    "Accepts UniProt accession or human gene symbol.",
-    {"protein": {"type": "string", "description": "UniProt accession or human gene symbol."}, "format": FORMAT},
+    "Reactome pathways for a human protein, with stable IDs.",
+    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}, "format": FORMAT},
     ["protein"],
     "Reactome pathways",
 )
@@ -1376,8 +1353,7 @@ PUBCHEM_PROPS = ("MolecularFormula,MolecularWeight,SMILES,ConnectivitySMILES,InC
 
 @tool(
     "compound_lookup",
-    "Small-molecule identity and properties from PubChem: CID, formula, MW, SMILES, InChIKey, IUPAC name, "
-    "XLogP, TPSA, H-bond donors/acceptors. Look up by name (imatinib), CID, InChIKey or SMILES.",
+    "PubChem identity and molecular properties by name, CID, InChIKey or SMILES.",
     {
         "name": {"type": "string", "description": "Compound or drug name."},
         "cid": {"type": "integer", "description": "PubChem CID."},
@@ -1438,8 +1414,7 @@ def compound_lookup(args):
 
 @tool(
     "pubmed_search",
-    "Search PubMed and return PMID, title, journal, year, authors and DOI. Supports full PubMed query syntax "
-    "(e.g. 'TP53[tiab] AND R248Q AND 2020:2026[dp]').",
+    "PubMed articles, authors and DOI using Entrez query syntax.",
     {
         "query": {"type": "string", "description": "PubMed query."},
         "max": {"type": "integer", "description": "Maximum records (1-200, default 10)."},
@@ -1479,8 +1454,8 @@ def pubmed_search(args):
     return table(rows, args.get("format"), PUBMED_COLS, query=query, total_matches=int(es.get("count", 0)))
 
 
-NETWORK = {"type": "string", "description": "Name of an installed Inciteful network selected by the project."}
-PAPER_ID = {"type": "string", "description": "OpenAlex ID, DOI, PMID or PMCID in this network."}
+NETWORK = {"type": "string", "description": "Installed Inciteful network."}
+PAPER_ID = {"type": "string", "description": "OpenAlex ID, DOI, PMID or PMCID."}
 
 
 def _network_arg(args):
@@ -1497,11 +1472,10 @@ def _paper_arg(value):
         raise ToolInputError(str(exc)) from exc
 
 
-@tool("literature_network", "Read a captured Inciteful ranking with its method, filters, graph size and coverage. "
-      "Scores rank papers within the selected view. Use paper IDs for lookups, paths or citation exports.",
+@tool("literature_network", "Captured Inciteful rankings with method, filters and coverage.",
       {"network": NETWORK, "analysis": {"type": "string", "enum": list(literature.VIEWS),
        "description": "Default important (local PageRank). similar is the fast graph; network_similar uses the depth-2 graph."},
-       "limit": {"type": "integer", "description": "Maximum captured rows to return (1–100, default 10)."}},
+       "limit": {"type": "integer", "description": "Returned rows (1–100, default 10)."}},
       ["network"], "Inciteful network rankings", local_only=True)
 def literature_network(args):
     analysis = args.get("analysis", "important")
@@ -1510,20 +1484,20 @@ def literature_network(args):
     return literature.ranking(_network_arg(args), analysis, int_arg(args, "limit", 10, 1, 100))
 
 
-@tool("literature_paper", "Look up a captured paper, identifiers, publication version, retraction status and global citation count.",
+@tool("literature_paper", "Captured paper identifiers, version, retraction and citation count.",
       {"network": NETWORK, "paper": PAPER_ID}, ["network", "paper"], "Inciteful paper", local_only=True)
 def literature_paper(args):
     return literature.paper(_network_arg(args), _paper_arg(need(args, "paper")))
 
 
-@tool("literature_path", "Read a captured citation path. Paths follow the requested traversal; each edge names its citing and cited paper.",
+@tool("literature_path", "Captured citation paths with directed citing and cited edges.",
       {"network": NETWORK, "from_paper": PAPER_ID, "to_paper": PAPER_ID},
       ["network", "from_paper", "to_paper"], "Inciteful citation paths", local_only=True)
 def literature_path(args):
     return literature.connection(_network_arg(args), _paper_arg(need(args, "from_paper")), _paper_arg(need(args, "to_paper")))
 
 
-@tool("literature_export", "Export the captured BibTeX or RIS for selected papers, in input order. An unavailable entry returns local_miss.",
+@tool("literature_export", "Captured BibTeX or RIS entries in input order.",
       {"network": NETWORK, "papers": {"type": "string", "description": "One paper ID or a newline-separated list of IDs."},
        "format": {"type": "string", "enum": list(literature.MIME)}}, ["network", "papers"], "Export citations", local_only=True)
 def literature_export(args):

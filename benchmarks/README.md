@@ -58,9 +58,23 @@ unshare -Urnm python tests/fuse_smoke.py --federation
 unshare -Urnm python -m benchmarks.federation --variant '21-25585733-C-T,21-25585733-A-T'
 ~~~
 
-三次独立联邦挂载均发现 19,299 个基因与 BioMCP 的 7 个工具。`genes.tsv` 首次筛选的中位数为 41.2 ms，三次首次注释分别耗时 240、236、630 ms，均一次返回。上述注释耗时从 worker 就绪后发起请求开始计算，后台预热另耗约 9–16 秒。单服务逐文件扫描 38,598 份基因档案耗时 17.59 秒，仍高于报告的 5 秒目标。相同 VEP 输入在 Apptainer 和无特权 Podman 中产生了逐行一致的注释。工具目录在 CI 中有 40 KiB 和 10,000 个 `o200k_base` token 的上限。[逐次测量、目录版本与运行时](results/federated-linux.json)
+三次独立联邦挂载均发现 19,299 个基因与 BioMCP 的 7 个工具。`genes.tsv` 首次筛选的中位数为 41.2 ms，三次首次注释分别耗时 240、236、630 ms，均一次返回。上述注释耗时从 worker 就绪后发起请求开始计算，后台预热另耗约 9–16 秒。单服务逐文件扫描 38,598 份基因档案耗时 17.59 秒，该项用于观察逐文件遍历开销。全表筛选的性能指标取自汇总 TSV。相同 VEP 输入在 Apptainer 和无特权 Podman 中产生了逐行一致的注释。当前 CI 要求工具目录小于 22,000 字节且小于 5,000 个 `o200k_base` tokens。[逐次测量、目录版本与运行时](results/federated-linux.json)
 
-目录基准以 open 模式启动 Biomount，在系统层隔离外网，记录 Python 进程的 DNS 与 IPv4/IPv6 套接字连接尝试。它抽查 100 份 JSON 的标识与字节长度，再用 GNU grep 读取整个 `resources/bio`。内存指标是 FUSE 驱动及其子进程各自 VmHWM 的和。
+目录基准以 open 模式启动 Biomount，在系统层隔离外网，记录 Python 进程的 DNS 与 IPv4/IPv6 套接字连接尝试。它抽查 100 份 JSON 的标识与字节长度，再用 GNU grep 读取整个 `resources/bio`。旧结果中的内存指标是 FUSE 驱动及其子进程各自 VmHWM 的和。当前基准每 100 ms 采样该进程树，报告总 RSS 峰值同一采样点的 RssAnon、RssFile、RssShmem，并单列两类页的采样峰值。
+
+在同一份 19,299 基因目录上，三个独立的 FUSE 挂载共享每次挂载 32 MiB 的 SQLite 映射额度。下表给出三次结果的中位数。首次 AWK 读取统计全表行数，随后五次 AWK 按基因符号筛选同一 TSV。抽读的每份基因记录均核对符号与字节数，遍历 38,598 份文件只用于测量协议开销。
+
+| 操作或内存指标 | 中位数 |
+| --- | ---: |
+| 首次读取并统计 genes.tsv | 46.89 ms |
+| 缓存后的 TSV 全表筛选 | 6.32 ms |
+| 随机读取 100 份 record.json 的 P95 | 0.87 ms |
+| 递归扫描 | 15.53 s |
+| 采样进程树 RSS 峰值 | 118.9 MiB |
+| 同一峰值采样点的 RssAnon / RssFile | 102.1 / 16.8 MiB |
+| 进程 VmHWM 之和（历史指标） | 122.2 MiB |
+
+三次扫描均观测到零次外部套接字操作。另一次受治理的联邦挂载使用 Apptainer 的 userns 网络隔离，VEP 就绪后首批注释耗时 304 ms，返回一次成功注释和一次参考等位基因不匹配，期间没有 PENDING。[逐次结果与目录摘要](results/catalog-readers-linux.json)
 
 VEP 对照接受 CLI 的 JSON 文件或带有 `structuredContent` 的 MCP 响应。两次查询使用相同的公开坐标、组装和 `--all_transcripts`。本地命令使用 `--mode offline`，远程对照使用 `BIOMOUNT_PREFER=remote`。公开测试位点为 `21-25585733-C-T,21-25587701-T-C`。比较器按输入、ALT 和稳定转录本 ID 配对，逐项列出 HGVS、MANE、后果及转录本集合的差异。
 

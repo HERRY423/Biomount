@@ -44,7 +44,16 @@ for my $source (@{$runner->get_all_AnnotationSources}) {
 }
 my $version = join('.', $Bio::EnsEMBL::VEP::Constants::VEP_VERSION,
                          $Bio::EnsEMBL::VEP::Constants::VEP_SUB_VERSION);
-print $json->encode({ready => $version}), "\n";
+# Inspect the running worker without sending packets or reading sample data.
+my $netns = readlink("/proc/self/ns/net");
+my $interfaces;
+if (open my $dev, '<', '/proc/net/dev') {
+    $interfaces = 0;
+    while (<$dev>) {
+        $interfaces++ if /^\s*([^:\s]+):/ && $1 ne 'lo';
+    }
+}
+print $json->encode({ready => $version, netns => $netns, external_interfaces => $interfaces}), "\n";
 while (my $line = <STDIN>) {
     my $batch = $json->decode($line);
     my $input = $header . join('', map { join("\t", split /\s+/, $_) . "\n" } @$batch);

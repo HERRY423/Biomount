@@ -3,7 +3,7 @@
     biomount                     # serve MCP over stdio (what mcpfs launches)
     biomount --private call gene_lookup --gene HBB    # local knowledge only
     biomount [--mode open|private|offline] serve [--project FILE]
-    biomount mount MOUNTPOINT [--mode offline] [--with-biomcp] [--stack mount.toml]
+    biomount mount MOUNTPOINT [--mode offline] [--govern-peers --with-biomcp] [--stack mount.toml]
     biomount check --mode private
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
     biomount data list | install | pull | use | verify
@@ -321,8 +321,12 @@ def _main(cmd, argv, selected_project, prefix):
             return 0
         args = _parse_tool_args(argv, TOOLS[name].schema()["inputSchema"])
         res = call_tool(name, args, deadline=None, project=selected_project)
-        if "structuredContent" in res and not res.get("_meta", {}).get("biomount/rawText"):
-            print(json.dumps(res["structuredContent"], indent=2, ensure_ascii=False))
+        value = res.get("structuredContent")
+        raw_text = (isinstance(value, dict) and set(value) == {"text", "mime_type"}
+                    and isinstance(value["mime_type"], str) and isinstance(value["text"], str)
+                    and res["content"] == [{"type": "text", "text": value["text"]}])
+        if value is not None and not raw_text:
+            print(json.dumps(value, indent=2, ensure_ascii=False))
         else:
             sys.stdout.write(res["content"][0]["text"])
             if not res["content"][0]["text"].endswith("\n"):

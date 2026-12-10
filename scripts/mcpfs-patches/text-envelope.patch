@@ -1,0 +1,104 @@
+diff --git a/vfs/src/lib.rs b/vfs/src/lib.rs
+index 15dcb16..154cdac 100644
+--- a/vfs/src/lib.rs
++++ b/vfs/src/lib.rs
+@@ -505,7 +505,8 @@ impl Vfs {
+             return Err(FsError::NotTool);
+         };
+         let backend = &self.backends[node.server];
+-        let result = mcp::call(&backend.client, &tool.name, arguments).await;
++        let has_schema = node.entry.attrs.contains_key("user.mcp.output_schema");
++        let result = mcp::call(&backend.client, &tool.name, arguments, has_schema).await;
+         // A mutating or unannotated tool may change state even when it fails.
+         if !tool.read_only {
+             backend.cache.clear();
+diff --git a/vfs/src/mcp.rs b/vfs/src/mcp.rs
+index dd29b88..0bcf2d6 100644
+--- a/vfs/src/mcp.rs
++++ b/vfs/src/mcp.rs
+@@ -796,11 +796,20 @@ fn resource_data(
+     })
+ }
+
++fn text_envelope(value: Option<&Value>, text: &str) -> bool {
++    value.and_then(Value::as_object).is_some_and(|fields| {
++        fields.len() == 2
++            && fields.get("mime_type").is_some_and(Value::is_string)
++            && fields.get("text").and_then(Value::as_str) == Some(text)
++    })
++}
++
+ /// Perform one tool call and serialize the selected payload for the mount.
+ pub(crate) async fn call(
+     client: &Client,
+     name: &str,
+     args: Map<String, Value>,
++    has_schema: bool,
+ ) -> Result<ToolOutput> {
+     let params = CallToolRequestParams::new(name.to_owned()).with_arguments(args);
+     let message = ClientRequest::CallToolRequest(CallToolRequest::new(params));
+@@ -811,6 +820,13 @@ pub(crate) async fn call(
+     tokio::task::spawn_blocking(move || {
+         let (bytes, status) = if result.is_error == Some(true) {
+             (serde_json::to_vec(&result), ToolStatus::Error)
++        } else if has_schema
++            && let [ContentBlock::Text(text)] = result.content.as_slice()
++            && text.annotations.is_none()
++            && text.meta.is_none()
++            && text_envelope(result.structured_content.as_ref(), &text.text)
++        {
++            (serde_json::to_vec(&text.text), ToolStatus::Text)
+         } else if let Some(value) = &result.structured_content {
+             (serde_json::to_vec(value), ToolStatus::Json)
+         } else if let [ContentBlock::Text(text)] = result.content.as_slice()
+@@ -845,6 +861,21 @@ mod tests {
+         ]
+     }
+
++    #[test]
++    fn only_exact_mirrored_text_envelopes_render_as_text() {
++        let plain = serde_json::json!({"text":"line\n","mime_type":"text/plain"});
++        assert!(text_envelope(Some(&plain), "line\n"));
++        assert!(!text_envelope(Some(&plain), "line"));
++        assert!(!text_envelope(
++            Some(&serde_json::json!({"text":"x","mime_type":"text/plain","provenance":{}})),
++            "x"
++        ));
++        assert!(!text_envelope(
++            Some(&serde_json::json!({"text":"x","mime_type":1})),
++            "x"
++        ));
++    }
++
+     #[tokio::test]
+     async fn paginated_discovery_admits_entries_and_cursor_together() {
+         let command = server_command("--modern");
+@@ -907,7 +938,9 @@ mod tests {
+                 .await
+                 .unwrap();
+             assert!(tree.node(ROOT).unwrap().child("tools").is_some());
+-            let result = call(service.peer(), "do_stuff", Map::new()).await.unwrap();
++            let result = call(service.peer(), "do_stuff", Map::new(), false)
++                .await
++                .unwrap();
+             assert_eq!(result.status, ToolStatus::Json);
+             assert_eq!(result.bytes, b"{}");
+             service.cancel().await.unwrap();
+@@ -990,7 +1023,7 @@ mod tests {
+                 .unwrap();
+             let client = service.peer();
+             let stalled = timeout(Duration::from_secs(10), lines.next_line());
+-            let (result, marker) = tokio::join!(call(client, "do_stuff", Map::new()), stalled);
++            let (result, marker) = tokio::join!(call(client, "do_stuff", Map::new(), false), stalled);
+             assert_eq!(marker.unwrap().unwrap().as_deref(), Some("stalled"));
+             let Err(error) = result else {
+                 panic!("expected the tool call to time out");
+@@ -1000,7 +1033,7 @@ mod tests {
+             );
+
+             // The fixture is still holding the first POST before its headers.
+-            let result = call(client, "lookup", Map::new()).await.unwrap();
++            let result = call(client, "lookup", Map::new(), false).await.unwrap();
+             assert_eq!(result.bytes, b"{}");
+             service.cancel().await.unwrap();
+         });

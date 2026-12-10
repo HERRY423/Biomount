@@ -32,7 +32,7 @@ def serve_fixture(gate):
         server.serve_stdio()
 
 
-def check_literature(mount, env):
+def check_literature(mount, env, federated=False):
     root = mount / "resources/bio/project/annotation-methods/literature/vep-mane"
     network = json.loads((root / "network.json").read_bytes())
     assert network["captured_papers"] == 54 and len(network["publication_gaps"]) == 2
@@ -49,7 +49,12 @@ def check_literature(mount, env):
     assert relation["edges"] == [{"citing": "W4224014283", "cited": "W2417483443"}]
     exported = call("literature_export", "--papers", "35388217", "--format", "ris")
     assert exported.startswith("TY  - ") and "10.1038/s41586-022-04558-8" in exported
-    assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
+    if federated:
+        rows = [json.loads(line) for line in Path(env["BIOMOUNT_EGRESS_LEDGER"]).read_text().splitlines()]
+        assert all(r["source"] == "MCP stdio peer" for r in rows)
+        assert any(r["decision"] == "deny" and r["class"] == "S3" for r in rows)
+    else:
+        assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
 
 
 def check_federation(mount, env, cli):
@@ -57,6 +62,14 @@ def check_federation(mount, env, cli):
     assert (mount / "wide/tools/search").is_file() and (mount / "wide/tools/get").is_file()
     assert (mount / "mirror/resources/bio/panel/genes.tsv").is_file()
     assert (mount / "tools/mirror:gene_lookup").is_file() and (mount / "tools/core:gene_lookup").is_file()
+    denied = subprocess.run([mount / "wide/tools/search", '{"genes":["TEST"]}'], capture_output=True, env=env)
+    assert denied.returncode and b"BIOMOUNT_POLICY_DENIED" in denied.stderr + denied.stdout
+    marker = "synthetic-coordinate-fixture"
+    denied = subprocess.run([mount / "tools/get", json.dumps({"variant": marker})], capture_output=True, env=env)
+    assert denied.returncode and b"BIOMOUNT_POLICY_DENIED" in denied.stderr + denied.stdout
+    audit = json.loads(subprocess.check_output([*cli, "audit", "egress", "--check-variant", marker], env=env))
+    assert audit["matching_decisions"] == {"allow": 0, "deny": 1}
+    assert marker not in Path(env["BIOMOUNT_EGRESS_LEDGER"]).read_text()
     tool = core / "tools/literature_paper"
     schema = json.loads(os.getxattr(tool, "user.mcp.output_schema"))
     assert "metadata_resolved" in json.dumps(schema)
@@ -82,7 +95,7 @@ def check_federation(mount, env, cli):
             time.sleep(.05)
         old.seek(0)
         assert old.read() == before
-    check_literature(core, env)
+    check_literature(core, env, federated=True)
 
 
 def smoke(literature=False, federation=False):
@@ -107,9 +120,9 @@ def smoke(literature=False, federation=False):
             backend = [*cli, "serve", "--project", str(ROOT / "examples/vep-mane.project.json")]
         command = [binary, "mount", "stdio://", str(mount), "--", *backend]
         if federation:
-            mirror = ["env", "BIOMOUNT_DATA_DIR=" + str(work / "empty"), *cli, "serve"]
+            mirror = [sys.executable, str(Path(__file__).resolve()), "--serve", str(gate)]
             command = [*cli, "mount", str(mount), "--project", str(ROOT / "examples/vep-mane.project.json"),
-                       "--with-biomcp", "--extra-server", "mirror", shlex.join(mirror)]
+                       "--govern-peers", "--with-biomcp", "--extra-server", "mirror", shlex.join(mirror)]
         with (work / "mount.log").open("w+b") as log:
             proc = subprocess.Popen(command,
                                     cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)

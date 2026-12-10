@@ -409,6 +409,8 @@ def data_command(argv, project=None):
     vep.add_argument("--fasta", type=Path, required=True)
     vep.add_argument("--runtime", choices=("auto", "native", "docker", "podman", "apptainer", "singularity"),
                      default="auto", help="native Perl, local OCI engine, or local SIF runtime")
+    vep.add_argument("--isolation", choices=("auto", "userns", "fakeroot", "site-net", "node-offline"), default="auto",
+                     help="SIF network strategy; node-offline attests that this host blocks external egress")
     vep.add_argument("--image", help="locally installed OCI image or .sif file, pinned on registration")
     check = sub.add_parser("verify")
     check.add_argument("name", choices=sorted(DATASETS | {"vep", "gene-catalog"}), nargs="?")
@@ -442,7 +444,7 @@ def data_command(argv, project=None):
         result = slice_vcf(opts, project)
     elif opts.verb == "configure-vep":
         from .vep import configure
-        result = configure(opts.build, opts.release, opts.cache_dir, opts.fasta, opts.image, opts.runtime)
+        result = configure(opts.build, opts.release, opts.cache_dir, opts.fasta, opts.image, opts.runtime, opts.isolation)
     elif opts.verb == "build-catalog":
         from .catalog import build
         result = build()
@@ -462,12 +464,12 @@ def data_command(argv, project=None):
                     verify(ds)
                 rows.append({"dataset": name, **ds.version, "records": ds.meta.get("records"), "active": active.get(name) == index.parent.name})
         if getattr(opts, "name", None) in (None, "vep"):
-            from .vep import _fingerprint, configured, provenance
+            from .vep import configured, provenance, verify_worker
             for assembly in ("GRCh37", "GRCh38"):
                 spec = configured(assembly, maintenance=True)
                 if spec:
-                    if opts.verb == "verify" and _fingerprint(spec) != spec["inputs_sha256"]:
-                        raise ValueError("local VEP cache or FASTA digest mismatch")
+                    if opts.verb == "verify":
+                        verify_worker(spec)
                     rows.append({"dataset": "vep:" + assembly, "active": True, **provenance(spec)})
         if getattr(opts, "name", None) in (None, "gene-catalog"):
             from .catalog import current_catalog

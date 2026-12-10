@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import os
 import re
 import sqlite3
 import tempfile
@@ -29,8 +30,11 @@ _reader = ContextVar("biomount_catalog_reader", default=None)
 @dataclass
 class _PinnedReader:
     path: Path
-    db: sqlite3.Connection
+    mmap_budget: int
+    local: threading.local = field(default_factory=threading.local)
+    connections: list = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    views_lock: threading.Lock = field(default_factory=threading.Lock)
     legacy_views: dict = field(default_factory=dict)
 
 
@@ -235,22 +239,39 @@ def current_catalog():
 @contextmanager
 def pin():
     path = current_catalog()
-    db = _connect(path) if path else None
+    readers = _PinnedReader(path, _mmap_budget()) if path else None
     token = _mounted.set(path)
-    reader = _reader.set(_PinnedReader(path, db) if db else None)
+    reader = _reader.set(readers)
     try:
         yield
     finally:
         _reader.reset(reader)
         _mounted.reset(token)
-        if db is not None:
-            db.close()
+        if readers:
+            # serve_stdio drains its worker pool before leaving the pinned session.
+            for db in readers.connections:
+                db.close()
 
 
-def _connect(path):
-    _verified_index(path, "sha256:" + path.stem, _stamp(path))
+def _mmap_budget():
+    setting = os.environ.get("BIOMOUNT_CATALOG_MMAP_MIB", "32")
+    if not re.fullmatch(r"[0-9]{1,4}", setting) or int(setting) > 2048:
+        raise ValueError("BIOMOUNT_CATALOG_MMAP_MIB must be an integer from 0 to 2048")
+    return int(setting) * 1024**2
+
+
+def _connect(path, mmap_bytes=None):
+    size = _mmap_budget() if mmap_bytes is None else mmap_bytes
+    stamp = _stamp(path)
+    _verified_index(path, "sha256:" + path.stem, stamp)
     db = sqlite3.connect(path.as_uri() + "?immutable=1&mode=ro", uri=True, check_same_thread=False)
-    db.execute("PRAGMA mmap_size=268435456")
+    try:
+        if _stamp(path) != stamp:
+            raise ValueError("gene catalog changed while opening its immutable database")
+        db.execute(f"PRAGMA mmap_size={size}")
+    except BaseException:
+        db.close()
+        raise
     return db
 
 
@@ -258,8 +279,15 @@ def _connect(path):
 def _connection(path):
     reader = _reader.get()
     if reader is not None and reader.path == path:
-        with reader.lock:
-            yield reader.db
+        db = getattr(reader.local, "db", None)
+        if db is None:
+            # Bound mapped RSS across all connections, including independent mappings of the same pages.
+            slots = max(4, CONFIG.workers) + 1
+            with reader.lock:
+                size = reader.mmap_budget // slots if len(reader.connections) < slots else 0
+                db = reader.local.db = _connect(path, size)
+                reader.connections.append(db)
+        yield db
     else:
         with closing(_connect(path)) as db:
             yield db
@@ -290,9 +318,10 @@ def read_index(path, name):
             data, = db.execute("SELECT data FROM views WHERE name=?", (name,)).fetchone()
         else:
             reader = _reader.get()
-            if reader and reader.db is db:
-                if not reader.legacy_views:
-                    reader.legacy_views = _index_tables(db)
+            if reader and reader.path == path:
+                with reader.views_lock:
+                    if not reader.legacy_views:
+                        reader.legacy_views = _index_tables(db)
                 data = reader.legacy_views[name]
             else:
                 data = _legacy_views(path, _stamp(path))[name]

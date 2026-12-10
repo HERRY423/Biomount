@@ -1,0 +1,145 @@
+diff --git a/README.md b/README.md
+index 7da8b1e..8526d13 100644
+--- a/README.md
++++ b/README.md
+@@ -73,2 +73,4 @@ Repeat `--server NAME URI` to add a server. Put its `--resource URI` and `--bear
+
++For a server that requires `initialize` as its first request, pass `--initialize-first` before its command. Other servers continue to negotiate automatically.
++
+ The example exposes `docs/tools/` and the namespaces provided by `local/`. The mount also provides merged `tools/`, `resources/`, and `skills/` directories wherever there are entries. Unique names keep their paths. If two servers both have a tool named `search`, the merged directory exposes `tools/docs:search` and `tools/local:search`. Resources collide at the same relative path. Skill directory collisions receive the prefix on the directory, so each skill keeps its own `SKILL.md` and supporting files. A server named `search`, `tools`, `resources`, or `skills` gets a `~server-` prefix on its top-level directory.
+diff --git a/fusefs/src/main.rs b/fusefs/src/main.rs
+index 8747837..2320218 100644
+--- a/fusefs/src/main.rs
++++ b/fusefs/src/main.rs
+@@ -11,4 +11,4 @@ use tokio::runtime::Runtime;
+ const USAGE: &str = "\
+-mcpfs-fusefs mount SERVER_URI MOUNTPOINT [--resource URI]... [-- PROGRAM ARG...]
+-mcpfs-fusefs mount MOUNTPOINT --server NAME URI [--resource URI]... [--bearer-token-env VAR] [--command PROGRAM ARG...] [--server NAME URI ...]...
++mcpfs-fusefs mount SERVER_URI MOUNTPOINT [--initialize-first] [--resource URI]... [-- PROGRAM ARG...]
++mcpfs-fusefs mount MOUNTPOINT --server NAME URI [--initialize-first] [--resource URI]... [--bearer-token-env VAR] [--command PROGRAM ARG...] [--server NAME URI ...]...
+
+diff --git a/vfs/src/mcp.rs b/vfs/src/mcp.rs
+index 60eeb2c..dd29b88 100644
+--- a/vfs/src/mcp.rs
++++ b/vfs/src/mcp.rs
+@@ -286,7 +286,12 @@ pub(crate) async fn connect(
+     token_envs: &[String],
++    initialize_first: bool,
+ ) -> Result<Session> {
+     let cache = Cache::default();
+-    let mode = ClientLifecycleMode::Auto {
+-        preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+-        legacy_version: Some(ProtocolVersion::V_2025_11_25),
++    let mode = if initialize_first {
++        ClientLifecycleMode::Initialize
++    } else {
++        ClientLifecycleMode::Auto {
++            preferred_versions: vec![ProtocolVersion::V_2026_07_28],
++            legacy_version: Some(ProtocolVersion::V_2025_11_25),
++        }
+     };
+@@ -845,3 +850,5 @@ mod tests {
+         let command = server_command("--modern");
+-        let service = connect("stdio://", &command, None, &[]).await.unwrap();
++        let service = connect("stdio://", &command, None, &[], false)
++            .await
++            .unwrap();
+         let servers = Paths::for_mount(2, true).unwrap();
+@@ -897,3 +904,3 @@ mod tests {
+             let (_server, _lines, uri) = http_fixture(&[]).await;
+-            let service = connect(&uri, &[], None, &[]).await.unwrap();
++            let service = connect(&uri, &[], None, &[], false).await.unwrap();
+             let tree = catalog(service.peer(), &[], Path::new("mcpfs"), Paths::default())
+@@ -912,3 +919,5 @@ mod tests {
+         let command = server_command("--extension-meta");
+-        let service = connect("stdio://", &command, None, &[]).await.unwrap();
++        let service = connect("stdio://", &command, None, &[], false)
++            .await
++            .unwrap();
+         check_extension_discovery(service).await;
+@@ -924,3 +933,3 @@ mod tests {
+             let (_server, _lines, uri) = http_fixture(args).await;
+-            let service = connect(&uri, &[], None, &[]).await.unwrap();
++            let service = connect(&uri, &[], None, &[], false).await.unwrap();
+             check_extension_discovery(service).await;
+@@ -1024,3 +1033,5 @@ mod tests {
+             let uri = format!("{scheme}://127.0.0.1:0/sse");
+-            let error = rt.block_on(connect(&uri, &[], None, &[])).unwrap_err();
++            let error = rt
++                .block_on(connect(&uri, &[], None, &[], false))
++                .unwrap_err();
+             assert_eq!(
+@@ -1051,3 +1062,3 @@ mod tests {
+             ] {
+-                let service = connect("stdio://", &server_command(mode), None, &[])
++                let service = connect("stdio://", &server_command(mode), None, &[], false)
+                     .await
+@@ -1075,3 +1086,3 @@ mod tests {
+         rt.block_on(async {
+-            let service = connect("stdio://", &server_command("--modern"), None, &[])
++            let service = connect("stdio://", &server_command("--modern"), None, &[], false)
+                 .await
+@@ -1118,3 +1129,3 @@ mod tests {
+     async fn equivalent_manifest_rows_project_each_file_once() {
+-        let service = connect("stdio://", &server_command("--modern"), None, &[])
++        let service = connect("stdio://", &server_command("--modern"), None, &[], false)
+             .await
+@@ -1196,3 +1207,3 @@ mod tests {
+                 let cmd = server_command(mode);
+-                let service = connect("stdio://", &cmd, None, &[]).await.unwrap();
++                let service = connect("stdio://", &cmd, None, &[], false).await.unwrap();
+                 let tree = catalog(service.peer(), &[], Path::new("mcpfs"), Paths::default())
+diff --git a/vfs/src/session.rs b/vfs/src/session.rs
+index 8385292..fb7db4f 100644
+--- a/vfs/src/session.rs
++++ b/vfs/src/session.rs
+@@ -18,2 +18,3 @@ pub struct Server {
+     token_env: Option<String>,
++    initialize_first: bool,
+     command: Vec<OsString>,
+@@ -30,2 +31,3 @@ impl Server {
+             token_env: None,
++            initialize_first: false,
+             command: Vec::new(),
+@@ -34,2 +36,7 @@ impl Server {
+             match options {
++                [flag, tail @ ..] if flag == "--initialize-first" => {
++                    ensure!(!server.initialize_first, "duplicate --initialize-first");
++                    server.initialize_first = true;
++                    options = tail;
++                }
+                 [flag, value, tail @ ..] if flag == "--resource" => {
+@@ -138,3 +145,9 @@ async fn start_server(
+     let label = server.name.as_deref().unwrap_or("MCP server");
+-    let connect = mcp::connect(&server.uri, &server.command, token.as_deref(), token_envs);
++    let connect = mcp::connect(
++        &server.uri,
++        &server.command,
++        token.as_deref(),
++        token_envs,
++        server.initialize_first,
++    );
+     let service = tokio::select! {
+@@ -315,2 +328,22 @@ mod tests {
+
++    #[test]
++    fn explicit_initialize_is_scoped_to_one_server() {
++        let args = [
++            "/mnt",
++            "--server",
++            "old",
++            "stdio://",
++            "--initialize-first",
++            "--command",
++            "server",
++            "--server",
++            "new",
++            "https://example.com/mcp",
++        ]
++        .map(OsString::from);
++        let (_, servers) = parse_mount(&args).unwrap();
++        assert!(servers[0].initialize_first);
++        assert!(!servers[1].initialize_first);
++    }
++
+     #[test]

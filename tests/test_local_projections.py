@@ -179,19 +179,39 @@ def test_legacy_catalog_views_and_session_reader(store, monkeypatch):
     (path.parent / "active.json").write_text(json.dumps({"sha256": digest}))
     opened = Mock(wraps=catalog._connect)
     monkeypatch.setattr(catalog, "_connect", opened)
+    monkeypatch.setenv("BIOMOUNT_CATALOG_MMAP_MIB", "8")
     with catalog.pin(), ThreadPoolExecutor(4) as pool:
         old = catalog.current_catalog()
         jobs = [pool.submit(copy_context().run, catalog.read, old, "HBB", "record.json") for _ in range(12)]
         assert all(json.loads(job.result()[1])["gene"]["hgnc_id"] == "HGNC:4827" for job in jobs)
-        assert opened.call_count == 1
+        # All four threads must be able to hold and query different connections at the same time.
+        from threading import Barrier
+        gate = Barrier(4, timeout=3)
+        def concurrent_read():
+            with catalog._connection(old) as db:
+                gate.wait()
+                assert db.execute("SELECT count(*) FROM genes").fetchone() == (1,)
+                return id(db), db.execute("PRAGMA mmap_size").fetchone()[0]
+        readers = [pool.submit(copy_context().run, concurrent_read) for _ in range(4)]
+        mappings = dict(job.result() for job in readers)
+        assert len(mappings) == 4 and 0 < sum(mappings.values()) <= 8 * 1024**2
+        workers = opened.call_count
+        assert 1 <= workers <= 4
         with catalog._connection(old) as db:
             with pytest.raises(sqlite3.OperationalError, match="readonly"):
                 db.execute("DELETE FROM genes")
         assert {name: catalog.read_index(old, name) for name in catalog.INDEX_COLUMNS} == expected
-        assert opened.call_count == 1
+        assert opened.call_count == workers + 1
         assert catalog._hash(old) == "sha256:" + digest
     with pytest.raises(sqlite3.ProgrammingError):
         db.execute("SELECT 1")
+    monkeypatch.setenv("BIOMOUNT_CATALOG_MMAP_MIB", "0")
+    with catalog._connection(old) as unmapped:
+        assert unmapped.execute("PRAGMA mmap_size").fetchone() == (0,)
+    monkeypatch.setenv("BIOMOUNT_CATALOG_MMAP_MIB", "-1")
+    with pytest.raises(ValueError, match="BIOMOUNT_CATALOG_MMAP_MIB"):
+        with catalog.pin():
+            pass
 
 
 def test_vep_local_and_rest_share_projection_and_verify_each_alt(store, monkeypatch):

@@ -34,6 +34,7 @@ SKILLS_EXT = "io.modelcontextprotocol/skills"
 INSTRUCTIONS = (
     "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
     "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature (PubMed and installed Inciteful networks). "
+    "For JSON, view=compact previews up to three rows. with_provenance includes evidence metadata in compact or text results. "
     "If a tool answers BIOMOUNT_PENDING, retry with identical arguments after retry_after_s seconds."
 )
 
@@ -107,7 +108,7 @@ def _call_tool(name, arguments, deadline, project):
             return {
                 "content": [{"type": "text", "text": out.text}],
                 "structuredContent": {"text": out.text, "mime_type": out.mime_type},
-                "_meta": {"biomount/rawText": True, "biomount/provenance": provenance},
+                "_meta": {"biomount/provenance": provenance},
             }
         out = {"text": out.text, "mime_type": out.mime_type}
     if view == "compact":
@@ -120,6 +121,9 @@ def _call_tool(name, arguments, deadline, project):
         "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
         "structuredContent": out,
     }
+
+
+_BASELINE_PENDING = object()
 
 
 class Subscriptions:
@@ -142,32 +146,57 @@ class Subscriptions:
         if not subscribable(uri, self.project, self.project_uris):
             raise RpcError(-32002, "resource not found")
         kind = resource_kind(uri, self.project)
-        with self.lock:
-            if not subscribe:
+        if not subscribe:
+            with self.lock:
                 self.watched.pop(uri, None)
-            elif kind != "immutable" and uri not in self.watched:
-                self.watched[uri] = (kind, change_token(kind, self.project))
-                if self.thread is None:
-                    self.thread = threading.Thread(target=copy_context().run, args=(self._poll,),
-                                                   name="biomount-subscriptions", daemon=True)
-                    self.thread.start()
+            return {}
+        if kind == "immutable":
+            return {}
+        pending = (kind, _BASELINE_PENDING)
+        with self.lock:
+            if uri in self.watched:
+                return {}
+            self.watched[uri] = pending
+        try:
+            baseline = change_token(kind, self.project)
+        except Exception:
+            with self.lock:
+                if self.watched.get(uri) is pending:
+                    self.watched.pop(uri)
+            raise
+        with self.lock:
+            if self.watched.get(uri) is not pending:
+                return {}
+            self.watched[uri] = (kind, baseline)
+            if self.thread is None:
+                self.thread = threading.Thread(target=copy_context().run, args=(self._poll,),
+                                               name="biomount-subscriptions", daemon=True)
+                self.thread.start()
         return {}
 
     def _poll(self):
         while not self.closed.wait(0.25):
             with self.lock:
-                kinds = {kind for kind, _ in self.watched.values()}
+                watched = {uri: item for uri, item in self.watched.items() if item[1] is not _BASELINE_PENDING}
+            samples = {}
+            for kind in {entry[0] for entry in watched.values()}:
                 try:
-                    samples = {kind: change_token(kind, self.project) for kind in kinds}
+                    samples[kind] = change_token(kind, self.project)
                 except (OSError, ValueError, KeyError):
                     continue
-                for uri, (kind, previous) in self.watched.items():
-                    if previous != samples[kind]:
-                        self.watched[uri] = kind, samples[kind]
-                        try:
-                            self.send({"jsonrpc": "2.0", "method": "notifications/resources/updated", "params": {"uri": uri}})
-                        except BrokenPipeError:
-                            return
+            for uri, entry in watched.items():
+                kind, old = entry
+                if kind not in samples or old == samples[kind]:
+                    continue
+                with self.lock:
+                    # A replacement registration may have exactly the same baseline.
+                    if self.watched.get(uri) is not entry:
+                        continue
+                    self.watched[uri] = (kind, samples[kind])
+                try:
+                    self.send({"jsonrpc": "2.0", "method": "notifications/resources/updated", "params": {"uri": uri}})
+                except BrokenPipeError:
+                    return
 
     def close(self):
         self.closed.set()

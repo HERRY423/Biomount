@@ -8,14 +8,30 @@ if [[ $(git -C "$repo" rev-parse HEAD) != 48b359f59fb58b7d679594d42dadaa205fd2e6
 fi
 exec 9>"$(git -C "$repo" rev-parse --absolute-git-dir)/biomount-build.lock"
 flock 9
+patches=()
+for name in preserve-readonly-cache initialize-first catalog-limits text-envelope; do
+  patches+=("$scripts/mcpfs-patches/$name.patch")
+done
 added=()
+state=$(mktemp -d)
 cleanup() {
   local i
   for ((i=${#added[@]}-1; i>=0; i--)); do git -C "$repo" apply --reverse "${added[i]}"; done
+  rm -rf -- "$state"
 }
 trap cleanup EXIT
-if ! git -C "$repo" apply --reverse --check "$scripts/mcpfs-federation.patch" 2>/dev/null; then
-  for patch in "$scripts/mcpfs-gene-catalog.patch" "$scripts/mcpfs-federation.patch"; do
+# Adjacent changes can make individual reverse checks fail in a fully patched checkout.
+# Test the whole series in a disposable index without touching the caller's staged files.
+fully_applied() (
+  export GIT_INDEX_FILE="$state/index"
+  git -C "$repo" read-tree HEAD || return 1
+  git -C "$repo" add -u || return 1
+  for ((i=${#patches[@]}-1; i>=0; i--)); do
+    git -C "$repo" apply --cached --reverse "${patches[i]}" 2>/dev/null || return 1
+  done
+)
+if ! fully_applied; then
+  for patch in "${patches[@]}"; do
     if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
       git -C "$repo" apply "$patch"
       added+=("$patch")

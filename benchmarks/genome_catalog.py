@@ -4,10 +4,12 @@ import math
 import os
 import random
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
+import threading
 from pathlib import Path
 from urllib.parse import quote
 
@@ -26,20 +28,52 @@ def serve(counter):
     serve_stdio()
 
 
-def peak_rss(pid):
-    families = {}
-    high = {}
+def family_memory(pid):
+    """Sum concurrent Linux status samples for the FUSE process and its descendants (KiB)."""
+    children, memory = {}, {}
+    names = ("VmRSS", "RssAnon", "RssFile", "RssShmem", "VmHWM")
     for status in Path("/proc").glob("[0-9]*/status"):
         try:
             fields = dict(line.split(":", 1) for line in status.read_text().splitlines())
             ident = int(status.parent.name)
-            families.setdefault(int(fields["PPid"]), []).append(ident)
-            high[ident] = int(fields.get("VmHWM", "0").split()[0])
+            children.setdefault(int(fields["PPid"]), []).append(ident)
+            memory[ident] = {k: int(fields.get(k, "0").split()[0]) for k in names}
         except (OSError, ValueError, KeyError):
             continue
-    def family(root):
-        return high.get(root, 0) + sum(family(child) for child in families.get(root, []))
-    return family(pid)
+    totals = dict.fromkeys(names, 0)
+    stack = [pid]
+    while stack:
+        proc = stack.pop()
+        for key, value in memory.get(proc, {}).items():
+            totals[key] += value
+        stack.extend(children.get(proc, ()))
+    return totals
+
+
+class MemorySampler:
+    def __init__(self, pid):
+        self.pid = pid
+        self.at_peak = {}
+        self.maxima = {}
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.run)
+
+    def run(self):
+        while True:
+            sample = family_memory(self.pid)
+            if sample["VmRSS"] >= self.at_peak.get("VmRSS", 0):
+                self.at_peak = sample
+            self.maxima = {k: max(v, self.maxima.get(k, 0)) for k, v in sample.items()}
+            if self.done.wait(0.1):
+                return
+
+    def finish(self):
+        self.done.set()
+        self.thread.join()
+        return {"sample_interval_s": 0.1,
+                "at_peak_rss_mib": {k: round(self.at_peak[k]/1024, 1) for k in ("VmRSS", "RssAnon", "RssFile", "RssShmem")},
+                "sampled_peaks_mib": {k: round(self.maxima[k]/1024, 1) for k in ("RssAnon", "RssFile")},
+                "sum_process_peak_rss_mib": round(self.maxima["VmHWM"]/1024, 1)}
 
 
 def run():
@@ -54,11 +88,13 @@ def run():
         mount, counter = work / "mount", work / "internet-sockets"
         mount.mkdir()
         env = {**os.environ, "PATH": str(binary.parent) + os.pathsep + os.environ["PATH"],
-               "BIOMOUNT_CACHE_DIR": str(work / "cache"), "BIOMOUNT_MODE": "open", "MCPFS_BIOMOUNT_GENE_CATALOG": "1", "PYTHONPATH": str(ROOT)}
+               "BIOMOUNT_CACHE_DIR": str(work / "cache"), "BIOMOUNT_MODE": "open", "PYTHONPATH": str(ROOT)}
         with (work / "mount.log").open("w+") as log:
             start = time.monotonic()
-            proc = subprocess.Popen([str(binary), "mount", "stdio://", str(mount), "--", sys.executable,
+            proc = subprocess.Popen([str(binary), "mount", "--catalog-budget-mib", "256", "stdio://", str(mount), "--", sys.executable,
                                      __file__, "--serve", str(counter)], env=env, stdout=log, stderr=log)
+            memory = MemorySampler(proc.pid)
+            memory.thread.start()
             try:
                 tree = mount / "resources/bio/gene"
                 while not os.path.ismount(mount) or not tree.is_dir():
@@ -82,6 +118,15 @@ def run():
                 index_ms = (time.monotonic() - tick) * 1000
                 if int(count) != len(genes):
                     raise ValueError("gene index row count differs from the catalog")
+                symbol = genes[len(genes)//2][0]
+                filters = []
+                for _ in range(5):
+                    tick = time.monotonic()
+                    hit = subprocess.check_output(["awk", "-F", "\t", "-v", "gene=" + symbol,
+                                                   'NR > 1 && $1 == gene {print $1}', str(index)], text=True)
+                    filters.append((time.monotonic() - tick) * 1000)
+                    if hit.strip() != symbol:
+                        raise ValueError("unexpected gene index filter result")
                 tick = time.monotonic()
                 scan = subprocess.run(["grep", "-r", "-c", "-F", '"gene"', str(tree.parent)], stdout=subprocess.PIPE, check=True)
                 elapsed = time.monotonic() - tick
@@ -92,14 +137,17 @@ def run():
                     raise ValueError(f"scan read {files} files and attempted {attempts} Internet socket operations")
                 print(json.dumps({"genes": len(genes), "resource_files": files, "other_bio_files": len(lines)-files, "mount_seconds": round(ready, 3),
                                   "sample_size": len(samples), "cold_read_p95_ms": round(sorted(samples)[math.ceil(.95*len(samples))-1], 2),
-                                  "genes_tsv_awk_ms": round(index_ms, 2), "recursive_grep_seconds": round(elapsed, 2),
+                                  "genes_tsv_awk_ms": round(index_ms, 2),
+                                  "warm_filter_awk_median_ms": round(statistics.median(filters), 2),
+                                  "recursive_grep_seconds": round(elapsed, 2),
                                   "internet_socket_operations": attempts,
-                                  "sum_process_peak_rss_mib": round(peak_rss(proc.pid)/1024, 1)}, indent=2))
+                                  **memory.finish()}, indent=2))
             except BaseException:
                 log.seek(0)
                 print(log.read()[-3000:], file=sys.stderr)
                 raise
             finally:
+                memory.finish()
                 if os.path.ismount(mount):
                     subprocess.run([shutil.which("fusermount3"), "-u", "--", str(mount)], check=True)
                 if proc.poll() is None:

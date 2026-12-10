@@ -1,0 +1,57 @@
+diff --git a/README.md b/README.md
+index 7da8b1e..5b3ec87 100644
+--- a/README.md
++++ b/README.md
+@@ -173,3 +173,3 @@ The driver updates a resource's modification time when an open observes differen
+
+-Every tool invocation sends a separate MCP request. A tool call clears its server's cached resource and skill contents when it finishes. When a server supports resource subscriptions, the mount watches up to eight recently read, cacheable URIs per server. A resource update evicts that URI, and a resource list change clears the server's cache. The TTL governs freshness when a resource has no active watch. Remount to refresh names and tool schemas.
++Every tool invocation sends a separate MCP request. A tool call clears its server's cached resource and skill contents when it finishes, unless the server explicitly advertises `readOnlyHint: true` for the tool. When a server supports resource subscriptions, the mount watches up to eight recently read, cacheable URIs per server. A resource update evicts that URI, and a resource list change clears the server's cache. The TTL governs freshness when a resource has no active watch. Remount to refresh names and tool schemas.
+
+diff --git a/vfs/src/lib.rs b/vfs/src/lib.rs
+index 64cb1b8..8247def 100644
+--- a/vfs/src/lib.rs
++++ b/vfs/src/lib.rs
+@@ -498,4 +498,6 @@ impl Vfs {
+         let result = mcp::call(&backend.client, &tool.name, arguments).await;
+-        // A failed tool call may also have changed remote state.
+-        backend.cache.clear();
++        // A mutating or unannotated tool may change state even when it fails.
++        if !tool.read_only {
++            backend.cache.clear();
++        }
+         Ok(result.unwrap_or_else(|error| ToolOutput {
+diff --git a/vfs/src/tree.rs b/vfs/src/tree.rs
+index 473f96f..ff62649 100644
+--- a/vfs/src/tree.rs
++++ b/vfs/src/tree.rs
+@@ -29,2 +29,3 @@ pub(crate) struct Tool {
+     pub(crate) name: String,
++    pub(crate) read_only: bool,
+     pub(crate) script: Arc<[u8]>,
+@@ -237,2 +238,3 @@ impl Paths {
+                 name: name.into(),
++                read_only: desc["annotations"]["readOnlyHint"].as_bool() == Some(true),
+                 script: crate::tool::script(executable, name, desc).into(),
+@@ -680,2 +682,22 @@ mod tests {
+
++    #[test]
++    fn only_an_explicit_boolean_read_only_hint_preserves_cache() {
++        for (annotations, expected) in [
++            (json!(null), false),
++            (json!({}), false),
++            (json!({"readOnlyHint": "true"}), false),
++            (json!({"readOnlyHint": false}), false),
++            (json!({"readOnlyHint": true}), true),
++        ] {
++            let desc = json!({"inputSchema": {}, "annotations": annotations});
++            let entry = Paths::default()
++                .tool_entry("test", &desc, Path::new("mcpfs"))
++                .unwrap();
++            let Kind::Tool(tool) = entry.kind else {
++                unreachable!()
++            };
++            assert_eq!(tool.read_only, expected);
++        }
++    }
++
+     #[test]

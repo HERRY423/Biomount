@@ -17,10 +17,7 @@ NULLABLE_BOOL = {"type": ["boolean", "null"]}
 NULLABLE_OBJECT = {"type": ["object", "null"]}
 INTEGER = {"type": "integer"}
 STRING = {"type": "string"}
-PROVENANCE = object_schema(
-    backend=NULLABLE_STRING, server=STRING, sources=array_of({"type": "object"}), data_versions={"type": "object"}
-)
-TEXT = {**object_schema(text=STRING, mime_type=STRING, provenance=PROVENANCE), "required": ["text", "mime_type"]}
+TEXT = {**object_schema(text=STRING, mime_type=STRING), "required": ["text", "mime_type"]}
 TEXT_ONLY = {"protein_sequence", "region_sequence", "literature_export"}
 
 # Fields retained in previews also describe the corresponding fields in a full result.
@@ -141,32 +138,6 @@ STRATUM = {
     "type": ["object", "null"],
     "properties": {"ac": NULLABLE_NUMBER, "an": NULLABLE_NUMBER, "af": NULLABLE_NUMBER},
 }
-FULL_FIELDS = {
-    "gene_lookup": object_schema(
-        location=NULLABLE_OBJECT,
-        mane=array_of(
-            object_schema(type=NULLABLE_STRING, ensembl_transcript=NULLABLE_STRING, refseq_transcript=NULLABLE_STRING)
-        ),
-        aliases=array_of(NULLABLE_STRING),
-        uniprot_swissprot=array_of(NULLABLE_STRING),
-        summary=NULLABLE_STRING,
-    ),
-    "protein_lookup": object_schema(function=NULLABLE_STRING, mass_da=NULLABLE_NUMBER, url=NULLABLE_STRING),
-    "gnomad_variant": object_schema(
-        exome=STRATUM,
-        genome=STRATUM,
-        normalization_status=NULLABLE_STRING,
-        spdi=NULLABLE_STRING,
-        vrs_id=NULLABLE_STRING,
-    ),
-    "variant_normalize": object_schema(alleles=NULLABLE_OBJECT),
-    "structure_search": object_schema(alphafold=NULLABLE_OBJECT),
-    "literature_path": object_schema(
-        edges=array_of(object_schema(citing=STRING, cited=STRING)), upstream=NULLABLE_OBJECT
-    ),
-    "literature_network": object_schema(scope=STRING, upstream=NULLABLE_OBJECT),
-    "compound_lookup": object_schema(smiles=NULLABLE_STRING, iupac_name=NULLABLE_STRING, url=NULLABLE_STRING),
-}
 PREVIEW_LIMIT = 3
 
 
@@ -175,35 +146,36 @@ def output_schema(name, supports_tsv):
         return TEXT
     fields = dict(SUMMARY_FIELDS[name]["properties"])
     required = [next(iter(fields)), "provenance"]
-    if name in FULL_FIELDS:
-        fields.update(FULL_FIELDS[name]["properties"])
     if name in ROW_FIELDS:
         key, row = ROW_FIELDS[name]
         if name == "variant_annotate":
-            row = object_schema(
-                **row["properties"],
-                transcripts=array_of(TRANSCRIPT),
-                assembly=NULLABLE_STRING,
-                spdi=NULLABLE_STRING,
-                gnomad_exomes_af=NULLABLE_NUMBER,
-                gnomad_genomes_af=NULLABLE_NUMBER,
-            )
+            row = object_schema(**row["properties"], transcripts=array_of(TRANSCRIPT))
         fields[key] = array_of(row)
         required.append(key)
     if name == "literature_paper":
         fields["paper"] = PAPER
-    fields["provenance"] = PROVENANCE
-    full = {"properties": fields, "required": required}
-    card = object_schema(
-        view={"const": "compact"},
-        summary={"type": "object"},
-        backend=NULLABLE_STRING,
-        next_steps=array_of(
-            object_schema(tool=STRING, uri=STRING, reuse_arguments={"type": "boolean"}, arguments={"type": "object"})
-        ),
-    )
-    card["required"] = ["view", "summary", "backend", "next_steps"]
-    return {"type": "object", "oneOf": [full, card] + ([TEXT] if supports_tsv else [])}
+    fields.update(provenance={"type": "object"}, view={"const": "compact"})
+    alternatives = [
+        {"required": required},
+        {"properties": {"summary": {"type": "object"}, "next_steps": {"type": "array"}},
+         "required": ["view", "summary", "backend", "next_steps"]},
+    ]
+    if supports_tsv:
+        fields.update(TEXT["properties"])
+        alternatives.append({"required": TEXT["required"]})
+    return {**object_schema(**fields), "oneOf": alternatives}
+
+
+def vep_flag(value):
+    return value not in (None, False, "", ".", "-") and str(value).lower() not in {"0", "no", "false"}
+
+
+def transcript_rank(tx):
+    # A stable ID resolves ties within a clinical tier regardless of source ordering.
+    impacts = {"HIGH": 0, "MODERATE": 1, "LOW": 2, "MODIFIER": 3}
+    return (not vep_flag(tx.get("mane_select")), not vep_flag(tx.get("canonical")),
+            impacts.get(str(tx.get("impact")).upper(), 4), tx.get("transcript_id") or "~",
+            tx.get("hgvsc") or "", tx.get("hgvsp") or "")
 
 
 def _select(value, fields):
@@ -225,7 +197,7 @@ def compact(name, value, provenance, project):
         if name == "variant_annotate":
             for preview, row in zip(summary[key], sample):
                 if row.get("transcripts"):
-                    preview["transcript"] = _select(row["transcripts"][0], TRANSCRIPT)
+                    preview["transcript"] = _select(min(row["transcripts"], key=transcript_rank), TRANSCRIPT)
         if name == "gene_search" and sample and sample[0].get("symbol"):
             steps.append({"tool": "gene_lookup", "arguments": {"gene": sample[0]["symbol"]}})
         if name == "literature_network" and sample:
