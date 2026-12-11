@@ -281,6 +281,19 @@ biomount verify "$BASELINE" --compare "$CURRENT"
 
 实验室可使用各自的审计密钥独立重建，再比较后两项。`scientific_content_equal` 继续提供含阈值与项目声明的历史比较口径。旧快照可以从归档记录计算观察摘要，缺少执行描述时 `execution_equal` 为 `null`。脱敏包的观察和执行比较均返回 `null`。
 
+## 双版本证据工作区、空间组学与工作流
+
+同一挂载点可以并排读取两个已验证快照，并在 `diff/` 中筛选分类翻转、身份变化和覆盖丢失。工作流用冻结记录、稳定实体或已送达的引用声明依赖。版本更新后，`workflow plan` 输出每个步骤的 `reuse`、`rerun` 或 `review`，并将变化传到依赖它的步骤。
+
+```bash
+biomount workspace build --baseline "$BASELINE" --current "$CURRENT" --out review
+biomount workspace verify review --replay
+biomount read --workspace review diff/changed.tsv
+biomount mount ~/bio --workspace review --background
+```
+
+空间组学目前支持传统人类 Visium 切片的位置表、缩放参数和可选区域标注。导入时绑定物理切片、参考包、处理管线和全分辨率像素坐标系。已用公开 HumanPilot 151673 切片复核 4,992 个阵列点和 3,639 个组织内点。Nextflow 与 Snakemake 示例包含掩膜变化、参考系更换、重新编码和恢复执行四种验收情形。[运行空间组学复核与两个工作流](examples/spatial-workflow/README.md)
+
 ## 从联邦探索到每周离线复查
 
 在开放的 `wide` 环境检索公开基因、论文、试验或药物，保存完整 JSON 结果。将响应带入本地，按来源和 JSON Pointer 选择候选。项目导入会在离线模式核对变异参考组装和 REF，将同一等位基因归并到 VRS 2.0 身份，并记录每个选择或未解决的原因。样本关联的探索文件应保存在项目的受控目录中。
@@ -403,7 +416,7 @@ ls ~/mcp/wide/tools
 
 只有显式指定 `--unsafe-unmanaged-peers` 才允许受限挂载使用未治理的服务。此时同伴调用越过策略和审计，HTTP 同伴可以外发数据。离线模式仍会在主机支持时隔离这些 stdio 进程的 IP 网络，启动诊断显示每个例外的实际状态。
 
-`--project FILE` 与 `--snapshot DIR` 选择核心视图。`--extra-server 名称 '程序 参数'` 可重复添加本地 stdio 服务。`--stack mount.toml` 接受下面的声明；Python 3.9、3.10 可使用同结构 JSON。`command` 是 argv 数组。`initialize_first` 可用于要求首条消息为 `initialize` 的服务，BioMCP 快捷方式已启用此选项。
+`--project FILE`、`--snapshot DIR`、`--workspace DIR` 分别选择项目、冻结快照和双版本工作区。`--extra-server 名称 '程序 参数'` 可重复添加本地 stdio 服务。`--stack mount.toml` 接受下面的声明；Python 3.9、3.10 可使用同结构 JSON。`command` 是 argv 数组。`initialize_first` 可用于要求首条消息为 `initialize` 的服务，BioMCP 快捷方式已启用此选项。
 
 ~~~toml
 [[servers]]

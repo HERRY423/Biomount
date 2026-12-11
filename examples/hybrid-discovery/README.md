@@ -81,3 +81,14 @@ systemctl --user list-timers biomount-recheck@app.timer
 ```
 
 定时器按主机当地时间每周一 03:00 运行，用户管理器恢复后会补跑错过的一次。报告、不可变版本和每次执行的回执存放在 `~/.local/state/biomount/recheck/app/`。定时服务核对基线摘要，用当前已安装的发布进行离线复查。长期运行需要持续更新本地发布，并使该账号的定时器保持可运行。
+
+### 将 APP 历史复核接入工作流
+
+用重放产生的历史与当前快照构建工作区，再按 VRS 标识定位 APP 等位基因。
+
+```bash
+biomount workspace build --baseline "$BASELINE" --current "$CURRENT" --out app-review
+biomount workflow plan --workspace app-review --dependencies examples/hybrid-discovery/dependencies.json
+```
+
+从 VCV000018088.2 到 .62，审查星级从 1 升为 2，`review-stars` 和 `review-summary` 需要重算。致病性分类维持 P，gnomAD 外显子组频率维持原值，两个对应步骤均可复用。相同的依赖文件可交给 Nextflow 或 Snakemake，省略读取记录参数即可。[工作流入口](../spatial-workflow/README.md)

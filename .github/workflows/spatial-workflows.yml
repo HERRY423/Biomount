@@ -1,0 +1,49 @@
+name: Spatial evidence workflows
+on: [pull_request, push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  workflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        engine: [nextflow, snakemake]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - if: matrix.engine == 'snakemake'
+        run: python -m pip install snakemake==9.13.7
+      - if: matrix.engine == 'nextflow'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.engine == 'nextflow'
+        run: |
+          mkdir -p "$RUNNER_TEMP/nxf-bin"
+          cd "$RUNNER_TEMP/nxf-bin"
+          curl -fsSLo nextflow https://github.com/nextflow-io/nextflow/releases/download/v25.10.4/nextflow-25.10.4-dist
+          echo '60db869a7618783e3ee60183a2b0c6c50ffc67221eabec60800b904991786aaa  nextflow' | sha256sum -c -
+          chmod 755 nextflow
+          echo "$RUNNER_TEMP/nxf-bin" >> "$GITHUB_PATH"
+      - name: Exercise reanalysis and resume with networking disabled
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          sudo env PATH="$PATH" JAVA_HOME="$JAVA_HOME" NXF_HOME="$RUNNER_TEMP/nxf-home" \
+            unshare --net -- python tests/spatial_workflow_smoke.py --engine "$ENGINE" --work "$RUNNER_TEMP/spatial controls"
+      - name: Verify the public HumanPilot section against its released metrics
+        if: matrix.engine == 'nextflow'
+        run: |
+          src="$RUNNER_TEMP/humanpilot"
+          mkdir -p "$src"
+          url=https://raw.githubusercontent.com/LieberInstitute/HumanPilot/044446d6bd8fc154aa74f7be62ec67effb1ec376/10X/151673
+          for f in tissue_positions_list.txt scalefactors_json.json metrics_summary_csv.csv; do
+            curl --retry 3 -fsSL "$url/$f" -o "$src/$f"
+          done
+          sudo env PATH="$PATH" unshare --net -- python examples/spatial-workflow/humanpilot.py \
+            --source "$src" --work "$RUNNER_TEMP/humanpilot-review"

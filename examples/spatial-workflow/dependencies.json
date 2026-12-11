@@ -1,0 +1,10 @@
+{
+  "format": "biomount.dependencies.v1",
+  "steps": [
+    {"id": "mask-qc", "depends": [{"claim": "spots-in-tissue", "field": "spatial.tissue_spots"}]},
+    {"id": "geometry-qc", "depends": [{"entity": {"section_id": "demo-section"}, "field": "spatial.geometry"}]},
+    {"id": "frame-check", "depends": [{"record": "spatial/demo-section/record.json", "field": "spatial.frame"}]},
+    {"id": "region-review", "depends": [{"record": "spatial/demo-section/record.json", "field": "spatial.regions"}]},
+    {"id": "section-summary", "after": ["mask-qc"], "depends": [{"record": "spatial/demo-section/record.json", "field": "spatial.scale"}]}
+  ]
+}

@@ -64,9 +64,9 @@ class Pair:
         if record.side.private:
             public_classes = (*drift_compare.RANK, "conflicting", None)
             free_text = evidence == "clinvar.classification" and (a not in public_classes or b not in public_classes)
-            if axis in ("identity", "annotation", "version") or evidence == "clinvar.variation_id" or free_text:
+            if record.kind == "spatial" or axis in ("identity", "annotation", "version") or evidence == "clinvar.variation_id" or free_text:
                 a, b = ("recorded" if v is not None else None for v in (a, b))
-            context = {k: v for k, v in context.items() if k in ("stratum", "threshold", "unmatched_side")}
+            context = {k: v for k, v in context.items() if k in ("stratum", "threshold", "unmatched_side", "coverage_lost")}
         item = {"entity": record.entity, "evidence": evidence, "axis": axis, "status": status, "direction": direction,
                 "material": material, "from": a, "to": b, "rule": rule, "versions": versions,
                 "baseline_ref": refs[0], "current_ref": refs[1],
@@ -112,7 +112,7 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
                                    "implementation": execution.implementation().rules_sha256}))
     drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "biomount": __version__}))
     items, unmatched, claims = [], [], []
-    for kind in ("gene", "variant", "protein", "literature", "paper"):
+    for kind in ("gene", "variant", "protein", "literature", "paper", "spatial"):
         a, b = ([r for r in side.records if r.kind == kind] for side in (x, y))
         matched, missing, added = unique_matches(a, b, lambda r: r.keys())
         for old, new in matched:
@@ -123,12 +123,13 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
                 y.compared_paths.add(new.path)
         for old, new in matched:
             pair = Pair(old, new, options, items, claims)
-            if kind in ("gene", "variant") and x.assembly != y.assembly:
+            if kind in ("gene", "variant", "spatial") and x.assembly != y.assembly:
                 pair.emit("entity.coverage", "entity.assembly", x.assembly, y.assembly, status="NOT_COMPARABLE",
                           reason="different reference assemblies")
             elif old.data.get("status") == "local_miss" or new.data.get("status") == "local_miss":
                 pair.emit("entity.coverage", "entity.coverage", old.data.get("status", "recorded"), new.data.get("status", "recorded"),
-                          status="NOT_COMPARABLE", reason="local evidence unavailable")
+                          status="NOT_COMPARABLE", reason="local evidence unavailable",
+                          coverage_lost=old.data.get("status") != "local_miss" and new.data.get("status") == "local_miss")
             elif kind == "paper":
                 drift_compare.literature(pair)
             elif kind == "protein":

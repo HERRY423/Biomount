@@ -300,3 +300,59 @@ def literature(pair):
     for old, new in [(p, {}) for p in lost] + [({}, p) for p in added]:
         field(pair, "literature.retraction", "literature.retraction", old.get("is_retracted"), new.get("is_retracted"),
               paper=next(filter(None, keys(old or new)), "unidentified"), unmatched_side="baseline" if old else "current")
+
+
+def spatial(pair):
+    """Compare a single capture area, keeping its reference and pixel frame explicit."""
+    a, b = pair.left.data, pair.right.data
+    ref_a, ref_b = a["reference"], b["reference"]
+    hashes = ("reference_fasta_sha256", "reference_gtf_sha256")
+    unknown_ref = (any(not r.get("release") and not all(r.get(k) for k in hashes) for r in (ref_a, ref_b))
+                   or (ref_a.get("release") is None) != (ref_b.get("release") is None)
+                   or any((k in ref_a) != (k in ref_b) for k in hashes))
+    frames = a["frame"], b["frame"]
+    unknown_frame = (frames[0]["image_sha256"] is None) != (frames[1]["image_sha256"] is None)
+
+    def compare(name, before, after, *, blocked=None, identity=False, lost=False):
+        rule = "spatial." + name
+        if blocked and before is not None and after is not None:
+            pair.emit(rule, rule, None, None, status="NOT_COMPARABLE", reason=blocked, **({"coverage_lost": True} if lost else {}))
+        else:
+            field(pair, rule, rule, before, after, status="IDENTITY_CHANGED" if identity else "CHANGED",
+                  ordered=type(before) is int and type(after) is int)
+
+    compare("reference", ref_a, ref_b, identity=True, blocked="incomplete reference identity" if unknown_ref else None,
+            lost=any(ref_a.get(k) and not ref_b.get(k) for k in (*hashes, "release")))
+    compare("frame", *frames, identity=True, blocked="asymmetric image fingerprint coverage" if unknown_frame else None,
+            lost=unknown_frame and bool(frames[0]["image_sha256"]))
+    compare("pipeline", a["pipeline_version"], b["pipeline_version"], identity=True)
+    compare("barcodes", a["barcodes_sha256"], b["barcodes_sha256"], identity=True)
+    compare("total_spots", a["total_spots"], b["total_spots"])
+    blocked = None
+    if unknown_ref or ref_a != ref_b:
+        blocked = "reference packages differ or are insufficiently identified"
+    elif unknown_frame or frames[0] != frames[1]:
+        blocked = "capture coordinate frames differ or are insufficiently identified"
+    elif a["pipeline_version"] != b["pipeline_version"]:
+        blocked = "processing pipeline versions differ"
+    elif a["barcodes_sha256"] != b["barcodes_sha256"]:
+        blocked = "capture areas have different barcode populations"
+    for name, key in (("geometry", "geometry_sha256"), ("scale", "scale"), ("tissue_mask", "tissue_mask_sha256"),
+                      ("tissue_spots", "tissue_spots")):
+        missing_scale = key == "scale" and a[key].keys() != b[key].keys()
+        compare(name, a[key], b[key], blocked=blocked or ("different scale-factor coverage" if missing_scale else None),
+                lost=missing_scale and bool(a[key].keys() - b[key].keys()))
+    x, y = a["regions"], b["regions"]
+    if x is not None or y is not None:
+        va, vb = (r["vocabulary"] if r else None for r in (x, y))
+        compare("region_vocabulary", va, vb, identity=True)
+        region_context = None
+        unobserved = any(r is not None and r["annotated_spots"] == 0 for r in (x, y))
+        if unobserved:
+            region_context = "region annotation has no observed spots"
+        elif va and vb and va != vb:
+            region_context = "region vocabularies differ"
+        elif a["geometry_sha256"] != b["geometry_sha256"]:
+            region_context = "region assignments use different spot geometry"
+        compare("regions", x, y, blocked=blocked or region_context,
+                lost=bool(x and y and x["annotated_spots"] and not y["annotated_spots"]))

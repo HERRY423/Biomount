@@ -216,7 +216,7 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
         client_version[0] = version
         instructions = INSTRUCTIONS
         if snapshot:
-            instructions = f"Offline snapshot {snapshot.id}. Read {snapshot.prefix}evidence.json for records and manifest.json for source hashes."
+            instructions = f"Frozen evidence {snapshot.id}. Read {snapshot.prefix}{snapshot.entrypoint} for the evidence index."
         elif CONFIG.restricted:
             instructions = (f"{policy.current().mode} mount. BIOMOUNT_LOCAL_MISS means missing local coverage. "
                             "BIOMOUNT_POLICY_DENIED means this mount forbids the request.")
@@ -351,7 +351,7 @@ def _serve(snapshot, project):
 
     mode = f"{len(TOOLS)} tools, {len(CONFIG.genes)} panel genes"
     if snapshot:
-        mode = f"snapshot {snapshot.id}"
+        mode = snapshot.prefix.rstrip("/")
     elif project:
         mode = f"{len(TOOLS)} tools, project {project.name}"
     log(f"biomount {__version__} ready on stdio ({mode})")

@@ -18,3 +18,4 @@ BioMCP	BioMCP	https://github.com/genomoncology/biomcp	Identify the BioMCP versio
 OncoKB	OncoKB	https://www.oncokb.org/terms	Retain Memorial Sloan Kettering Cancer Center attribution and check the terms of your OncoKB license before sharing.
 ClinicalTrials.gov	ClinicalTrials.gov	https://clinicaltrials.gov/about-site/terms-conditions	Retain the NCT identifier and credit the record submitter and ClinicalTrials.gov.
 openFDA	openFDA	https://open.fda.gov/terms/	Retain the FDA source and dataset date. Review applicable terms for contributed content.
+Spatial reference	Spatial reference	https://www.10xgenomics.com/support/software/space-ranger	Credit the original section dataset at its recorded source URL and retain its terms, reference and pipeline version.

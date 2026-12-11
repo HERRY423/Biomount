@@ -38,7 +38,8 @@ PROVIDERS["inciteful"] = "Inciteful"
 PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
 PROVIDERS["pubmed-records"] = "NCBI PubMed"
 BULK_DATASETS = {"clinvar-variants", "pubmed-records"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
-DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"}
+PROVIDERS["spatial-references"] = "Spatial reference"
+DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful", "spatial-references"}
 URLS = {
     GENE_SPANS: "https://ftp.ensembl.org/pub/release-{release}/gtf/homo_sapiens/Homo_sapiens.GRCh38.{release}.chr.gtf.gz",
     "hgnc": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt",
@@ -130,7 +131,7 @@ def _directory(name):
 def _source_filename(name):
     if name == "pubmed-records":
         return "source.xml"
-    if name == "inciteful":
+    if name in ("inciteful", "spatial-references"):
         return "source.json"
     if name == GENE_SPANS:
         return "source.gtf"
@@ -142,6 +143,9 @@ def _source_filename(name):
 def _build(name, raw, index, *, complete_release=False):
     if name == "pubmed-records":
         from .pubmed import build
+        return build(raw, index)
+    if name == "spatial-references":
+        from .spatial import build
         return build(raw, index)
     if name == "clinvar-variants":
         from ..clinvar_variants import build
@@ -307,7 +311,7 @@ def _install(name, release, source, url, expected, downloaded, complete_release=
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         stage = Path(tmp) / "release"
-        stage.mkdir(mode=0o700 if name in SITE_DATASETS else 0o755)
+        stage.mkdir(mode=0o700 if name == "spatial-references" or name in SITE_DATASETS else 0o755)
         with source.open("rb") as inp:
             filename = _source_filename(name)
             if inp.read(2) == b"\x1f\x8b":
@@ -425,6 +429,10 @@ def data_command(argv, project=None):
     sub.add_parser("list-networks", help="list the networks and rankings in the active Inciteful release")
     from .inciteful_capture import capture_args, capture
     capture_args(sub.add_parser("capture-inciteful", help="capture public paper networks from the Inciteful MCP server"))
+    spatial = sub.add_parser("import-spatial", help="index local Visium sections as a versioned release")
+    spatial.add_argument("--input", type=Path, action="append", required=True)
+    spatial.add_argument("--release", required=True)
+    spatial.add_argument("--source-url", required=True)
     imp = sub.add_parser("import-inciteful", help="install one or more captured Inciteful networks as a release")
     imp.add_argument("--input", type=Path, action="append", required=True)
     imp.add_argument("--release", required=True)
@@ -478,6 +486,9 @@ def data_command(argv, project=None):
         from .literature import available
         start_call(None, tool="data list-networks")
         result = available(project.literature if project else None)
+    elif opts.verb == "import-spatial":
+        from .spatial import install
+        result = install(opts.input, opts.release, opts.source_url)
     elif opts.verb == "import-inciteful":
         from .literature import install
         result = install(opts.input, _release(opts.release))

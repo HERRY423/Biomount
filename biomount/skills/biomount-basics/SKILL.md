@@ -92,3 +92,14 @@ Online queries send identifiers and variant coordinates to their providers. Star
 server with `BIOMOUNT_PRIVACY=local` for local gene identities, reference sequence
 and explicitly selected frozen evidence. Treat `BIOMOUNT_LOCAL_MISS` as missing coverage.
 In a snapshot read the embedded schema and rubric under `skills/variant-annotation/references/`.
+
+## 7. Compare versions and cite delivered evidence
+
+On a workspace mount, read `resources/bio/workspace/<id>/diff/report.md` and
+`diff/not_comparable.tsv` before using a changed observation. The corresponding
+records and release locks are under `snapshots/baseline/` and `snapshots/current/`.
+For a research claim use `biomount evidence read` with a baseline snapshot,
+a session read set and an exact JSON Pointer, then register the claim with
+`biomount evidence cite`. Workflows consume those citations using
+`biomount workflow plan`. A `review` step requires evidence or an identity check
+before its dependent analyses can run.

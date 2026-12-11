@@ -1,0 +1,48 @@
+"""Recompute the verified plan at entry, then schedule immutable evidence results by plan ID."""
+
+import json
+from pathlib import Path
+import subprocess
+
+workspace = Path(config["workspace"]).resolve()
+dependencies = Path(config["dependencies"]).resolve()
+reads = Path(config["reads"]).resolve() if config.get("reads") else None
+out = Path(config.get("outdir", "biomount-results")).resolve()
+args = ["biomount", "workflow", "plan", "--workspace", str(workspace), "--dependencies", str(dependencies)]
+if reads:
+    args += ["--read-set", str(reads)]
+plan = json.loads(subprocess.check_output(args))
+generation = out / plan["plan_id"]
+plan_path = str(generation / "plan.json")
+results = generation / "steps"
+selected = [step for step, info in plan["steps"].items() if info["action"] == "rerun"]
+
+rule all:
+    input:
+        plan_path,
+        [str(results / (step + ".json")) for step in selected]
+
+rule evidence_plan:
+    input:
+        str(workspace / "workspace.json"), str(dependencies), *([str(reads)] if reads else [])
+    output:
+        plan_path
+    run:
+        subprocess.run([*args, "--out", output[0]], check=True)
+        if json.loads(Path(output[0]).read_bytes())["plan_id"] != plan["plan_id"]:
+            raise ValueError("evidence inputs changed while scheduling")
+
+rule extract:
+    input:
+        plan=plan_path,
+        parents=lambda w: [str(results / (s + ".json")) for s in plan["steps"][w.step]["after"] if s in selected]
+    output:
+        str(results / "{step}.json")
+    wildcard_constraints:
+        step="(?:" + "|".join(selected) + ")" if selected else "(?!)"
+    params:
+        workspace=str(workspace),
+        results=str(results)
+    shell:
+        "biomount workflow extract --workspace {params.workspace:q} --plan {input.plan:q} "
+        "--step {wildcards.step:q} --parents-dir {params.results:q} --out {output:q}"

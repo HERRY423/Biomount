@@ -69,10 +69,12 @@ class Project:
     discovery_sha256: str | None = None
     source_root: Path | None = field(default=None, compare=False, repr=False)
 
+    spatial: tuple = ()
+
     @classmethod
     def parse(cls, spec, *, source_root=None):
         from .drift_schema import PROJECT_FIELDS, settings
-        fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature", "papers", "discovery_sha256"}
+        fields = {"format", "name", "assembly", "genes", "variants", "proteins", "privacy", "sample_derived", "allow_public_ids", "literature", "papers", "discovery_sha256", "spatial"}
         if not isinstance(spec, dict) or set(spec) - fields - PROJECT_FIELDS or spec.get("format") != PROJECT_FORMAT:
             raise ValueError(f"expected {PROJECT_FORMAT} and known project fields")
         name, assembly = spec.get("name"), spec.get("assembly")
@@ -101,18 +103,23 @@ class Project:
         discovery = spec.get("discovery_sha256")
         if discovery is not None and (not isinstance(discovery, str) or not re.fullmatch("[0-9a-f]{64}", discovery)):
             raise ValueError("invalid discovery receipt SHA-256")
-        if not any(selections) and not literature and not papers:
-            raise ValueError("a project must select at least one gene, variant, protein, paper or literature network")
+        from .local.spatial import identifier
+        spatial = spec.get("spatial", [])
+        if not isinstance(spatial, list):
+            raise ValueError("spatial must be an array of section identifiers")
+        spatial = tuple(sorted({identifier(section) for section in spatial}))
+        if not any(selections) and not literature and not papers and not spatial:
+            raise ValueError("a project must select at least one gene, variant, protein, paper, literature network or spatial section")
         from .policy import mode_name
         privacy = mode_name(spec.get("privacy", "open"))
         sample = spec.get("sample_derived", [])
-        if not isinstance(sample, list) or any(k not in ("genes", "variants", "proteins", "literature", "papers") for k in sample):
-            raise ValueError("sample_derived must list genes, variants, proteins, literature or papers")
+        if not isinstance(sample, list) or any(k not in ("genes", "variants", "proteins", "literature", "papers", "spatial") for k in sample):
+            raise ValueError("sample_derived must list genes, variants, proteins, literature, papers or spatial")
         public = spec.get("allow_public_ids", False)
         if not isinstance(public, bool):
             raise ValueError("allow_public_ids must be a boolean")
         return cls(name, assembly, *selections, privacy, tuple(sorted(set(sample))), public, literature, settings(spec),
-                   papers, discovery, source_root)
+                   papers, discovery, source_root, spatial)
 
     @classmethod
     def load(cls, path):
@@ -120,7 +127,7 @@ class Project:
         return cls.parse(json.loads(path.read_text(encoding="utf-8-sig")), source_root=path.parent)
 
     def spec(self):
-        return {**self.drift, **({"papers": list(self.papers)} if self.papers else {}),
+        return {**self.drift, **({"spatial": list(self.spatial)} if self.spatial else {}), **({"papers": list(self.papers)} if self.papers else {}),
                 **({"discovery_sha256": self.discovery_sha256} if self.discovery_sha256 else {}), **({"privacy": self.privacy} if self.privacy != "open" else {}),
                 **({"sample_derived": list(self.sample_derived)} if self.sample_derived else {}),
                 **({"allow_public_ids": True} if self.allow_public_ids else {}),
@@ -155,6 +162,8 @@ class Project:
         for accession in self.proteins:
             base = f"protein/{accession}/"
             yield "protein", accession, {base + "sequence.fasta": "text/x-fasta", base + "evidence.json": JSON}
+        for ident in self.spatial:
+            yield "spatial", ident, {f"spatial/{ident}/record.json": JSON}
         for ident in self.papers:
             yield "paper", ident, {f"paper/{ident}/record.json": JSON}
         from .local.literature import MIME
@@ -266,6 +275,9 @@ class Project:
 
 
 def acquire(kind, key, assembly):
+    if kind == "spatial":
+        from .local.spatial import record
+        return record(key, assembly)
     if kind == "paper":
         from .local.pubmed import record
         return record(key)

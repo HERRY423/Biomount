@@ -1,0 +1,62 @@
+"""Run the real engine on a changed mask, a changed frame and a byte-only repackaging."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "spatial-workflow"
+EXPECT = {
+    "mask": ("rerun", "reuse", "reuse", "review", "rerun"),
+    "frame": ("review", "review", "rerun", "review", "review"),
+    "repack": ("reuse", "reuse", "reuse", "review", "reuse"),
+}
+STEPS = ("mask-qc", "geometry-qc", "frame-check", "region-review", "section-summary")
+
+
+def smoke(engine, work):
+    work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = {**os.environ, "NXF_OFFLINE": "true", "NXF_ANSI_LOG": "false", "BIOMOUNT_MODE": "offline"}
+    for case, states in EXPECT.items():
+        case_dir = work / case
+        cfg = json.loads(subprocess.check_output([sys.executable, str(EXAMPLE / "prepare.py"),
+                                                  "--case", case, "--work", str(case_dir / "input")], env=env))
+        cfg["outdir"] = str(case_dir / "results")
+        if engine == "nextflow":
+            command = [engine, "run", str(EXAMPLE / "main.nf")]
+            command.extend(arg for k, v in cfg.items() for arg in ("--" + k, v))
+        else:
+            command = [engine, "--cores", "2", "--snakefile", str(EXAMPLE / "Snakefile"),
+                       "--config", *(f"{k}={v}" for k, v in cfg.items())]
+        subprocess.run(command, check=True, cwd=case_dir, env=env)
+        plan_file, = (case_dir / "results").glob("*/plan.json")
+        plan = json.loads(plan_file.read_bytes())
+        assert plan_file.parent.name == plan["plan_id"]
+        assert [plan["steps"][s]["action"] for s in STEPS] == list(states)
+        actual = {p.stem: json.loads(p.read_bytes()) for p in (plan_file.parent / "steps").glob("*.json")}
+        assert actual.keys() == {s for s, action in zip(STEPS, states) if action == "rerun"}
+        for step, result in actual.items():
+            expected = subprocess.check_output(["biomount", "workflow", "extract", "--workspace", cfg["workspace"],
+                                                "--plan", str(plan_file), "--step", step,
+                                                "--parents-dir", str(plan_file.parent / "steps")], env=env)
+            assert result == json.loads(expected)
+        if case == "mask":
+            assert actual["mask-qc"]["observations"][0]["value"] == 3
+            assert actual["section-summary"]["parent_results_sha256"].keys() == {"mask-qc"}
+            if engine == "nextflow":
+                command.insert(3, "-resume")
+            run = subprocess.run(command, check=True, cwd=case_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            print(run.stdout.decode(), flush=True)
+            expected = "Cached process > EXTRACT" if engine == "nextflow" else "Nothing to be done"
+            assert expected in run.stdout.decode()
+        print(engine, case, {s: plan["steps"][s]["action"] for s in STEPS}, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", choices=["nextflow", "snakemake"], required=True)
+    parser.add_argument("--work", type=Path, required=True)
+    args = parser.parse_args()
+    smoke(args.engine, args.work.resolve())

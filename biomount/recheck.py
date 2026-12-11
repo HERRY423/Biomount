@@ -93,13 +93,15 @@ def markdown(report):
 
 def _safe_output(out):
     for parent in (out, *out.parents):
-        if (parent / "manifest.json").is_file():
-            try:
-                manifest = json.loads((parent / "manifest.json").read_bytes())
-            except (ValueError, OSError):
-                continue
-            if isinstance(manifest, dict) and manifest.get("format") == "biomount.snapshot.v1":
-                raise ValueError("report output would modify an immutable snapshot")
+        for name, format_name in (("manifest.json", "snapshot"), ("workspace.json", "workspace")):
+            path = parent / name
+            if path.is_file():
+                try:
+                    value = json.loads(path.read_bytes())
+                except (ValueError, OSError):
+                    continue
+                if isinstance(value, dict) and value.get("format") == f"biomount.{format_name}.v1":
+                    raise ValueError(f"output would modify an immutable {format_name}")
 
 
 def _atomic(path, data):

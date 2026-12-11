@@ -22,6 +22,8 @@ jobs:
         run: bash scripts/install_mcpfs.sh
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
+      - name: Read the multi-version spatial evidence workspace through FUSE
+        run: python3 tests/fuse_smoke.py --workspace
       - name: Exercise a named BioMCP peer and subscription invalidation
         run: |
           # A user namespace cannot override DAC on the runner's private checkout or venv.

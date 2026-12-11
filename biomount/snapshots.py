@@ -88,7 +88,19 @@ def safe_path(root: Path, relative: str) -> Path:
     return path
 
 
-class Snapshot:
+class FrozenResources:
+    def mcp_contents(self, uri):
+        mime, data = self.read_uri(uri)
+        if mime == "application/octet-stream":
+            payload = {"blob": base64.b64encode(data).decode("ascii")}
+        else:
+            payload = {"text": data.decode("utf-8")}
+        return {"contents": [{"uri": uri, "mimeType": mime, **payload}]}
+
+
+class Snapshot(FrozenResources):
+    entrypoint = "evidence.json"
+
     def __init__(self, directory, expected=None):
         self.root = Path(directory).resolve()
         self.raw_manifest = safe_path(self.root, "manifest.json").read_bytes()
@@ -185,6 +197,25 @@ class Snapshot:
             if self.manifest["entities"] != entities:
                 raise ValueError("snapshot entity identities disagree with frozen evidence")
         spec = json.loads(self.read("project.json")[1])
+        spatial = {r["identifier"]: r["path"] for r in index["records"] if r["kind"] == "spatial"}
+        if set(spatial) != set(spec.get("spatial", [])):
+            raise ValueError("spatial selection differs from frozen evidence")
+        for key, path in spatial.items():
+            if path != f"spatial/{key}/record.json":
+                raise ValueError("invalid frozen spatial path")
+            value = json.loads(self.read(path)[1])
+            provenance = value.pop("provenance")
+            sources = [s for s in provenance["sources"] if s.get("dataset") == "spatial-references"]
+            if value == {"status": "local_miss"}:
+                if sources:
+                    raise ValueError("missing spatial record contains an observed section extract")
+                continue
+            version = provenance["data_versions"].get("datasets", {}).get("spatial-references", {})
+            if (value.get("id") != key or value.get("reference", {}).get("assembly") != spec["assembly"]
+                    or len(sources) != 1 or sources[0].get("release") != version.get("release")
+                    or sources[0].get("files") != version.get("files")
+                    or json.loads(self.read("sources/" + sources[0]["response_sha256"] + ".bin")[1]) != value):
+                raise ValueError("spatial evidence disagrees with the frozen reference or source extract")
         if spec.get("discovery_sha256"):
             from . import discovery
             raw = self.read("discovery.json")[1]
@@ -276,13 +307,6 @@ class Snapshot:
             return self.read("skills/" + uri[len("skill://"):])
         raise ResourceNotFound(uri)
 
-    def mcp_contents(self, uri):
-        mime, data = self.read_uri(uri)
-        if mime == "application/octet-stream":
-            payload = {"blob": base64.b64encode(data).decode("ascii")}
-        else:
-            payload = {"text": data.decode("utf-8")}
-        return {"contents": [{"uri": uri, "mimeType": mime, **payload}]}
 
 
 class SnapshotWriter:
@@ -467,7 +491,7 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
         scope = (lock_digest, project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
         for kind, key, files in project.groups():
             if redact_sample:
-                if kind in ("releases", "literature", "paper"):
+                if kind in ("releases", "literature", "paper", "spatial"):
                     continue
                 ctx = start_call(None, tool="freeze")
                 value = acquire(kind, key, project.assembly)

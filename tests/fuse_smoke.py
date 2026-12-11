@@ -98,7 +98,7 @@ def check_federation(mount, env, cli):
     check_literature(core, env, federated=True)
 
 
-def smoke(literature=False, federation=False):
+def smoke(literature=False, federation=False, workspace_view=False):
     binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
     unmount = shutil.which("fusermount3")
     if sys.platform != "linux" or not Path("/dev/fuse").exists() or not unmount or not os.access(binary, os.X_OK):
@@ -119,6 +119,12 @@ def smoke(literature=False, federation=False):
                             "--release", "fixture"], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
             backend = [*cli, "serve", "--project", str(ROOT / "examples/vep-mane.project.json")]
         command = [binary, "mount", "stdio://", str(mount), "--", *backend]
+        if workspace_view:
+            setup = [sys.executable, str(ROOT / "examples/spatial-workflow/prepare.py"), "--work", str(work / "inputs")]
+            cfg = json.loads(subprocess.check_output(setup, cwd=ROOT, env=env))
+            directory = Path(cfg["workspace"])
+            ident = json.loads((directory / "workspace.json").read_bytes())["workspace_id"]
+            command = [sys.executable, "-m", "biomount", "mount", str(mount), "--workspace", str(directory)]
         if federation:
             mirror = [sys.executable, str(Path(__file__).resolve()), "--serve", str(gate)]
             command = [*cli, "mount", str(mount), "--project", str(ROOT / "examples/vep-mane.project.json"),
@@ -132,6 +138,14 @@ def smoke(literature=False, federation=False):
                     if proc.poll() is not None or time.monotonic() >= end:
                         raise RuntimeError("kernel mount did not become ready")
                     time.sleep(.05)
+                if workspace_view:
+                    root = mount / "resources/bio/workspace" / ident
+                    record = "spatial/demo-section/record.json"
+                    assert json.loads((root / "snapshots/baseline" / record).read_bytes())["tissue_spots"] == 2
+                    assert json.loads((root / "snapshots/current" / record).read_bytes())["tissue_spots"] == 3
+                    assert (root / "diff/changed.tsv").read_bytes() == (directory / "diff/changed.tsv").read_bytes()
+                    print("Verified baseline, current and spatial drift through the kernel FUSE mount.")
+                    return 0
                 if federation:
                     check_federation(mount, env, cli)
                     print("Federated BioMCP discovery, colliding tools, output schemas, raw exports and URI invalidation verified.")
@@ -181,6 +195,8 @@ if __name__ == "__main__":
         run()
     elif sys.argv[1:] == ["--literature"]:
         raise SystemExit(smoke(literature=True))
+    elif sys.argv[1:] == ["--workspace"]:
+        raise SystemExit(smoke(workspace_view=True))
     elif sys.argv[1:] == ["--federation"]:
         raise SystemExit(smoke(federation=True))
     else:

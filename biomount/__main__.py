@@ -17,6 +17,10 @@
     biomount verify DIRECTORY [--expect SHA256] [--ids | --compare OTHER_DIRECTORY]
     biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
     biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
+    biomount workspace build --baseline DIRECTORY --current DIRECTORY --out DIRECTORY
+    biomount evidence read --snapshot DIRECTORY --read-set FILE [--pointer /field] PATH
+    biomount workflow plan --workspace DIRECTORY --dependencies FILE [--read-set FILE]
+    biomount serve --workspace DIRECTORY
     biomount serve --snapshot DIRECTORY
     biomount read --snapshot DIRECTORY PATH
     biomount list [--project FILE | --snapshot DIRECTORY]
@@ -107,8 +111,11 @@ def main(argv: list[str] | None = None) -> int:
             select = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
             select.add_argument("--project")
             select.add_argument("--snapshot")
+            select.add_argument("--workspace")
             options, rest = select.parse_known_args(argv)
-            path = options.project or (None if options.snapshot else os.environ.get("BIOMOUNT_PROJECT"))
+            if options.workspace and cmd not in ("read", "serve", "stdio", "list"):
+                raise ValueError("--workspace is for resource reads")
+            path = options.project or (None if options.snapshot or options.workspace else os.environ.get("BIOMOUNT_PROJECT"))
             if path:
                 project = Project.load(path)
             if cmd in ("call", "check", "data") and options.snapshot:
@@ -129,6 +136,15 @@ def _main(cmd, argv, selected_project, prefix):
     if cmd == "mount":
         from .mount import run
         return run(argv, prefix)
+    if cmd == "workspace":
+        from .workspace import command
+        return command(argv)
+    if cmd == "evidence":
+        from .readset import command
+        return command(argv)
+    if cmd == "workflow":
+        from .workflow import command
+        return command(argv)
     if cmd == "recheck":
         from .recheck import command
         return command(argv)
@@ -242,6 +258,7 @@ def _main(cmd, argv, selected_project, prefix):
             mode.add_argument("--project")
             if cmd != "freeze":
                 mode.add_argument("--snapshot")
+                mode.add_argument("--workspace")
         if cmd == "read":
             parser.add_argument("uri")
         if cmd == "freeze":
@@ -271,7 +288,8 @@ def _main(cmd, argv, selected_project, prefix):
                 return 0
             project_path = opts.project
             snapshot_path = getattr(opts, "snapshot", None)
-            if not (project_path or snapshot_path or getattr(opts, "genes", None)):
+            workspace_path = getattr(opts, "workspace", None)
+            if not (project_path or snapshot_path or workspace_path or getattr(opts, "genes", None)):
                 project_path = os.environ.get("BIOMOUNT_PROJECT")
                 if cmd != "freeze":
                     snapshot_path = os.environ.get("BIOMOUNT_SNAPSHOT")
@@ -290,7 +308,11 @@ def _main(cmd, argv, selected_project, prefix):
                     print("Raw source evidence from " + ", ".join(receipt["source_providers"])
                           + ". Review manifest.json source_notices before redistribution.", file=sys.stderr)
                 return 0
-            snapshot = Snapshot(snapshot_path) if snapshot_path else None
+            if workspace_path:
+                from .workspace import Workspace
+                snapshot = Workspace(workspace_path)
+            else:
+                snapshot = Snapshot(snapshot_path) if snapshot_path else None
             if cmd == "list":
                 catalog = snapshot.list_resources() if snapshot else list_resources(project)
                 print(json.dumps(catalog, ensure_ascii=True, indent=2))

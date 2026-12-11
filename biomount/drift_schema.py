@@ -6,6 +6,10 @@ import re
 VERSION = "drift-rules@1"
 # Rule ID -> evidence axis, source, and default materiality when the rule matches.
 RULES = {
+    **{"spatial." + name: (axis, "spatial-references", True) for name, axis in (
+        ("reference", "identity"), ("frame", "identity"), ("pipeline", "version"), ("barcodes", "membership"),
+        ("geometry", "geometry"), ("scale", "geometry"), ("tissue_mask", "membership"),
+        ("tissue_spots", "count"), ("total_spots", "count"), ("region_vocabulary", "identity"), ("regions", "annotation"))},
     "entity.coverage": ("identity", None, True),
     "hgnc.symbol": ("identity", "hgnc", True),
     "mane.select.transcript": ("identity", "mane", True),

@@ -14,7 +14,7 @@ from .drift_schema import PROJECT_FIELDS, VERSION
 
 FORMAT = "biomount.execution.v1"
 RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_records.py", "drift.py",
-              "scientific.py", "variants.py", "reference.py", "clinvar_variants.py", "local/sites.py",
+              "scientific.py", "variants.py", "reference.py", "clinvar_variants.py", "local/sites.py", "local/spatial.py",
               "local/callability.py", "data/clinvar-review-stars.v1.tsv")
 
 

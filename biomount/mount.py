@@ -127,6 +127,7 @@ def run(argv, prefix):
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--project", type=Path)
     select.add_argument("--snapshot", type=Path)
+    select.add_argument("--workspace", type=Path)
     parser.add_argument("--resource", action="append", default=[], help="extra core resource URI")
     parser.add_argument("--with-biomcp", action="store_true", help="add local 'biomcp serve' as wide")
     parser.add_argument("--extra-server", nargs=2, action="append", default=[], metavar=("NAME", "COMMAND"),
@@ -143,12 +144,12 @@ def run(argv, prefix):
     if opts.with_biomcp:
         peers.append({"name": "wide", "command": ["biomcp", "serve"], "initialize_first": True})
     peers.extend({"name": name, "command": shlex.split(command)} for name, command in opts.extra_server)
-    project_path = opts.project or (None if opts.snapshot else os.environ.get("BIOMOUNT_PROJECT"))
-    snapshot = opts.snapshot or (None if opts.project else os.environ.get("BIOMOUNT_SNAPSHOT"))
+    project_path = opts.project or (None if opts.snapshot or opts.workspace else os.environ.get("BIOMOUNT_PROJECT"))
+    snapshot = opts.snapshot or (None if opts.project or opts.workspace else os.environ.get("BIOMOUNT_SNAPSHOT"))
     if project_path and snapshot:
         raise ValueError("choose either a project or a snapshot")
     project = Project.load(project_path) if project_path else None
-    with policy.mount("offline" if snapshot else opts.mode, project) as effective:
+    with policy.mount("offline" if snapshot or opts.workspace else opts.mode, project) as effective:
         mode = effective.mode
     # Validate every peer before discovery, namespace probing or mountpoint creation.
     used = {"core"}
@@ -170,8 +171,10 @@ def run(argv, prefix):
         core.extend(("--project", str(opts.project.resolve())))
     if opts.snapshot:
         core.extend(("--snapshot", str(opts.snapshot.resolve())))
+    if opts.workspace:
+        core.extend(("--workspace", str(opts.workspace.resolve())))
     budget, nodes = opts.catalog_budget_mib, opts.max_nodes
-    if not (project_path or snapshot) and (CONFIG.data_dir / "gene-catalog/active.json").is_file():
+    if not (project_path or snapshot or opts.workspace) and (CONFIG.data_dir / "gene-catalog/active.json").is_file():
         budget = budget or 256
         nodes = nodes or (524288 if peers else 262144)
     limits = []

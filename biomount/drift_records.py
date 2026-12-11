@@ -87,6 +87,9 @@ class Record:
                         accession = chromosome(self.side.assembly, chrom).accession
                         ref = f"{accession}:{pos-1}:{deleted}:{inserted}"
             return ident.get("vrs_id"), ref
+        if self.kind == "spatial":
+            physical = (ident["section_namespace"], ident["section_accession"]) if "section_accession" in ident else None
+            return physical, (self.side.spec.get("name"), self.key)
         return self.key, None
 
     @cached_property
@@ -234,7 +237,7 @@ class Side:
             kind, path = entry["kind"], entry["path"]
             if kind == "releases":
                 continue
-            if kind not in ("gene", "variant", "protein", "literature", "paper"):
+            if kind not in ("gene", "variant", "protein", "literature", "paper", "spatial"):
                 raise ValueError("unrecognized frozen entity type")
             record = Record(self, kind, entry.get("identifier"), path, body(snap, path), i)
             self.records.append(record)
