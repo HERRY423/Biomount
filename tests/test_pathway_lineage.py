@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from pathlib import Path
 
 import pytest
 
@@ -299,6 +300,7 @@ def test_local_coverage_and_reordered_rows(study):
 
 
 def test_private_row_citations_and_pages(study):
+    from biomount import impact_bundle
     root, _ = study
     reads = register(study, private=True)
     assert "Alpha" not in reads.path.read_text() and TERM not in reads.path.read_text()
@@ -313,6 +315,12 @@ def test_private_row_citations_and_pages(study):
     p = plan(result)
     step = next(k for k, s in p["steps"].items() if s["evidence"][0].get("reason") == "predicate changed")
     assert workflow.extract(result.inner, p, step)["observations"][0]["value"] == "recorded"
+    package = root.parent / "private"
+    exported = impact_bundle.export("demo", package, include_artifacts=True)
+    query = impact_bundle.verify(package, exported["bundle_id"], output="figure-2a.svg")
+    hit, = query["events"][0]["matches"]
+    assert hit["detail"].startswith("review/by-output/")
+    assert "figure-2a" not in json.dumps(hit) + (package / "README.md").read_text()
 
 
 def test_receipts_never_splice_ranges_across_rows_or_columns(study):
@@ -354,7 +362,8 @@ def test_unrelated_event_preserves_pending_candidate_identical_to_fresh_freeze(s
     assert second.manifest["event_material"] == 0 and second.manifest["tracking"] == first.manifest["tracking"]
 
 
-def test_returned_outputs_bound_to_exact_event_and_portable_receipt(study, tmp_path):
+def test_returned_outputs_bound_to_exact_event_and_portable_receipt(study, tmp_path, monkeypatch, capsys):
+    from biomount.__main__ import main
     from biomount import impact_bundle, workflow_runs
     root, _ = study
     register(study)
@@ -383,6 +392,19 @@ def test_returned_outputs_bound_to_exact_event_and_portable_receipt(study, tmp_p
     package = tmp_path / "offline"
     exported = impact_bundle.export("demo", package, include_artifacts=True, run=[run])
     assert exported["runs"] == {info["id"]: view.id}
+    index = (package / "README.md").read_text()
+    assert "(artifacts/figure-2a.svg)" in index
+    assert f'(runs/{info["id"]}/outputs/figure/figure-2a.svg)' in index
+    with monkeypatch.context() as m:
+        m.setattr(CONFIG, "data_dir", tmp_path / "no-registry")
+        for kind, label in (("claim", "figure-2a"), ("output", "figure-2a.svg")):
+            assert main(["impact", "trace", "--bundle", str(package), "--expect", exported["bundle_id"],
+                         "--" + kind, label]) == 0
+            entry, = json.loads(capsys.readouterr().out)["events"]
+            row, = entry["matches"]
+            assert row["detail"] == f"review/by-{kind}/{label}.md"
+            assert (Path(entry["directory"]) / row["detail"]).is_file()
+        assert not CONFIG.data_dir.exists()
     (run / "outputs/figure/figure-2a.svg").write_bytes(b"altered")
     with pytest.raises(ValueError, match="output digests"):
         workflow_runs.verify(view.inner, run)

@@ -2,6 +2,7 @@
 
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 from . import impact, review
 from .impact_storage import Payloads
@@ -19,7 +20,7 @@ def _outputs(reg):
     return {path: sha for step in reg["bindings"].values() for path, sha in step["outputs"].items()}
 
 
-def _index(result, artifacts, runs):
+def _index(result, artifacts, runs, files):
     lines = ["# 研究证据移交包", "",
              "本包保存登记基线、选中证据、版本事件及每次比较的结果。请在本地复核后再使用。", "",
              "[起始快照](baseline/evidence.json) · [版本记录](journal.json) · [登记依赖](registration.json)", "",
@@ -28,12 +29,26 @@ def _index(result, artifacts, runs):
              "重放不执行外部软件，不重新拟合模型。", ""]
     if result["contains_sample_data"]:
         lines += ["**内含样本数据，请限定访问范围。**", ""]
+    elif artifacts:
+        lines += ["## 登记原件", ""]
+        for path in sorted(artifacts):
+            lines.append(f"- [查看原件](artifacts/{quote(path)}) · {review._md(path, 240)}")
+        lines.append("")
+    lines += ["## 版本变化与运行回执", ""]
     for item in result["events"]:
         path = Path(item["directory"]).name
         lines.append(f'- [第 {item["sequence"]} 次切换](events/{path}/README.md) · {review._md(item["dataset"])}'
                      f' · {item["affected_claims"]} 条结论和 {item["affected_outputs"]} 个产物待处理')
+        if "tracking" in item:
+            lines.append(f'  - [结论与产物索引](events/{path}/review/index.tsv) · '
+                         f'[待解决项](events/{path}/review/unresolved.tsv)（{item["unresolved"]} 项）')
         for ident in sorted(k for k, v in runs.items() if v == item["impact_id"]):
             lines.append(f'  - [执行步骤](runs/{ident}/steps.tsv) · [运行回执与退出码](runs/{ident}/run.json)')
+            if not result["contains_sample_data"]:
+                prefix = f"runs/{ident}/outputs/"
+                for name in sorted(k for k in files if k.startswith(prefix)):
+                    step, _, label = name[len(prefix):].partition("/")
+                    lines.append(f"  - [查看返回产物]({quote(name)}) · {review._md(step)} · {review._md(label, 240)}")
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -110,7 +125,7 @@ def export(name, out, include_artifacts=False, run=()):
             for path in ("run.json", *record["files"]):
                 write(f"runs/{ident}/{path}", safe_path(source, path).read_bytes())
         write("journal.json", json_bytes(history))
-        write("README.md", _index(result, outputs, runs))
+        write("README.md", _index(result, outputs, runs, files))
         bundle = impact._seal({"format": FORMAT, "files": files, "subscription": reg["id"], "head": result["head"],
                                "contains_sample_data": result["contains_sample_data"], "artifacts": outputs, "runs": runs})
         atomic_json(stage / "bundle.json", bundle)
@@ -122,7 +137,9 @@ def export(name, out, include_artifacts=False, run=()):
             "files": len(files), "artifacts": len(outputs), "runs": runs, "contains_sample_data": result["contains_sample_data"]}
 
 
-def verify(directory, expect=None):
+def verify(directory, expect=None, *, claim=None, output=None):
+    if claim is not None and output is not None:
+        raise ValueError("choose one claim or output to trace")
     root = Path(directory).resolve()
     bundle = impact._open(safe_path(root, "bundle.json"), FORMAT)
     if expect is not None and expect != bundle["id"]:
@@ -147,7 +164,7 @@ def verify(directory, expect=None):
     history = impact._json(root / "journal.json")
     if not isinstance(history, list) or (reg["start"] and (not history or history[0]["event_id"] != reg["start"])):
         raise ValueError("unexpected starting activation in bundle")
-    result = impact._walk(root, history, replay=True, expect=bundle["head"])
+    result = impact._walk(root, history, replay=True, expect=bundle["head"], claim=claim, output=output)
     artifacts = bundle["artifacts"]
     if artifacts and (not reg["external"] or artifacts != _outputs(reg)):
         raise ValueError("bundle contains unregistered artifacts")
@@ -156,7 +173,7 @@ def verify(directory, expect=None):
             raise ValueError("bundle artifact differs from the registered baseline")
     runs = bundle.get("runs", {})
     if (bundle["contains_sample_data"] != result["contains_sample_data"]
-            or files["README.md"] != digest(_index(result, artifacts, runs))):
+            or files["README.md"] != digest(_index(result, artifacts, runs, files))):
         raise ValueError("bundle index or privacy marker mismatch")
     allowed = {"README.md", "journal.json"} | {"artifacts/" + p for p in artifacts}
     for ident, event_id in runs.items():

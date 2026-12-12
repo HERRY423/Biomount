@@ -352,7 +352,7 @@ def _check(root, reg, baseline, previous, steps, event, parent, dest, replay):
     return receipt
 
 
-def _trace(dest, baseline, claim, output):
+def _trace(dest, baseline, claim, output, *, indexed):
     field, key, file = ("claim", claim, "claims.tsv") if claim else ("output", output, "artifacts.tsv")
     private = baseline.contains_sample_data
     labels = {impact_report._label(key, private)}
@@ -360,8 +360,16 @@ def _trace(dest, baseline, claim, output):
         for i, c in enumerate(_json(baseline.root / "project.json").get("claims", []), 1):
             if c["id"] == claim:
                 labels.add(f"claim-{i}")
-    table = csv.DictReader(io.StringIO((dest / file).read_text(encoding="utf-8")), delimiter="\t")
-    return [r for r in table if r[field] in labels]
+
+    def rows(path):
+        return csv.DictReader(io.StringIO(safe_path(dest, path).read_text(encoding="utf-8")), delimiter="\t")
+
+    matches = [r for r in rows(file) if r[field] in labels]
+    if indexed and matches:
+        pages = {(r["label"], r["step"]): r["detail"] for r in rows("review/index.tsv") if r["kind"] == field}
+        for row in matches:
+            row["detail"] = pages[row[field], row["step"]]
+    return matches
 
 
 def process(name, *, sync=False, replay=False, expect=None, claim=None, output=None):
@@ -424,7 +432,7 @@ def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, ou
             payloads.remember(previous)
         result = {**summary, "impact_id": parent, "directory": str(dest)}
         if claim or output:
-            result["matches"] = _trace(dest, baseline, claim, output)
+            result["matches"] = _trace(dest, baseline, claim, output, indexed="tracking" in summary)
         history.append(result)
     if existing:
         raise ValueError("unlinked impact events or activation rollback")
@@ -489,7 +497,10 @@ def command(argv):
     export.add_argument("--include-artifacts", action="store_true", help="also copy verified external baseline output files")
     export.add_argument("--run", action="append", type=Path, default=[], help="include this verified event run and its outputs")
     trace = sub.add_parser("trace")
-    trace.add_argument("--name", required=True)
+    locations = trace.add_mutually_exclusive_group(required=True)
+    locations.add_argument("--name")
+    locations.add_argument("--bundle", type=Path, help="verify and trace a received handoff offline")
+    trace.add_argument("--expect", help="expected subscription head or bundle digest")
     filt = trace.add_mutually_exclusive_group()
     filt.add_argument("--claim")
     filt.add_argument("--output")
@@ -505,9 +516,9 @@ def command(argv):
     elif verb == "export":
         from .impact_bundle import export
         result = export(**args)
-    elif verb == "verify" and bundle:
+    elif bundle:
         from .impact_bundle import verify
-        result = verify(bundle, expect=args["expect"])
+        result = verify(bundle, expect=args["expect"], claim=args.get("claim"), output=args.get("output"))
     else:
         result = process(**args, sync=verb == "sync", replay=verb == "verify")
     print(json.dumps(result, indent=2, ensure_ascii=False))
