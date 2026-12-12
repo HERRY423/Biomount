@@ -135,11 +135,18 @@ class ReadSet:
                 raise ValueError("citation requires a complete delivered selection")
         return value
 
-    def verified(self, data=None):
+    def verified(self, data=None, *, require=()):
         raw = json.loads(self.path.read_bytes() if data is None else data)
+        required = {claim_id(key) for key in require}
         if isinstance(raw, dict) and raw.get("format") == "biomount.model-read-set.v1":
-            return model_citations(self.snapshot, raw, private=self.private)
-        return self.validate(self.load(raw))
+            value = model_citations(self.snapshot, raw, private=self.private, required=required)
+        else:
+            value = self.validate(self.load(raw))
+        missing = required - value["citations"].keys()
+        if missing:
+            # Do not print potentially sensitive claim labels to shared CI logs.
+            raise ValueError(f"{len(missing)} required claims lack complete delivered citations")
+        return value
 
     @staticmethod
     def complete(selections):
@@ -181,7 +188,7 @@ class ReadSet:
         self.edit(add)
 
 
-def model_citations(snapshot, receipt, *, private=False):
+def model_citations(snapshot, receipt, *, private=False, required=()):
     """Bind benchmark client acknowledgements (Unicode spans) back to exact frozen bytes."""
     if receipt.get("snapshot_id") != snapshot.id or receipt.get("offset_unit") != "unicode_codepoint":
         raise ValueError("model receipt does not match snapshot or offset unit")
@@ -208,6 +215,8 @@ def model_citations(snapshot, receipt, *, private=False):
     for row in receipt["cited"]:
         path = row["path"]
         if row.get("supported") is not True or path not in snapshot.manifest["evidence"]:
+            if row.get("field") in required:
+                raise ValueError("required claim includes an unsupported model citation")
             continue
         raw = snapshot.read(path)[1]
         covered = 0
@@ -281,6 +290,11 @@ def command(argv):
             p.add_argument("--end", type=int)
         if verb == "cite":
             p.add_argument("--claim", required=True)
+        if verb == "verify-reads":
+            p.add_argument("--require-claim", action="append", default=[], metavar="ID",
+                           help="require a complete delivered citation for this claim (repeatable)")
+            p.add_argument("--require-claims-from", type=Path, metavar="DEPENDENCIES",
+                           help="require all declared and referenced claims in a workflow specification")
     args = parser.parse_args(argv)
     if args.workspace:
         reads = _workspace_selection(args)
@@ -303,6 +317,16 @@ def command(argv):
         reads.cite(args.path, args.pointer, args.claim, row=args.row, column=args.column)
     else:
         data = reads.path.read_bytes()
-        reads.verified(data)
+        required = set(args.require_claim)
+        if args.require_claims_from:
+            from .workflow import declared_claims
+            claims = declared_claims(json.loads(args.require_claims_from.read_bytes()))
+            if not claims:
+                raise ValueError("no claims in the supplied dependency file")
+            required.update(claims)
+        try:
+            reads.verified(data, require=required)
+        except (KeyError, TypeError, AttributeError, RecursionError) as exc:
+            raise ValueError("malformed delivery receipt") from exc
         print(digest(data))
     return 0

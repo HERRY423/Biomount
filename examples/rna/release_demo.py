@@ -181,7 +181,11 @@ def prepare(work):
     evidence = ["--snapshot", base, "--read-set", work / "reads.json", STUDY + "gsea.tsv",
                 "--row", json.dumps({"cell_type": "Alpha", "pathway": TERM}), "--column", "q_value"]
     q = cli("evidence", "read", *evidence)
-    cli("evidence", "cite", *evidence, "--claim", "figure-2a")
+    for claim in ("figure-2a", "exploratory"):
+        cli("evidence", "cite", *evidence, "--claim", claim)
+    subprocess.run([sys.executable, "-m", "biomount", "evidence", "verify-reads", "--snapshot", base,
+                    "--read-set", work / "reads.json", "--require-claims-from", root / "dependencies.json"],
+                   env=env, stdout=subprocess.DEVNULL, check=True)
     figure(root / "figure-2a.svg", q)
     cli("impact", "register", "--name", "release", "--snapshot", base, "--artifacts-root", root,
         "--read-set", work / "reads.json", "--dependencies", root / "dependencies.json")

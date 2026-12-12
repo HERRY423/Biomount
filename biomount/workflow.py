@@ -28,7 +28,16 @@ def _step_id(name):
     return name
 
 
+def declared_claims(spec):
+    """Return both explicit conclusions and claim-based inputs, after schema validation."""
+    return _declarations(spec)[1]
+
+
 def _table(spec):
+    return _declarations(spec)[0]
+
+
+def _declarations(spec):
     if not isinstance(spec, dict) or set(spec) != {"format", "steps"} or spec["format"] != DEPENDENCIES or not isinstance(spec["steps"], list):
         raise ValueError(f"expected {DEPENDENCIES}")
     table, declared, illustrated = {}, set(), set()
@@ -61,7 +70,7 @@ def _table(spec):
         raise ValueError("illustrates refers to an undeclared workflow claim")
     if not table or any(parent not in table for _, after in table.values() for parent in after):
         raise ValueError("workflow is empty or refers to an unknown parent step")
-    return table
+    return table, declared
 
 
 def pointer_pair(before, after, pointer):
