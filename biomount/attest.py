@@ -16,7 +16,8 @@ from .snapshots import Snapshot, digest, safe_path
 
 NAMESPACE = "biomount-evidence-v1"
 FORMAT = "biomount.attestation.v1"
-MANIFESTS = {"manifest.json": "snapshot", "workspace.json": "workspace", "bundle.json": "bundle"}
+MANIFESTS = {"manifest.json": "snapshot", "workspace.json": "workspace", "bundle.json": "bundle",
+             "feed.json": "drift-feed"}
 
 
 def _external(root, path):
@@ -31,12 +32,16 @@ def _subject(root, expected=None, trace=None):
 
     found = [name for name in MANIFESTS if (root / name).is_file()]
     if len(found) != 1:
-        raise ValueError("expected one snapshot, workspace or impact bundle")
+        raise ValueError("expected one snapshot, workspace, drift feed or impact bundle")
     for path in root.rglob("*"):
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise ValueError("unexpected symlink or special file in evidence")
     (name,) = found
     manifest = safe_path(root, name)
+    if name == "feed.json":
+        from . import advisory
+        if manifest.stat().st_size > advisory.LIMIT:
+            raise ValueError("public feed exceeds size limit")
     data = manifest.read_bytes()
     kind = MANIFESTS[name]
     report = None
@@ -44,6 +49,8 @@ def _subject(root, expected=None, trace=None):
         raise ValueError("expected a signed impact bundle")
     if kind == "snapshot":
         ident = Snapshot(root, expected).verify()
+    elif kind == "drift-feed":
+        ident = advisory.verify(root, expected)["feed_id"]
     elif kind == "workspace":
         view = workspace.Workspace(root, expected)
         view.verify(replay=True)

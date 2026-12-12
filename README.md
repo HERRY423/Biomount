@@ -333,6 +333,18 @@ python -m biomount --mode offline impact verify --bundle "$work/release/handoff"
 
 每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](docs/impact.md)。
 
+### 用公共变更公告检查私有研究
+
+在接收端运行 `biomount advisory install`，用可信签名或独立取得的摘要核验公告。`biomount audit advisories --stream clinvar --all` 离线检查已登记的基线、引用、结论和产物。普通挂载的 `resources/bio/drift/` 只提供已安装的公共数据。开启 `--live` 可跟踪本地导入，研究信息保留在接收端。
+
+~~~bash
+work=$(mktemp -d)
+python examples/public-drift/demo.py --work "$work/case"
+cat "$work/case/recipient/review/README.md"
+~~~
+
+[公共监测和离线审计指南](docs/advisories.md) 介绍每周固定面板、人工审阅与签名、同一 VCV 跨切片核对、草稿及注释 VCF 的标识检查。示例使用历史数据和模拟的私有项目。
+
 ## 从联邦探索到每周离线复查
 
 在开放的 `wide` 环境检索公开基因、论文、试验或药物，保存完整 JSON 结果。将响应带入本地，按来源和 JSON Pointer 选择候选。项目导入会在离线模式核对变异参考组装和 REF，将同一等位基因归并到 VRS 2.0 身份，并记录每个选择或未解决的原因。样本关联的探索文件应保存在项目的受控目录中。

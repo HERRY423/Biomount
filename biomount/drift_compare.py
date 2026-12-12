@@ -33,6 +33,15 @@ def field(pair, rule, name, a, b, *, status="CHANGED", ordered=False, **context)
         pair.emit(rule, name, a, b, status=status, direction=direction(a, b) if ordered else "lateral", **context)
 
 
+def classification_change(prev, now):
+    """Compare two distinct, known germline categories on the same ordinal scale."""
+    if "conflicting" in (prev, now):
+        return "clinvar.classification.conflict", "CONTRADICTED" if now == "conflicting" else "CHANGED", "lateral"
+    x, y = RANK[prev], RANK[now]
+    trend = "up" if x[1] < y[0] else "down" if x[0] > y[1] else "lateral"
+    return "clinvar.classification.cross_category", "CHANGED", trend
+
+
 def _classifications(pair, old, new):
     context = {"variation_id": old["variation_id"]}
     if old["variation_id"] != new["variation_id"]:
@@ -46,13 +55,9 @@ def _classifications(pair, old, new):
                   status="NOT_COMPARABLE", reason="classification is missing or outside the supported germline scale", **context)
     elif prev == now:
         pair.emit(rule, "clinvar.classification", prev, now, **context)
-    elif "conflicting" in (prev, now):
-        pair.emit("clinvar.classification.conflict", "clinvar.classification", prev, now,
-                  status="CONTRADICTED" if now == "conflicting" else "CHANGED", direction="lateral", **context)
     else:
-        x, y = RANK[prev], RANK[now]
-        trend = "up" if x[1] < y[0] else "down" if x[0] > y[1] else "lateral"
-        pair.emit(rule, "clinvar.classification", prev, now, status="CHANGED", direction=trend, **context)
+        rule, status, trend = classification_change(prev, now)
+        pair.emit(rule, "clinvar.classification", prev, now, status=status, direction=trend, **context)
     for key, rule, name in (("stars", "clinvar.review.stars", "clinvar.review_status"),
                             ("submitters", "clinvar.submitters", "clinvar.submitters"),
                             ("last_evaluated", "clinvar.last_evaluated", "clinvar.last_evaluated")):

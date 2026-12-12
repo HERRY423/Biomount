@@ -152,17 +152,12 @@ def _comparable(a, b, cell, field, left, right, path, now):
     return selected(a, left, path) == selected(b, right, now)
 
 
-class Comparison:
-    def __init__(self, workspace, reads):
-        self.report = workspace.verify(replay=True)
-        self.baseline, self.current = (workspace.snapshots[k] for k in ("baseline", "current"))
-        self.reads = (ReadSet(self.baseline, reads, private=self.report["contains_sample_data"])
-                      if reads is not None else None)
+class Selectors:
+    """Resolve dependencies against one baseline, including delivered citations."""
+    def __init__(self, baseline, reads, *, private=False):
+        self.baseline = baseline
+        self.reads = ReadSet(baseline, reads, private=private) if reads is not None else None
         self.readset = self.reads.verified() if self.reads else {}
-        self.by_record = defaultdict(list)
-        for i, row in enumerate(self.report["items"]):
-            if row["baseline_ref"]:
-                self.by_record[row["baseline_ref"]["record"]].append(i)
         self.entities = defaultdict(list)
         for path, identity in self.baseline.manifest.get("entities", {}).items():
             for key, value in identity.items():
@@ -228,6 +223,17 @@ class Comparison:
         if not isinstance(path, str):
             raise ValueError("dependency record must be a path")
         return [(path, dep.get("pointer"))]
+
+
+class Comparison(Selectors):
+    def __init__(self, workspace, reads):
+        self.report = workspace.verify(replay=True)
+        baseline, self.current = (workspace.snapshots[k] for k in ("baseline", "current"))
+        super().__init__(baseline, reads, private=self.report["contains_sample_data"])
+        self.by_record = defaultdict(list)
+        for i, row in enumerate(self.report["items"]):
+            if row["baseline_ref"]:
+                self.by_record[row["baseline_ref"]["record"]].append(i)
 
     def assess(self, dep, path, pointer):
         result = {"field": dep["field"], "action": "review", "items": []}
@@ -393,12 +399,16 @@ def execution_groups(steps):
     return list(groups.values())
 
 
-def plan(workspace, spec, reads=None):
-    table = _table(spec)
+def step_order(table):
     try:
-        order = list(TopologicalSorter({k: table[k][1] for k in sorted(table)}).static_order())
+        return list(TopologicalSorter({k: table[k][1] for k in sorted(table)}).static_order())
     except CycleError as exc:
         raise ValueError("workflow dependencies contain a cycle") from exc
+
+
+def plan(workspace, spec, reads=None):
+    table = _table(spec)
+    order = step_order(table)
     comparison = Comparison(workspace, reads)
     steps, citations = {}, {}
     for name in order:

@@ -314,6 +314,7 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
 
 
 def serve_stdio(*, snapshot=None, project=None, live=False) -> None:
+    from . import advisory_store
     from .local import catalog, pin_sources
     from contextlib import nullcontext
     if snapshot and live:
@@ -321,7 +322,8 @@ def serve_stdio(*, snapshot=None, project=None, live=False) -> None:
     sources = nullcontext()
     if not snapshot:
         sources = catalog.pin(follow_updates=True) if live else pin_sources(("GRCh37", "GRCh38"))
-    with policy.mount(project=project), sources:
+    feeds = nullcontext() if snapshot or project or live else advisory_store.pin()
+    with policy.mount(project=project), sources, feeds:
         _serve(snapshot, project)
 
 

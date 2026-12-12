@@ -378,7 +378,8 @@ def process(name, *, sync=False, replay=False, expect=None, claim=None, output=N
         return _walk(root, updates.history(), sync=sync, replay=replay, expect=expect, claim=claim, output=output)
 
 
-def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, output=None):
+def registered_baseline(root):
+    """Verify the immutable subscription inputs without advancing any local activation."""
     reg = _open(root / "registration.json", "biomount.subscription.v1")
     baseline = Snapshot(safe_path(root, "baseline"), reg["baseline"])
     baseline.verify()
@@ -386,6 +387,11 @@ def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, ou
         raise ValueError("subscription privacy marker mismatch")
     if reg["readset_sha256"] and _file(root, "reads.json") != reg["readset_sha256"]:
         raise ValueError("baseline citation digest mismatch")
+    return reg, baseline
+
+
+def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, output=None):
+    reg, baseline = registered_baseline(root)
     if reg["start"]:
         index = next((i for i, e in enumerate(events) if e["event_id"] == reg["start"]), None)
         if index is None:

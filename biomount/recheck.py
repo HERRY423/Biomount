@@ -97,7 +97,8 @@ def markdown(report):
 
 def _safe_output(out):
     for parent in (out, *out.parents):
-        for name, format_name in (("manifest.json", "snapshot"), ("workspace.json", "workspace")):
+        for name, format_name in (("manifest.json", "snapshot"), ("workspace.json", "workspace"),
+                                  ("feed.json", "drift-feed")):
             path = parent / name
             if path.is_file():
                 try:

@@ -753,3 +753,63 @@ def test_review_exposes_legacy_extract_as_source_not_inline_column(tmp_path):
     assert main(["evidence", "read", "--workspace", str(view.root), "--side", "baseline", "--item", item["item"],
                  "--read-set", str(tmp_path / "legacy-reads.json")]) != 0
     assert not (tmp_path / "legacy-reads.json").exists()
+
+
+def test_advisory_identity_uses_stable_aliases_and_local_drift_rules(tmp_path):
+    from biomount import advisory, workflow
+    from biomount.advisory_audit import Index
+
+    def snapshot(symbol, tx, version):
+        def acquire(*_):
+            data = mock_gene(symbol, tx, 1, version)
+            data["gene"]["ensembl_gene_id"] = "ENSG00000000001.3"
+            return data
+        return capture(tmp_path, project(), acquire)
+
+    a, b = snapshot("OLD", "ENST123.1", "v1"), snapshot("NEW", "ENST456.2", "v2")
+    feed = advisory.build(a, b, "identity", "2026-12-01", public=True)
+    assert len(feed["advisories"]) == 2
+    for item in feed["advisories"]:
+        assert {p["package"]["name"] for p in item["affected"]} == {"HGNC:1", "ENSG00000000001"}
+        assert item["database_specific"]["severity"] == "REVIEW"
+    graph = {"format": workflow.DEPENDENCIES, "steps": [{"id": "transcript", "depends": [
+        {"entity": {"hgnc_id": "HGNC:1"}, "field": "mane.select", "material_only": True}]}]}
+    results = Index(feed).scan(a, graph, labels=True)
+    assert {f["field"]: f["steps"] for f in results["findings"]} == {
+        "gene.symbol": [], "mane.select": ["transcript"]}
+    assert not Index(feed).scan(b, graph)["findings"]
+
+
+def test_advisory_gnomad_context_and_private_thresholds(tmp_path):
+    from biomount import advisory, workflow
+    from biomount.advisory_audit import Index
+
+    vrs = "ga4gh:VA." + "a"*32
+
+    def snapshot(release, ac, an, *, private=False, dataset="gnomad_r4"):
+        data = variant(af=ac/an, dataset=dataset)
+        data["results"][0]["vrs_id"] = vrs
+        data["population_frequency"]["exome"].update(ac=ac, an=an, filters=[])
+        data["population_frequency"]["gnomad_sites_release"] = release
+        opts = {"sample_derived": ["variants"], "frequency_thresholds": {"default": {"BA1": .015}}} if private else {}
+        p = project(genes=[], variants=["11-5227002-T-A"], **opts)
+        return capture(tmp_path, p, lambda *_: data)
+
+    a = snapshot("v1", 10, 1000)
+    private = snapshot("v1", 10, 1000, private=True)
+    dep = {"entity": {"vrs_id": vrs}, "field": "gnomad.af", "stratum": "exome"}
+    graph = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "context", "depends": [dep]},
+        {"id": "raw", "depends": [{**dep, "value_only": True}]},
+        {"id": "genome", "depends": [{**dep, "stratum": "genome"}]}]}
+    feed = advisory.build(a, snapshot("v2", 20, 2000), "pop", "2026-12-01", public=True)
+    item, = feed["advisories"]
+    assert item["database_specific"]["after"]["an"] == 2000
+    finding, = Index(feed).scan(private, graph, labels=True)["findings"]
+    assert finding["field"] == "gnomad.af.context" and finding["steps"] == ["context"]
+    assert not Index(feed).scan(snapshot("v1", 10, 1000, dataset="gnomad_r4_non_ukb"))["findings"]
+    feed = advisory.build(a, snapshot("v3", 20, 1000), "pop", "2026-12-02", public=True)
+    result = Index(feed).scan(private, graph, labels=True)
+    raw, = [f for f in result["findings"] if f["field"] == "gnomad.af"]
+    assert raw["material"] and set(raw["steps"]) == {"context", "raw"}
+    assert ".015" not in json.dumps(feed)

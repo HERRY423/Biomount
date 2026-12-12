@@ -112,8 +112,28 @@ def install_catalog(work, env, tag):
         subprocess.run([*data, *args], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, check=True, timeout=20)
 
 
+def install_drift(work, env, day):
+    cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
+
+    def run(*args):
+        return json.loads(subprocess.check_output([*cli, *args], cwd=ROOT, env=env, timeout=20))
+
+    saved = work / "reference.json"
+    if not saved.exists():
+        saved.write_text(json.dumps(run("freeze", "--genes", "HBB", "--store", work / "old-panel")))
+    baseline = json.loads(saved.read_text())["directory"]
+    current = run("freeze", "--genes", "HBB", "--store", work / "new-panel")["directory"]
+    directory = work / day
+    feed = run("advisory", "build", "--baseline", baseline, "--current", current, "--out", directory,
+               "--public", "--observed", day, "--stream", "panel")
+    return run("advisory", "install", directory, "--stream", "panel", "--expect", feed["feed_id"])
+
+
 def check_release_switch(work, env, mount, mode):
     base = mount / "resources/bio"
+    stream = base / "drift/panel/latest.json"
+    old_feed = json.loads(stream.read_bytes())
+    assert old_feed["observed"] == "2026-12-01"
     gene = base / "gene/HBB/record.json"
     # Cover a second open after subscription negotiation and a cache larger
     # than the client's set of watched URIs. TP53 is cold until after the switch.
@@ -125,6 +145,14 @@ def check_release_switch(work, env, mount, mode):
     with gene.open("rb") as handle:
         assert handle.read() == before
         install_catalog(work, env, "new")
+        update = install_drift(work, env, "2026-12-08")
+        target = old_feed if mode == "pinned" else update
+        end = time.monotonic() + 5
+        while json.loads(stream.read_bytes())["feed_id"] != target["feed_id"]:
+            if time.monotonic() > end:
+                raise AssertionError("incorrect public advisory stream selection")
+            time.sleep(.1)
+        assert json.loads((stream.parent / "2026-W49.json").read_bytes()) == old_feed
         selected = "old" if mode == "pinned" else "new"
         def read_symbol(symbol):
             raw = (base / f"gene/{symbol}/record.json").read_bytes()
@@ -144,7 +172,7 @@ def check_release_switch(work, env, mount, mode):
         subprocess.run([*data, *args], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, check=True, timeout=20)
     assert gene.read_bytes() == before
     assert json.loads((base / "about/status.json").read_bytes())["release_selection"]["datasets"] == {"hgnc": "old"}
-    print(f"Verified {mode} release selection across concurrent reads, open handles, status, tools and rollback.")
+    print(f"Verified {mode} releases and public drift across concurrent reads, open handles, status, tools and rollback.")
 
 
 def check_spatial(mount, env):
@@ -256,6 +284,7 @@ def smoke(literature=False, federation=False, workspace_view=False, release_mode
         if release_mode:
             env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
             install_catalog(work, env, "old")
+            install_drift(work, env, "2026-12-01")
             command = [sys.executable, "-m", "biomount", "--mode", "offline", "mount", str(mount)]
             if release_mode == "live":
                 command.append("--live")

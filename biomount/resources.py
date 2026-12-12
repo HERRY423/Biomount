@@ -73,6 +73,7 @@ def list_resources(project=None) -> list[dict]:
 
 
 def _base_resources():
+    from . import advisory_store
     return [
         {"uri": "bio://about/README.md", "name": "About this mount", "mimeType": "text/markdown",
          "description": "How to use the biomount filesystem (tools, resources, skills, PENDING retries).",
@@ -83,7 +84,7 @@ def _base_resources():
          "description": "Selected local gene catalog sources or live upstream release information."},
         {"uri": "bio://panel/genes.tsv", "name": "Gene panel", "mimeType": "text/tab-separated-values",
          "description": "Genes projected under resources/bio/gene/.", "size": len(_panel_tsv().encode())},
-    ]
+    ] + advisory_store.resources()
 
 
 def _panel_resources():
@@ -131,6 +132,10 @@ TEMPLATES = [
 def resource_kind(uri, project=None):
     """Classify a successfully read or explicitly subscribed URI in this mount."""
     from .local import catalog
+    if uri.startswith("bio://drift/"):
+        if re.search(r"/[0-9a-f]{64}\.json$", uri):
+            return "immutable"
+        return uri
     if uri.startswith("skill://") or uri in ("bio://about/README.md", "bio://panel/genes.tsv"):
         return "immutable"
     if uri == "bio://about/status.json" or (project and uri == project.prefix + "status.json"):
@@ -161,6 +166,15 @@ def resource_kind(uri, project=None):
 
 def subscribable(uri, project):
     from .local import catalog
+    if uri.startswith("bio://drift/"):
+        if project is not None:
+            return False
+        from . import advisory_store
+        try:
+            advisory_store.token(uri)
+        except (ValueError, OSError):
+            return False
+        return True
     if uri.startswith("skill://"):
         return any(f["uri"] == uri for skill in SKILLS for f in skill["files"])
     if project:
@@ -175,7 +189,7 @@ def subscribable(uri, project):
 
 
 def ttl_ms(kind):
-    if kind in ("status", "live"):
+    if kind in ("status", "live") or kind.startswith("bio://drift/"):
         return 0
     return 86_400_000 if kind == "immutable" else 5_000
 
@@ -183,6 +197,9 @@ def ttl_ms(kind):
 def change_token(kind, project):
     """Observe only local state; a subscription must never fetch the subscribed resource."""
     from .local.vep import worker_status
+    if kind.startswith("bio://drift/"):
+        from . import advisory_store
+        return advisory_store.token(kind)
 
     def stamp(path):
         try:
@@ -213,6 +230,12 @@ def change_token(kind, project):
 
 def read_resource(uri: str, ctx, project=None) -> tuple[str, str]:
     """Return (mimeType, text) for a resource URI."""
+    if uri.startswith("bio://drift/"):
+        from . import advisory_store
+        from .projects import json_bytes
+        if not subscribable(uri, project):
+            raise ResourceNotFound(uri)
+        return "application/json", json_bytes(advisory_store.read(uri)).decode()
     if project is not None and not uri.startswith("skill://"):
         return project.read(project.prefix + "status.json" if uri == "bio://about/status.json" else uri, ctx)
     if uri == "bio://about/README.md":
