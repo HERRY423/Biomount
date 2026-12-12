@@ -10,11 +10,19 @@ import subprocess
 import tempfile
 
 
+def _script(mode):
+    # A change to the Seurat reader must not invalidate a fitted bulk model, or vice versa.
+    package = resources.files("biomount")
+    adapter = "rna_seurat.R" if mode == "seurat" else "rna_native.R"
+    return b"".join(package.joinpath(name).read_bytes().replace(b"\r\n", b"\n")
+                    for name in ("rna_versions.R", adapter))
+
+
 def run(root, mode, *args):
     binary = shutil.which("Rscript")
     if not binary:
         raise ValueError(f"{mode} requires Rscript on PATH")
-    code = resources.files("biomount").joinpath("rna_native.R").read_bytes().replace(b"\r\n", b"\n")
+    code = _script(mode)
     script = root / "adapter.R"
     script.write_bytes(code)
     try:
@@ -27,6 +35,18 @@ def run(root, mode, *args):
         if args[0] == "version":
             raise ValueError(f"Rscript cannot load the requested Bioconductor package {mode}")
         if mode == "seurat":
+            error = root / "seurat-error.txt"
+            if error.exists():
+                message = {
+                    "missing_assay": "requested RNA assay is missing",
+                    "missing_counts": "raw counts layer is missing or empty",
+                    "split_counts": "a single raw counts layer is required, split layers are unsupported",
+                    "cell_identity": "cell identifiers or ordering differ between counts and metadata",
+                    "missing_fields": "one or more requested metadata fields are missing",
+                    "invalid_counts": "counts must be finite nonnegative integers in the R integer range",
+                }.get(error.read_bytes().strip().decode("ascii", errors="replace"))
+                if message:
+                    raise ValueError("Seurat import failed. " + message)
             raise ValueError("Seurat import failed. Check SeuratObject, a single RNA counts layer and metadata columns.")
         raise ValueError(f"{mode} model failed. Check raw counts, residual degrees of freedom and dispersion fit.")
     info = dict(csv.reader((root / "versions.tsv").read_text().splitlines(), delimiter="\t"))

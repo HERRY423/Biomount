@@ -479,7 +479,7 @@ def _readme(report, snapshots, specs, queue, coverage, affected, groups, record)
               f"{counts['VERSION_ONLY']} 项仅版本变化，{counts['UNCHANGED']} 项未变。",
               f"- [覆盖清单](coverage.tsv) 共 {len(coverage)} 项不可比。新增缺失 {gaps['lost']}，两版均缺失 {gaps['missing_both']}，"
               f"新增覆盖 {gaps['gained']}，其他不可比 {gaps['incomparable']}。共同缺失仍会阻止自动复用。",
-              f"- [受影响声明](affected-claims.tsv) " + (f"列出 {claims} 条声明的依赖、动作和原因。" if total
+              "- [受影响声明](affected-claims.tsv) " + (f"列出 {claims} 条声明的依赖、动作和原因。" if total
                                                 else "缺少基线声明，无法判断对具体结论的影响。"),
               f"- [按实体查找](by-entity/index.tsv) 共 {len(groups)} 个实体页面。"
               f"[完整差异](../diff/drift.json) 共 {len(report['items'])} 项，含未变和仅版本变化的证据。", "",

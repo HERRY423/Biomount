@@ -194,6 +194,13 @@ def native(package):
         pytest.skip(f"optional R package {package} unavailable")
 
 
+def test_reader_and_native_fit_code_have_separate_inputs():
+    reader, model = rna_native._script("seurat"), rna_native._script("DESeq2")
+    assert b"LayerData" in reader and b"DESeq2::" not in reader
+    assert b"LayerData" not in model and b"DESeq2::" in model
+    assert model == rna_native._script("edgeR")
+
+
 def test_seurat_object_roundtrip(study):
     native("SeuratObject")
     root, spec = study
@@ -218,10 +225,24 @@ a$sample <- b$sample_id
 a$patient <- s[b$sample_id,"donor_id"]
 a$condition <- s[b$sample_id,"condition"]
 saveRDS(a, "test.rds")
+if (inherits(a[["RNA"]], "Assay5")) {
+    x <- LayerData(a[["RNA"]], layer="counts")
+    a[["RNA"]] <- CreateAssay5Object(data=log1p(x))
+    saveRDS(a, "normalized.rds")
+}
 '''], cwd=root, check=True)
     object_fields(spec, "seurat_rds", "test.rds")
     new = rna.project(spec, root)
     assert old["_tables"] == new["_tables"] and "SeuratObject" in new["input_adapter"]["packages"]
+    spec["object"]["assay"] = "private-label"
+    with pytest.raises(ValueError, match="requested RNA assay is missing") as exc:
+        rna.project(spec, root)
+    assert "private-label" not in str(exc.value)
+    if (root / "normalized.rds").exists():
+        spec["object"]["assay"] = "RNA"
+        spec["files"]["seurat_rds"] = "normalized.rds"
+        with pytest.raises(ValueError, match="raw counts layer is missing"):
+            rna.project(spec, root)
 
 
 @pytest.mark.parametrize("engine", ["edgeR", "DESeq2"])
@@ -230,7 +251,6 @@ def test_native_donor_models_with_batch(study, engine):
     root, spec = study
     rng = random.Random(72001)
     path = root / "cells-counts.tsv"
-    rows = path.read_text().splitlines()
     with path.open("a") as out:
         for i in range(300):
             base = rng.randint(20, 200)
