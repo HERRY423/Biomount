@@ -69,3 +69,22 @@ python examples/rna/public_guards.py --gaf "$src/goa_human.gaf" --seurat "$src/I
 [baron_check.py](baron_check.py) 使用另一研究 [GSE84133](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE84133) 的人胰腺子集，包含 2,142 个细胞、20,125 个特征和 14 种细胞类型。以同一份原始计数构造 H5AD 和 Seurat，对比 16 个视图。用独立的稀疏矩阵乘法核对 966,000 个有测量的值和 161,000 个缺失单元格。`lib1` 与 `lib3` 只作配对技术对照，5 种细胞类型达到供体要求，共 39,745 个组内检验和 9,212 个交互检验。两份单细胞研究都用 NumPy 和 SciPy 独立计算效应、标准误、穷举配对符号置换和 BH，绝对误差限为 10⁻¹⁰。输入子集的参考组装未经独立确认，描述中的 GRCh37 是技术占位，不用于注释映射。
 
 **拒绝无效输入。** [public_guards.py](public_guards.py) 核对历史 GAF 2.1 的 476,228 条可解析记录，索引去重后有 313,934 条，覆盖 17,784 个术语。未声明发布完整性，派生被阻止。另一个对象只有 26,107 × 44,953 的处理后矩阵和空的原始计数槽。导入应明确报告 `raw counts layer is missing or empty`，不能用处理后的值代替。
+
+## 原生方法持续核对
+
+[专用工作流](../../.github/workflows/native-parity.yml)在构建阶段校验固定的 airway、pbmc_small 和 fgsea 源码摘要。实际测试使用只读源码挂载、普通用户和禁用网络的容器。原生测试缺失、跳过或任一对照失败都会使该任务失败。CI 产物只包含汇总指标和版本，不上传矩阵、样本表或 R 对象。
+
+~~~bash
+docker build -t biomount-native tests/native-ci
+report=$(mktemp -d)
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$PWD:/src:ro" -v "$report:/report" biomount-native
+cat "$report/native-parity.json"
+~~~
+
+也可以在已准备的本地环境中运行 `python examples/rna/native_check.py --fgsea --airway airway.RData --pbmc pbmc_small.rda --work 新目录`。参见[核验记录](../../benchmarks/results/native-parity-linux.json)。
+
+- 对 4 对 airway 样本的 22,369 个受检基因，[独立 R 代码](reference.R)重新读取计数和设计表并直接调用 DESeq2、edgeR。按唯一的特征 ID 对齐后，分别核对 log2 倍数变化、统计量、p 和 BH 调整后的 q。要求每列最大绝对误差小于 10⁻⁸，Pearson 相关系数至少 0.999999。该对照检查接口和结果传递的一致性，未比较两种模型之间的优劣。
+- 在同一批受检特征上分别用 Wald 统计量和带符号的 QL F 平方根排序。在 edgeR 4.4.2 的这份数据里，1 行 F 约为 −1.7×10⁻⁷ 且 p 为 1。保留原差异表，仅在构建排序时将这类行记为零，并在组内记录 `negative_f_zero_rank`。若 F 为负而 p 小于 1 则停止核对。
+- 每个排序使用相同的 64 个合成集合，[fgsea 参考程序](fgsea_reference.R)独立排序并调用 `calcGseaStat`。要求加权 ES 最大绝对误差小于 10⁻¹⁰、前缘成员完全相同，且覆盖两个方向。对照未比较 fgsea 的 NES、p 和 q，Biomount 的匹配大小抽样与 fgsea 的零分布不同。
+- PBMC 只用于核对接入和汇总。AnnData 与 Seurat 导入各自生成的 16 个视图均须与 MEX 逐表一致。

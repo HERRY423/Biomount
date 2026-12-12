@@ -1,0 +1,26 @@
+name: Native RNA parity
+on: [pull_request, push]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Bioconductor reference and verify public fixture digests
+        run: docker build -t biomount-native tests/native-ci
+      - name: Require native tests and compare independent fits with networking disabled
+        run: |
+          mkdir "$RUNNER_TEMP/parity"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/parity:/report" biomount-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-parity
+          path: ${{ runner.temp }}/parity/native-parity.json
+          if-no-files-found: error

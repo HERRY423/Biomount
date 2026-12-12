@@ -330,3 +330,18 @@ def test_specific_pathway_tracks_adjusted_probability_and_members(study):
     observation, = workflow.extract(view, plan, "module-two")["observations"]
     assert observation["value"]["rows"][0]["q_value"] == pytest.approx(6/495)
     assert observation["value"]["members"] == "g05;g06;g07;g08"
+
+
+def test_edger_negative_null_f_keeps_native_statistics_and_has_zero_rank():
+    # Observed for a tested gene on the pinned airway counts with edgeR 4.4.2.
+    rows = [dict(cell_type="bulk", gene_id=gene, log2_fold_change=lfc, statistic=f, p_value=p, status="tested")
+            for gene, lfc, f, p in [("a", 1, 4, 0.1), ("b", 1.28e-4, -1.70200292681088e-7, 1.0),
+                                    ("c", -1, 1, 0.4), ("d", -1, 0.25, 0.6)]]
+    opts = rna_gsea.settings({"min_size": 1}, "edgeR")
+    info, ranks, tests = rna_gsea.analyze(rows, {"a", "b", "c", "d"}, {"up": {"a", "b"}}, opts)
+    assert [(gene, score) for _, _, gene, score in ranks] == [("a", 2), ("b", 0), ("d", -0.5), ("c", -1)]
+    assert rows[1]["statistic"] < 0 and info["negative_f_zero_rank"] == 1
+    assert tests[0]["es"] == 1
+    rows[1]["p_value"] = 0.04
+    with pytest.raises(ValueError, match="negative edgeR"):
+        rna_gsea.analyze(rows, {"a", "b", "c", "d"}, {"up": {"a", "b"}}, opts)

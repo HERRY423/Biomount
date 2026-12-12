@@ -1,0 +1,176 @@
+{
+    "airway": {
+        "input_sha256": "98d05e82867ae4bed92295eb8863ab6c1aa694876f2b29b455c30a559f801cd0",
+        "features": 63677,
+        "tested": 22369,
+        "min_p": 0.125,
+        "donors": 4,
+        "samples": 8,
+        "compared": [
+            "delta_log2_cpm",
+            "se",
+            "paired exact p",
+            "BH q"
+        ],
+        "absolute_tolerance": 1e-10
+    },
+    "pbmc_small": {
+        "input_sha256": "b0532db6b5e09e9e2c6d61c880ad31eea96697bb92b4c44bcea3e972d54a1c74",
+        "features": 230,
+        "cells": 80,
+        "nonzeros": 4456,
+        "cluster_sizes": {
+            "0": 36,
+            "1": 25,
+            "2": 19
+        },
+        "compared": [
+            "cell total",
+            "cell detected genes",
+            "all pseudobulk counts"
+        ],
+        "contrast": null
+    },
+    "DESeq2": {
+        "tested": 22369,
+        "packages": {
+            "R": "4.5.0",
+            "platform": "x86_64-pc-linux-gnu",
+            "DESeq2": "1.46.0",
+            "Matrix": "1.7.3",
+            "SummarizedExperiment": "1.36.0",
+            "BiocParallel": "1.40.0",
+            "BiocGenerics": "0.52.0",
+            "locfit": "1.5.9.12",
+            "S4Vectors": "0.44.0",
+            "matrixStats": "1.5.0"
+        },
+        "script_sha256": "43a07d8c2547f8d1155ce147a30bb1728afe7a60d6cfa307662ef055e52a502d",
+        "max_abs_error": {
+            "log2_fold_change": 5.32907051820075e-15,
+            "statistic": 4.9737991503207e-14,
+            "p_value": 5.55111512312578e-16,
+            "q_value": 5.55111512312578e-16
+        },
+        "pearson": {
+            "log2_fold_change": 1.0,
+            "statistic": 1.0,
+            "p_value": 1.0,
+            "q_value": 1.0
+        }
+    },
+    "edgeR": {
+        "tested": 22369,
+        "packages": {
+            "R": "4.5.0",
+            "platform": "x86_64-pc-linux-gnu",
+            "edgeR": "4.4.2",
+            "limma": "3.62.2",
+            "locfit": "1.5.9.12"
+        },
+        "script_sha256": "43a07d8c2547f8d1155ce147a30bb1728afe7a60d6cfa307662ef055e52a502d",
+        "max_abs_error": {
+            "log2_fold_change": 5.32907051820075e-15,
+            "statistic": 5.00222085975111e-12,
+            "p_value": 5.55111512312578e-16,
+            "q_value": 5.55111512312578e-16
+        },
+        "pearson": {
+            "log2_fold_change": 1.0,
+            "statistic": 1.0,
+            "p_value": 1.0,
+            "q_value": 1.0
+        }
+    },
+    "enrichment": {
+        "DESeq2": {
+            "tested": 64,
+            "status": "tested",
+            "ranked": 22369,
+            "tied_excess": 46,
+            "fgsea": "1.32.4",
+            "synthetic_sets": 64,
+            "identical_leading_edge_membership": 64,
+            "max_abs_error_es": 5.551115123125783e-16,
+            "compared": [
+                "weighted ES",
+                "leading edge membership"
+            ],
+            "not_compared": [
+                "NES",
+                "p_value",
+                "q_value"
+            ]
+        },
+        "edgeR": {
+            "tested": 64,
+            "status": "tested",
+            "ranked": 22369,
+            "tied_excess": 46,
+            "negative_f_zero_rank": 1,
+            "fgsea": "1.32.4",
+            "synthetic_sets": 64,
+            "identical_leading_edge_membership": 64,
+            "max_abs_error_es": 7.216449660063518e-16,
+            "compared": [
+                "weighted ES",
+                "leading edge membership"
+            ],
+            "not_compared": [
+                "NES",
+                "p_value",
+                "q_value"
+            ]
+        }
+    },
+    "validation": {
+        "python": "3.12.16",
+        "anndata": "0.11.4",
+        "reference_sha256": {
+            "reference.R": "8ad1884c626dc8f1f4291f12aceb3a48ecaf79c5f6193105d4144b842d465a8f",
+            "fgsea_reference.R": "74f30a26a7ac276005434015b449a3d9a9db5596a8687d67f3b0b4acd2a163cd"
+        },
+        "de_max_error_below": 1e-08,
+        "de_min_pearson": 0.999999
+    },
+    "h5ad": {
+        "kind": "h5ad",
+        "fields": {
+            "layer": "counts",
+            "sample_id": "sample_id",
+            "donor_id": "donor_id",
+            "condition": "condition",
+            "cell_type": "cell_type"
+        },
+        "storage": "csr_matrix",
+        "packages": {
+            "anndata": "0.11.4",
+            "scipy": "1.17.0",
+            "numpy": "2.3.5",
+            "pandas": "2.2.3",
+            "h5py": "3.16.0"
+        },
+        "identical_views": 16,
+        "counts_sha256": "a10d6d185a4da6ad050f53d01381458a0ecdf6dc2ad212a9f6abc4490dd008e2"
+    },
+    "seurat_rds": {
+        "kind": "seurat_rds",
+        "fields": {
+            "layer": "counts",
+            "sample_id": "sample_id",
+            "donor_id": "donor_id",
+            "condition": "condition",
+            "cell_type": "cell_type",
+            "assay": "RNA"
+        },
+        "packages": {
+            "R": "4.5.0",
+            "platform": "x86_64-pc-linux-gnu",
+            "SeuratObject": "5.0.2",
+            "Matrix": "1.7.3"
+        },
+        "script_sha256": "630b98033405eb9e29e7fe65dffedcfdaa407622de23d91822589672765d5bed",
+        "identical_views": 16,
+        "counts_sha256": "a10d6d185a4da6ad050f53d01381458a0ecdf6dc2ad212a9f6abc4490dd008e2"
+    }
+}

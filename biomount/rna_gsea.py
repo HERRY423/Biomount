@@ -26,6 +26,12 @@ def settings(opts, engine):
 
 def _score(r, metric):
     if metric == METRICS["edgeR"]:
+        # edgeR can report a slightly negative quasi-likelihood F with unit upper-tail
+        # probability. Preserve the fit verbatim and use the null boundary for ranking.
+        if r["statistic"] < 0:
+            if r.get("p_value") != 1.0:
+                raise ValueError("negative edgeR F requires a unit upper-tail probability")
+            return 0.0
         return math.copysign(math.sqrt(r["statistic"]), effect(r)) if effect(r) else 0.0
     return r["statistic"] if metric == METRICS["DESeq2"] else effect(r)
 
@@ -61,8 +67,8 @@ def _null(weights, size, params):
 
 def analyze(rows, allowed, sets, params, *, reusable=None):
     cell = rows[0]["cell_type"]
-    ranks = sorted(((r["gene_id"], _score(r, params["metric"])) for r in rows
-                    if r["gene_id"] in allowed and r["status"] == "tested"), key=lambda x: (-x[1], x[0]))
+    eligible = [r for r in rows if r["gene_id"] in allowed and r["status"] == "tested"]
+    ranks = sorted(((r["gene_id"], _score(r, params["metric"])) for r in eligible), key=lambda x: (-x[1], x[0]))
     index = {g: i for i, (g, _) in enumerate(ranks)}
     weights = [abs(score) for _, score in ranks]
     distinct = len({score for _, score in ranks})
@@ -104,4 +110,6 @@ def analyze(rows, allowed, sets, params, *, reusable=None):
     tested = adjust(results)
     info = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
             "ranked": len(ranks), "tied_excess": len(ranks) - distinct}
+    if params["metric"] == METRICS["edgeR"]:
+        info["negative_f_zero_rank"] = sum(r["statistic"] < 0 for r in eligible)
     return info, [(cell, i, g, score) for i, (g, score) in enumerate(ranks, 1)], results

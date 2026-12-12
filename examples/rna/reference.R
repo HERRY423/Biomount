@@ -18,11 +18,14 @@ ref <- list(DESeq2=cbind(z$log2FoldChange,z$stat,z$pvalue,z$padj),edgeR=cbind(e$
 for (k in names(ref)) {
     obs <- read.delim(file.path(k,"differential.tsv"))
     obs <- obs[obs$status=="tested",]
-    stopifnot(setequal(obs$feature_id,rownames(m)))
+    stopifnot(!anyDuplicated(obs$feature_id), setequal(obs$feature_id,rownames(m)))
     obs <- as.matrix(obs[match(rownames(m),obs$feature_id),c("log2_fold_change","statistic","p_value","q_value")])
     delta <- apply(abs(obs-ref[[k]]),2,max)
     write.table(as.data.frame(t(delta)),file.path(k,"error.tsv"),sep="\t",row.names=FALSE,quote=FALSE)
-    stopifnot(all(delta<1e-8))
+    pearson <- vapply(seq_len(ncol(obs)),function(i) cor(obs[,i], ref[[k]][,i]), numeric(1))
+    names(pearson) <- colnames(obs)
+    write.table(as.data.frame(t(pearson)),file.path(k,"pearson.tsv"),sep="\t",row.names=FALSE,quote=FALSE)
+    stopifnot(all(is.finite(obs)), all(delta < 1e-8), all(pearson >= 0.999999))
 }
 suppressPackageStartupMessages(library(SeuratObject))
 load(commandArgs(trailingOnly=TRUE)[1])
