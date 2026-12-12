@@ -142,6 +142,28 @@ def test_expression_and_moran_denominators(inputs):
     assert call("autocorrelation", gene="MBP")["status"] == "no_edges"
 
 
+def test_regions_with_unannotated_tissue_and_complete_key_grid(inputs, tmp_path):
+    from biomount import row_evidence
+    snapshot = freeze(inputs, "regional")
+    record = json.loads(snapshot.read(RECORD)[1])
+    key = {"region_id": "west", "feature_id": "g1"}
+    choice = row_evidence.selector("spatial.regional_expression", key, "pooled_cp10k")
+    assert row_evidence.resolve(snapshot, RECORD, record, choice)["value"] == 8000
+    table = ROOT + "expression.tsv"
+    reads = ReadSet(snapshot, tmp_path / "region-reads.json")
+    for region, label in [("west", "reported"), ("", "unannotated")]:
+        args = dict(row={**key, "region_id": region}, column="gene_umi")
+        reads.deliver(table, len, **args)
+        reads.cite(table, None, label, **args)
+    assert set(reads.verified()["citations"]) == {"reported", "unannotated"}
+    raw = b"".join(snapshot.read(table)[1].splitlines(keepends=True)[:-1])
+    (snapshot.root / table).write_bytes(raw)
+    snapshot.files[table].update(sha256=digest(raw), size=len(raw))
+    record["tables_sha256"]["expression.tsv"] = digest(raw)
+    with pytest.raises(ValueError, match="incomplete scientific"):
+        row_evidence.resolve(snapshot, RECORD, record, choice)
+
+
 def compare(a, b, tmp_path):
     folder = tmp_path / (a.id[:8] + "-" + b.id[:8])
     view = workspace.Workspace(folder, workspace.build(a.root, b.root, folder))

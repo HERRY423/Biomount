@@ -262,6 +262,16 @@ def test_local_coverage_and_reordered_rows(study):
         resolve(lines[1:] + lines[1:2])
     with pytest.raises(ValueError, match="incomplete"):
         resolve(lines[1:-1])
+    with pytest.raises(ValueError, match="unexpected biological"):
+        resolve([line.replace(b"R-HSA-90000001", b"R-HSA-99999999") for line in lines[1:]])
+    forged = []
+    for line in lines[1:]:
+        values = line.split(b"\t")
+        if values[:2] == [b"Alpha", TERM.encode()]:
+            values[lines[0].split(b"\t").index(b"q_value")] = b"0.5"
+        forged.append(b"\t".join(values))
+    with pytest.raises(ValueError, match="BH adjustment"):
+        resolve(forged)
 
 
 def test_private_row_citations_and_pages(study):

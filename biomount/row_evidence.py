@@ -1,6 +1,6 @@
 """Citable rows in verified scientific tables, keyed by biological identity, never by offset."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 import csv
 import io
 import math
@@ -36,7 +36,7 @@ def selector(field, row, column=None, *, hashed=False):
         if not isinstance(row, str) or not re.fullmatch("[0-9a-f]{64}", row):
             raise ValueError("invalid private row digest")
     elif (not isinstance(row, dict) or set(row) != set(keys)
-          or not all(isinstance(v, str) and v and v.isprintable() for v in row.values())):
+          or not all(isinstance(v, str) and (v or k == "region_id") and v.isprintable() for k, v in row.items())):
         raise ValueError("expected exact row keys " + ", ".join(keys))
     if column is not None and (column not in columns or column in keys):
         raise ValueError("expected a measured column of the selected table")
@@ -97,6 +97,50 @@ def _read(snapshot, path, record, name, fields):
         yield dict(zip(fields, values))
 
 
+def _axes(snapshot, path, record, field, keys):
+    """Validate every represented key, including rows outside the selection, without a Cartesian product."""
+    def keys_from(name, fields):
+        seen = set()
+        for row in _read(snapshot, path, record, name, fields):
+            key = row[fields[0]]
+            if key in seen or not key and fields[0] != "region_id":
+                raise ValueError("duplicate or missing key in supporting table")
+            seen.add(key)
+        return seen
+
+    if "barcode" in keys:
+        # Registration is independently checked against every native barcode on snapshot verification.
+        return {}, record["total_spots"]
+    if field.startswith("spatial."):
+        axes = {"feature_id": {r["id"] for r in record["expression"]["features"]}}
+        if "region_id" in keys:
+            axes["region_id"] = keys_from("regions.tsv", ["region_id", *spatial.STATS, "median_umi", "median_detected_genes"])
+    else:
+        axes = {keys[0]: record[field[4:]]["groups"].keys()}
+        if "feature_id" in keys:
+            axes["feature_id"] = keys_from("features.tsv", ["feature_id", "symbol", "gene_id"])
+            if len(axes["feature_id"]) != record["expression"]["features"]:
+                raise ValueError("incomplete feature identifiers")
+        else:
+            axes["pathway"] = keys_from("gene_sets.tsv", ["pathway", "member_ids"])
+            if len(axes["pathway"]) != record["gene_sets"]["count"]:
+                raise ValueError("incomplete pathway identifiers")
+            if "direction" in keys:
+                axes["direction"] = {"up", "down"}
+    return axes, math.prod(map(len, axes.values()))
+
+
+def _check_adjustment(families):
+    """Check each advertised BH family independently of TSV order and R's decimal output precision."""
+    for probabilities in families.values():
+        q = 1.0
+        n = len(probabilities)
+        for i, (p, observed) in enumerate(sorted(probabilities, reverse=True)):
+            q = min(q, p * n / (n - i))
+            if not math.isclose(q, observed, rel_tol=1e-12):
+                raise ValueError("inconsistent BH adjustment in tested family")
+
+
 def _context(snapshot, path, record, field, key):
     if field == "spatial.registration":
         return [record["section_identity"], record["frame"], record["registration"]]
@@ -144,12 +188,16 @@ def resolve(snapshot, path, record, chosen):
     if not path.startswith("transcriptome/" if is_rna else "spatial/"):
         raise ValueError("field and table type differ")
     target = chosen.get("row")
+    axes, total_rows = _axes(snapshot, path, record, field, keys)
+    probabilities = defaultdict(list)
     seen, counts, tested, family = set(), Counter(), Counter(), {}
     selected = key = None
     for raw in _read(snapshot, path, record, name, fields):
         identify = tuple(raw[k] for k in keys)
-        if not all(identify) or identify in seen:
+        if identify in seen or any(not raw[k] and k != "region_id" for k in keys):
             raise ValueError("missing or duplicate biological row key")
+        if any(raw[k] not in values for k, values in axes.items()):
+            raise ValueError("unexpected biological row key")
         seen.add(identify)
         if target is None and execution.digest(dict(zip(keys, identify))) == chosen["row_sha256"]:
             target = dict(zip(keys, identify))
@@ -163,19 +211,21 @@ def resolve(snapshot, path, record, chosen):
                 if not (0 <= p <= q <= 1):
                     raise ValueError("invalid probability in tested family")
                 family[identify] = p
+                probabilities[None if "comparison" in keys else cell].append((p, q))
+            elif field != "rna.sensitivity" and (raw["p_value"] or raw["q_value"]):
+                raise ValueError("untested row has a probability")
         if target and all(target[k] == raw[k] for k in keys):
             selected, key = _typed(raw, is_rna), target
     if selected is None:
         raise ValueError("selected row missing from the table")
+    if len(seen) != total_rows:
+        raise ValueError("incomplete scientific table or statistical family")
     if is_rna:
         info = record[field[4:]]
-        expected = (record["expression"]["features"] if "feature_id" in keys else
-                    record["gene_sets"]["count"] * (2 if field == "rna.enrichment" else 1))
         if (counts.keys() != info["groups"].keys() or sum(tested.values()) != info["tested"]
-                or any(counts[c] != expected or tested[c] != g["tested"] for c, g in info["groups"].items())):
+                or any(tested[c] != g["tested"] for c, g in info["groups"].items())):
             raise ValueError("incomplete scientific table or statistical family")
-    elif field == "spatial.registration" and len(seen) != record["total_spots"]:
-        raise ValueError("incomplete registered coordinate table")
+        _check_adjustment(probabilities)
     column = chosen["column"]
     context = _context(snapshot, path, record, field, key)
     family = sorted((k, v) for k, v in family.items() if "comparison" in key or k[0] == key.get("cell_type"))
