@@ -323,6 +323,24 @@ def test_private_row_citations_and_pages(study):
     assert "figure-2a" not in json.dumps(hit) + (package / "README.md").read_text()
 
 
+def test_equal_adjusted_values_cannot_substitute_for_the_cited_pathway(study):
+    reads = register(study)
+    other = {**ROW, "pathway": "R-HSA-90000001"}
+    with pytest.raises(ValueError, match="complete delivered"):
+        reads.cite(TABLE, None, "other-claim", row=other, column="q_value")
+    first, = reads.verified()["citations"]["figure-2a"]
+    second = reads.deliver(TABLE, len, row=other, column="q_value")
+    reads.cite(TABLE, None, "other-claim", row=other, column="q_value")
+    value = reads.verified()
+    a, b = (value["reads"][key]["selection"] for key in (first, second))
+    assert a["payload_sha256"] == b["payload_sha256"] and a["family_sha256"] == b["family_sha256"]
+    assert a["row_sha256"] != b["row_sha256"] and first != second
+    assert value["citations"] == {"figure-2a": [first], "other-claim": [second]}
+    a["selector"] = b["selector"]
+    with pytest.raises(ValueError, match="receipt mismatch"):
+        reads.verified(json_bytes(value))
+
+
 def test_receipts_never_splice_ranges_across_rows_or_columns(study):
     root, _ = study
     verified = register(study)
