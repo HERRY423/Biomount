@@ -80,13 +80,17 @@ def lineage(plan, report, bindings, observed, previous):
             artifacts.append({**row, "output": _label(output, private), "baseline_sha256": expected,
                               "observed_sha256": actual,
                               "integrity": "missing" if not actual else "modified" if actual != expected else "verified"})
-    outputs_by_step = {}
+    outputs_by_step, illustrations = {}, {}
     for key, step in steps.items():
         outputs_by_step[key] = {_label(p, private) for p in bindings[key]["outputs"]}
+        # Display relationships are navigable in both directions without propagating a numeric
+        # figure update into a claim whose predeclared decision still holds.
+        for claim in bindings[key].get("illustrates", []):
+            illustrations.setdefault(_label(claim, private), set()).update(outputs_by_step[key])
         for parent in step["after"]:
             outputs_by_step[key].update(outputs_by_step[parent])
     for row in claims:
-        row["outputs"] = sorted(outputs_by_step[row["step"]])
+        row["outputs"] = sorted(outputs_by_step[row["step"]] | illustrations.get(row["claim"], set()))
     for row in artifacts:
         row["claims"] = sorted({c["claim"] for c in claims if row["output"] in c["outputs"]})
     return steps, claims, artifacts

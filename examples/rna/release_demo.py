@@ -5,6 +5,7 @@ import csv
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -72,7 +73,8 @@ def dependencies():
         {"id": "beta-pathways", "depends": [{"record": record, "field": "rna.gsea", "cell_type": "Beta"}]},
         {"id": "all-pathways", "depends": [{"record": record, "field": "rna.gsea"}]},
         {"id": "raw-p", "depends": [{**dep, "column": "p_value"}]},
-        {"id": "figure", "outputs": ["figure-2a.svg"], "depends": [{**dep, "column": "q_value"}]},
+        {"id": "figure", "outputs": ["figure-2a.svg"], "illustrates": ["figure-2a", "exploratory"],
+         "depends": [{**dep, "column": "q_value"}]},
         {"id": "primary", "claims": ["figure-2a"],
          "claim_text": {"figure-2a": f"图 2A 中 Alpha 的 {TERM} 满足预定的 q ≤ 0.01。"},
          "depends": [{"claim": "figure-2a", "field": "rna.gsea",
@@ -91,6 +93,67 @@ def gap(root):
             for data in rows[1:]:
                 data[j] = "0"
     path.write_text("".join("\t".join(r) + "\n" for r in rows))
+
+
+def figure(path, original, current=None):
+    """A numerical figure and a threshold decision have separate dependencies."""
+    entries = [("Release a", original, "#11756f")]
+    if current is not None:
+        entries.append(("Candidate b", current, "#a44821"))
+    rows = []
+    for i, (label, q, color) in enumerate(entries):
+        y, x = 144 + 53 * i, 172 + 24000 * q
+        rows.append(f'<text x="28" y="{y+5}">{label}</text>'
+                    f'<path d="M172 {y} H652" stroke="#c7d4d8" stroke-width="2"/>'
+                    f'<path d="M172 {y} H{x}" stroke="{color}" stroke-width="7"/>'
+                    f'<circle cx="{x}" cy="{y}" r="7" fill="{color}"/>'
+                    f'<text x="752" y="{y+5}" text-anchor="end" font-weight="bold" fill="{color}">{q:.5f}</text>')
+    path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 281" role="img">'
+        '<title>Figure 2A. Synthetic adjusted GSEA probabilities in Alpha</title>'
+        '<rect width="780" height="281" fill="#f6faf9"/><g font-family="sans-serif" fill="#153e43" font-size="16">'
+        '<text x="28" y="35" font-size="14" letter-spacing="2">2A   /   SYNTHETIC DATA   /   GSEA</text>'
+        f'<text x="28" y="71" font-size="23" font-weight="bold">Alpha  ·  {TERM}</text>'
+        '<text x="751" y="71" text-anchor="end">BH-adjusted q</text>'
+        + "".join(rows) +
+        '<path d="M412 116 V218" stroke="#436271" stroke-width="2" stroke-dasharray="4 5"/>'
+        '<text x="412" y="106" text-anchor="middle">Primary cutoff 0.01</text>'
+        '<text x="172" y="239" text-anchor="middle">0</text>'
+        '<text x="652" y="239" text-anchor="middle">0.02</text>'
+        '<text x="28" y="265" font-size="13" fill="#506973">Lower values meet more stringent cutoffs. '
+        'The exploratory cutoff of 0.05 lies beyond the displayed range.</text></g></svg>\n', encoding="utf-8")
+
+
+def handoff(work, event, cli, baseline_q):
+    """Materialize one candidate figure alongside the registered original, then verify them offline."""
+    path = Path(event["directory"])
+    plan = json.loads((path / "plan.json").read_bytes())
+    dest = work / "first-update"
+    steps = dest / "steps"
+    steps.mkdir(parents=True, mode=0o700)
+    common = ["--workspace", path / "workspace", "--plan", path / "plan.json"]
+    for group in plan["execution_groups"]:
+        for name in group:
+            cli("workflow", "extract", *common, "--step", name, "--parents-dir", steps, "--out", steps / (name + ".json"))
+    observation, = json.loads((steps / "figure.json").read_bytes())["observations"]
+    decision, = json.loads((steps / "primary.json").read_bytes())["observations"]
+    assert observation["selector"]["row"] == {"cell_type": "Alpha", "pathway": TERM}
+    assert decision["passed"] is False and baseline_q <= 0.01 < observation["value"] <= 0.05
+    figure(dest / "figure-2a.svg", baseline_q, observation["value"])
+    log = dest / "render.json"
+    save(log, {"plan_id": plan["plan_id"], "output": "figure-2a.svg", "cell_type": "Alpha",
+               "term": TERM, "baseline_q": baseline_q, "candidate_q": observation["value"]})
+    run = dest / "receipt"
+    receipt = cli("workflow", "capture", *common, "--steps-dir", steps, "--engine", "python",
+                  "--engine-version", platform.python_version(), "--program", __file__, "--log", log,
+                  "--artifacts-root", dest, "--artifact", "figure=figure-2a.svg", "--out", run)
+    assert receipt == cli("workflow", "verify-run", "--workspace", path / "workspace", "--program", __file__,
+                          "--log", log, "--run", run, "--expect", receipt["id"])
+    bundle = cli("impact", "export", "--name", "release", "--include-artifacts", "--run", run, "--out", work / "handoff")
+    verified = cli("impact", "verify", "--bundle", work / "handoff", "--expect", bundle["bundle_id"])
+    assert len(verified["events"]) == 6 and verified["runs"] == {receipt["id"]: event["impact_id"]}
+    save(work / "handoff.json", bundle)
+    return bundle
 
 
 def prepare(work):
@@ -119,11 +182,7 @@ def prepare(work):
                 "--row", json.dumps({"cell_type": "Alpha", "pathway": TERM}), "--column", "q_value"]
     q = cli("evidence", "read", *evidence)
     cli("evidence", "cite", *evidence, "--claim", "figure-2a")
-    (root / "figure-2a.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 90">'
-        '<rect width="500" height="90" fill="#f6fbfa"/><g fill="#133b41" font-family="sans-serif">'
-        '<text x="20" y="30">2A · Alpha · synthetic GSEA</text>'
-        f'<text x="20" y="64">{TERM}    q = {q:.5f}</text></g></svg>', encoding="utf-8")
+    figure(root / "figure-2a.svg", q)
     cli("impact", "register", "--name", "release", "--snapshot", base, "--artifacts-root", root,
         "--read-set", work / "reads.json", "--dependencies", root / "dependencies.json")
     source("reactome", "b", "reactome-b.tsv")
@@ -149,6 +208,7 @@ def prepare(work):
                                 for name in steps(events[0])}
     assert reuse["reused_groups"] == {"differential": 1, "gsea": 1}
     assert events[3]["actions"] == events[5]["actions"] == {"reuse": 8}
+    result["handoff"] = handoff(work, events[0], cli, q)
     save(work / "events.json", result)
     return result
 

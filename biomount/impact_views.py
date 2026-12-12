@@ -145,17 +145,26 @@ def render(baseline, previous, current, plan, steps, bindings, claims, artifacts
         statements = {c["id"]: c.get("text") for c in json.loads(baseline.read("project.json")[1]).get("claims", [])}
         for binding in bindings.values():
             statements.update(binding.get("claim_text", {}))
+    pages = {}
     for kind, entries in (("claim", claims), ("output", artifacts)):
-        grouped, used = defaultdict(list), set()
+        used = set()
+        pages[kind] = {label: f"by-{kind}/{_slug(label, used)}.md" for label in sorted({r[kind] for r in entries})}
+    for kind, entries in (("claim", claims), ("output", artifacts)):
+        grouped = defaultdict(list)
         for row in entries:
             grouped[row[kind]].append(row)
         for label, rows in sorted(grouped.items()):
-            page = f"review/by-{kind}/{_slug(label, used)}.md"
+            page = "review/" + pages[kind][label]
             heading = "研究结论" if kind == "claim" else "计算产物"
             lines = [f'# {heading} · {review._md(label, 400)}', "",
                      "[发布追踪](../tracking.tsv) · [待解决项](../unresolved.tsv) · [事件概览](../../README.md)", ""]
             if kind == "claim" and statements.get(label):
                 lines += [review._md(statements[label], 2000), ""]
+            other = "output" if kind == "claim" else "claim"
+            links = sorted({key for r in rows for key in r.get(other + "s", []) if key in pages[other]})
+            if links:
+                lines += ["关联" + ("产物" if kind == "claim" else "结论") + " · " +
+                          " · ".join(f"[{review._md(key, 400)}](../{pages[other][key]})" for key in links), ""]
             for row in rows:
                 lines += _detail(row, plan, steps, private)
                 index.append(dict(kind=kind, label=label, action=row["action"], step=row["step"], detail=page))

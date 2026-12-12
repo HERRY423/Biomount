@@ -83,6 +83,8 @@ def test_candidate_adoption_matches_full_analysis_and_scoped_reuse(study, monkey
     assert b"Ensembl" in result.read("sources/cells-demo/ensembl-map/manifest.json")[1]
     assert b"true`" in result.read("review/by-claim/figure-2a.md")[1]
     assert b"BH family" in result.read("review/by-output/figure-2a.svg.md")[1]
+    assert b"../by-output/figure-2a.svg.md" in result.read("review/by-claim/figure-2a.md")[1]
+    assert b"../by-claim/figure-2a.md" in result.read("review/by-output/figure-2a.svg.md")[1]
     p = plan(result)
     assert {k for k, v in p["steps"].items() if v["action"] == "rerun"} == {
         "figure", "primary", "all-pathways", "beta-pathways"}

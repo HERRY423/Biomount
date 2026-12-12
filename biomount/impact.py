@@ -176,6 +176,8 @@ def _bind(spec, baseline, external):
         bindings[name] = {"claims": sorted(set(claims)), "outputs": outputs}
         if step.get("claim_text"):
             bindings[name]["claim_text"] = step["claim_text"]
+        if step.get("illustrates"):
+            bindings[name]["illustrates"] = sorted(step["illustrates"])
     return {"format": workflow.DEPENDENCIES, "steps": graph}, bindings
 
 

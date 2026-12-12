@@ -31,17 +31,20 @@ def _step_id(name):
 def _table(spec):
     if not isinstance(spec, dict) or set(spec) != {"format", "steps"} or spec["format"] != DEPENDENCIES or not isinstance(spec["steps"], list):
         raise ValueError(f"expected {DEPENDENCIES}")
-    table = {}
+    table, declared, illustrated = {}, set(), set()
     for step in spec["steps"]:
-        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs", "claim_text"}:
+        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs", "claim_text", "illustrates"}:
             raise ValueError("invalid workflow step")
-        for key in ("claims", "outputs"):
+        for key in ("claims", "outputs", "illustrates"):
             values = step.get(key, [])
             if (not isinstance(values, list) or not all(isinstance(v, str) and v for v in values)
                     or len(set(values)) != len(values)):
                 raise ValueError("expected unique claims and output paths")
         for claim in step.get("claims", []):
-            claim_id(claim)
+            declared.add(claim_id(claim))
+        if step.get("illustrates") and not step.get("outputs"):
+            raise ValueError("illustrates requires a declared output")
+        illustrated.update(claim_id(key) for key in step.get("illustrates", []))
         statements = step.get("claim_text", {})
         if (not isinstance(statements, dict) or statements.keys() - set(step.get("claims", []))
                 or any(not isinstance(s, str) or not s.strip() or len(s) > 2000 for s in statements.values())):
@@ -53,6 +56,9 @@ def _table(spec):
         if len({_step_id(x) for x in after}) != len(after):
             raise ValueError(f"invalid or duplicate dependencies for step {name}")
         table[name] = deps, after
+        declared.update(claim_id(d["claim"]) for d in deps if isinstance(d, dict) and "claim" in d)
+    if illustrated - declared:
+        raise ValueError("illustrates refers to an undeclared workflow claim")
     if not table or any(parent not in table for _, after in table.values() for parent in after):
         raise ValueError("workflow is empty or refers to an unknown parent step")
     return table
