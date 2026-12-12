@@ -117,6 +117,8 @@ biomount workspace verify review-v2 --replay
 
 ## 复核 RNA 研究
 
+可用 `evidence read` 和 `evidence cite` 的 `--row`、`--column` 引用冻结 TSV 中一个确切观测。支持差异、富集、稳健性、交互及空间统计。读集按完整行键和字段区分已送达的范围。参阅[行键、阈值和复核目录](research-updates.md#按行引用并预先声明规则)。
+
 `rna.gsea` 记录排序方法、随机种子、排名与检验摘要。`rna.differential`、`rna.enrichment`、`rna.gsea` 支持 `cell_type` 依赖，两个通路字段还可指定 `pathway`。在[持续追踪示例](impact.md)中，更新事件将两版工作区、已登记结论和计算产物连接起来。
 
 打开 `snapshots/current/transcriptome/<study>/summary.md`。核对独立供体数、配对方式、实际受检基因数和未检验原因。`libraries.tsv` 的 `library_id` 对应 `counts.tsv` 的列名。`cells.tsv` 保留质控未通过的条码。`features.tsv` 将定量特征连接到基因集使用的 ID，`background.tsv` 为每个分组列出可用背景和入选方向。

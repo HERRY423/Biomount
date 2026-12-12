@@ -4,6 +4,8 @@
 
 ## 离线演练
 
+需要追踪数据库如何改变一张图时，先跑[从通路发布追到图 2A](research-updates.md)。它会生成按结论和产物整理的复核页、行级统计差异与可离线重放的包。下例使用已有的手工 GMT，重点演示两次导入和一次回滚。
+
 在已安装 Biomount 的项目根目录执行。示例完全使用合成研究和独立的数据目录。
 
 ~~~bash
@@ -56,7 +58,7 @@ biomount workspace verify "$event/workspace" --replay
 }
 ~~~
 
-`cell_type` 可用于 `rna.differential`、`rna.enrichment` 和 `rna.gsea`。对 bulk 用 `bulk`。只选分组时核对整组输入与结果。指定 `pathway` 时核对成员、背景或排名、模型输入和该通路的完整结果，包括 BH 校正后的 q。ORA 同时核对两个方向。需要监控集合库发布标签本身时，另加 `rna.gene_sets` 依赖。缺测、设计不可比、集合未检验或无法定位证据时，计划要求人工复核。
+`cell_type` 可用于 `rna.differential`、`rna.sensitivity`、`rna.enrichment` 和 `rna.gsea`。对 bulk 用 `bulk`。只选分组时核对整组输入与结果。指定 `pathway` 时核对成员、背景或排名、模型输入和该通路的完整结果，包括 BH 校正后的 q。ORA 同时核对两个方向。需要监控集合库发布标签本身时，另加 `rna.gene_sets` 依赖。缺测、设计不可比、集合未检验或无法定位证据时，计划要求人工复核。交互分析使用[按比较和结果行指定依赖](research-updates.md#按行引用并预先声明规则)。
 
 ## 读懂一次更新
 
@@ -69,6 +71,9 @@ biomount workspace verify "$event/workspace" --replay
 | `artifacts.tsv` | 哪些登记产物受影响，文件是否完整，关联哪些结论 |
 | `tables.tsv` | RNA 与空间研究视图的基线、上次、本次哈希。与登记产物完整性分开显示 |
 | `steps.tsv`、`plan.json` | 直接原因、起始步骤 `roots`、父步骤 `after` 和可重算分组。仅声明计算依赖时生成计划 |
+| `review/index.tsv`、`review/by-claim/` 和 `review/by-output/` | 按结论或文件查关联步骤、选中行、已登记条件和对应产物 |
+| `review/tracking.tsv`、`review/unresolved.tsv` | 哪些通路来源已固定或已核对，哪些仍待跟踪、映射或审查 |
+| `derivations/<study>/`、`sources/<study>/` | 通路成员和统计量差异、实际采用和尝试过的来源版本。受控汇总省略这些明文路径 |
 
 `reuse` 表示当前声明允许复用，`rerun` 表示计算依赖已变化，`review` 表示人工复核优先。后两种动作沿依赖向下游传播。结论的 `reassess` 表示重新判读。`transition` 用 `changed`、`unchanged`、`restored` 区分新变化、状态延续和恢复。跟踪器不运行外部命令，不会自动把新版本当成已通过验证的基线。重新分析、复核并接受结果后，使用新名称登记新基线，原有记录保留。
 
@@ -76,5 +81,5 @@ biomount workspace verify "$event/workspace" --replay
 
 - 全局 `updates/` 保存活动发布事件。事件先落盘，随后原子切换 `manifest.json` 中的活动发布和事件头。每个事件包含前一个事件摘要和当时完整的数据库选择。`impact/<name>/events/` 中的报告按顺序原子发布。过程被中断或某个项目失败时，已激活数据仍可用。`impact trace --name NAME` 给出待处理数。用 `impact sync --name NAME` 诊断并从断点继续。
 - `impact verify --name NAME --expect HEAD` 核对链、两份快照、引用和衍生文件并按当前实现重放规则。将可信 head 另存到受控位置。摘要用于完整性核对，不提供发布方签名。升级实现后需要按原 wheel 复核旧报告，或从历史事件另建跟踪目录。
-- 事件针对版本登记库的活动发布。远程网站更新、未导入的 GMT、外部任务和普通文件系统写入不会自行触发事件。VEP 环境、独立 ClinVar 索引与后备基因表需保持一致。每次更新保留完整双快照工作区，需预留归档存储。历史回放需要对应软件版本和本地发布源文件。
+- 事件针对版本登记库的活动发布。远程网站更新、未导入的 GMT、外部任务和普通文件系统写入不会自行触发事件。VEP 环境、独立 ClinVar 索引与后备基因表需保持一致。每次更新保留完整双快照路径，同一订阅内可共享相同的大文件。重建分析需要原输入与运行环境。[移交包](research-updates.md#回收产物并离线移交)可用匹配版本的 Biomount 离线重放历史比较和步骤判定。
 - 登记目录及工作区可能含原始样本信息。受控项目的对照页和追踪汇总使用别名或摘要，登记文件、快照、版本标签和工作目录仍须按敏感数据管理。不要将整个跟踪目录公开分享。

@@ -34,12 +34,29 @@ snakemake --cores 2 --snakefile "$example/Snakefile" --config \
 
 四个对照都没有提供区域标注，因此 `region-review` 始终为 `review`。每份计划输出到 `<outdir>/<plan_id>/plan.json`。只有 `rerun` 步骤输出 `steps/<step>.json`。产物记录当前快照、实际读出的值、漂移条目及已完成父步骤的结果摘要。添加 Nextflow 的 `-resume` 或再次运行相同的 Snakemake 命令可以复用已生成的结果。
 
-两种引擎共用同一份断网验收脚本。它覆盖上表四种情况、父步骤依赖和恢复执行。
+两种引擎共用同一份断网验收脚本。它覆盖上表四种情况、父步骤依赖、恢复执行和逐步回执核验。
 
 ```bash
 python tests/spatial_workflow_smoke.py --engine nextflow --work /tmp/nf-acceptance
 python tests/spatial_workflow_smoke.py --engine snakemake --work /tmp/smk-acceptance
 ```
+
+## 核对运行回执
+
+上面的脚本在每个案例的 `run/` 下生成 `run.json` 和 `steps.tsv`。这里的作业只提取证据，因此返回步骤显示 `evidence_checked`。对自己的 Snakemake 运行，可在上文命令成功结束后执行下例。一次使用一个计划目录，`--out` 必须是新目录。
+
+~~~bash
+plan_id=$(biomount workflow plan --workspace "$view" --dependencies "$deps" --read-set "$reads" | jq -r .plan_id)
+result="/tmp/results-smk/$plan_id"
+biomount workflow capture --workspace "$view" --dependencies "$deps" --read-set "$reads" \
+  --plan "$result/plan.json" --steps-dir "$result/steps" \
+  --engine snakemake --engine-version "$(snakemake --version)" --program "$example/Snakefile" \
+  --out "$result/receipt"
+biomount workflow verify-run --workspace "$view" --run "$result/receipt" --program "$example/Snakefile"
+cat "$result/receipt/steps.tsv"
+~~~
+
+接入 Nextflow 时改用对应的结果目录、引擎与版本，并将 `--program` 指向 `main.nf`。若步骤还生成了图表，在依赖中声明 `outputs`，并显式提供 `--artifacts-root` 和 `--artifact 步骤名=相对文件名`。参见[带新图的回执与移交包](../../docs/research-updates.md#回收产物并离线移交)。每个回执绑定实际计划和父步骤结果，程序摘要与调用者报告的退出状态仍需对照独立运行日志。
 
 ## 导入自己的空间参考
 
