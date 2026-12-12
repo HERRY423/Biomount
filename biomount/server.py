@@ -33,7 +33,8 @@ SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 SKILLS_EXT = "io.modelcontextprotocol/skills"
 INSTRUCTIONS = (
     "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
-    "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature (PubMed and installed Inciteful networks). "
+    "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature, Visium, bulk and single-cell RNA studies. "
+    "Follow nextCursor in tools/list to see all tools. "
     "For JSON, view=compact previews up to three rows. with_provenance includes evidence metadata in compact or text results. "
     "If a tool answers BIOMOUNT_PENDING, retry with identical arguments after retry_after_s seconds."
 )
@@ -77,6 +78,17 @@ def _call_tool(name, arguments, deadline, project):
             args.setdefault("build", project.assembly)
         if project is not None and name.startswith("literature_") and args.get("network") not in project.literature:
             raise LocalMiss("The project did not select this literature network.")
+        rna = "study" in tool.properties
+        if project is not None and rna:
+            if args.get("study") not in project.transcriptomes:
+                raise LocalMiss("The project did not select this RNA study.")
+            if args.get("build") != project.assembly:
+                raise ToolInputError("RNA assembly must match the project")
+        if project is not None and name.startswith("spatial_"):
+            if args.get("section") not in project.spatial:
+                raise LocalMiss("The project did not select this spatial section.")
+            if args.get("build") != project.assembly:
+                raise ToolInputError("spatial assembly must match the project")
         wrap_text = args.pop("with_provenance", False)
         if not isinstance(wrap_text, bool):
             raise ToolInputError("--with_provenance must be a boolean")
@@ -106,6 +118,10 @@ def _call_tool(name, arguments, deadline, project):
         log("tool", name, "crashed:", traceback.format_exc())
         return _tool_error(f"internal error: {exc!r}")
     provenance = ctx.provenance()
+    sample_result = ((rna and (project is None or bool(project.sample_derived)))
+                     or (name.startswith("spatial_") and project is not None and bool(project.sample_derived)))
+    if sample_result:
+        provenance["contains_sample_data"] = True
     if isinstance(out, Text):
         if not wrap_text:
             return {
@@ -120,6 +136,8 @@ def _call_tool(name, arguments, deadline, project):
             out["provenance"] = provenance
     else:
         out = {**out, "provenance": provenance}
+    if sample_result:
+        out["contains_sample_data"] = True
     return {
         "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
         "structuredContent": out,
@@ -236,15 +254,27 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [] if snapshot else [t.schema() for t in TOOLS.values()]}
+        if snapshot:
+            return {"tools": []}
+        # Keep discovery pages bounded. Put the selected project's expression tools first.
+        expression_first = bool(project and (project.spatial or project.transcriptomes))
+        cursor = params.get("cursor")
+        following = "general-v1" if expression_first else "spatial-v1"
+        if cursor is not None and cursor != following:
+            raise RpcError(-32602, "invalid tool cursor")
+        expression_page = expression_first if cursor is None else not expression_first
+        return {"tools": [t.schema() for t in TOOLS.values()
+                          if ("study" in t.properties or "section" in t.properties) == expression_page],
+                **({"nextCursor": following} if cursor is None else {})}
     if method == "tools/call":
         if snapshot:
             raise RpcError(-32601, "offline snapshot provides resources only")
         return _call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project)
     if method == "resources/list":
-        if not project and not snapshot:
+        if not project and (not snapshot or getattr(snapshot, "has_review", False)):
             try:
-                return resource_page(params.get("cursor"))
+                page = snapshot.resource_page if snapshot else resource_page
+                return page(params.get("cursor"))
             except ValueError as exc:
                 raise RpcError(-32602, str(exc)) from None
         return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
@@ -283,10 +313,15 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
 # ------------------------------------------------------------------ transport
 
 
-def serve_stdio(*, snapshot=None, project=None) -> None:
-    from .local.catalog import pin
+def serve_stdio(*, snapshot=None, project=None, live=False) -> None:
+    from .local import catalog, pin_sources
     from contextlib import nullcontext
-    with policy.mount(project=project), (nullcontext() if snapshot else pin(follow_updates=True)):
+    if snapshot and live:
+        raise ValueError("--live cannot follow updates on a snapshot or workspace")
+    sources = nullcontext()
+    if not snapshot:
+        sources = catalog.pin(follow_updates=True) if live else pin_sources(("GRCh37", "GRCh38"))
+    with policy.mount(project=project), sources:
         _serve(snapshot, project)
 
 

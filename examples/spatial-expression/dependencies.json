@@ -1,0 +1,8 @@
+{
+  "format": "biomount.dependencies.v1",
+  "steps": [
+    {"id": "geometry", "depends": [{"record":"spatial/demo-section/record.json","field":"spatial.geometry"}]},
+    {"id": "gene-stats", "depends": [{"record":"spatial/demo-section/record.json","field":"spatial.expression"}]},
+    {"id": "region-stats", "depends": [{"record":"spatial/demo-section/record.json","field":"spatial.regional_expression"}]}
+  ]
+}

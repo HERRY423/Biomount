@@ -11,6 +11,10 @@ requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
 dependencies = []  # standard library only
 
+[project.optional-dependencies]
+h5 = ["h5py>=3.8"]
+anndata = ["anndata>=0.11", "scipy>=1.10", "h5py>=3.8"]
+
 [project.scripts]
 biomount = "biomount.__main__:main"
 
@@ -18,4 +22,4 @@ biomount = "biomount.__main__:main"
 packages = ["biomount", "biomount.local"]
 
 [tool.setuptools.package-data]
-biomount = ["local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]

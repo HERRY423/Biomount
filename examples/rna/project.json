@@ -1,0 +1,11 @@
+{
+  "format": "biomount.project.v1",
+  "name": "rna-demo",
+  "assembly": "GRCh38",
+  "privacy": "offline",
+  "sample_derived": [],
+  "transcriptomes": [
+    "bulk-demo",
+    "cells-demo"
+  ]
+}

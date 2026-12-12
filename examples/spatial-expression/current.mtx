@@ -1,0 +1,27 @@
+%%MatrixMarket matrix coordinate integer general
+% Synthetic counts for software validation only
+5 7 24
+2 1 8
+3 1 1
+4 1 1
+5 1 99
+1 2 8
+3 2 1
+4 2 1
+5 2 99
+2 3 8
+3 3 1
+4 3 1
+5 3 99
+1 4 8
+3 4 1
+4 4 1
+5 4 99
+2 5 8
+3 5 1
+4 5 1
+5 5 99
+2 7 8
+3 7 1
+4 7 1
+5 7 99

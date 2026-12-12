@@ -1,0 +1,12 @@
+chr1	synthetic	gene	1	60	.	+	.	gene_id "f01"; gene_name "SYN01";
+chr1	synthetic	gene	101	160	.	+	.	gene_id "f02"; gene_name "SYN02";
+chr1	synthetic	gene	201	260	.	+	.	gene_id "f03"; gene_name "SYN03";
+chr1	synthetic	gene	301	360	.	+	.	gene_id "f04"; gene_name "SYN04";
+chr1	synthetic	gene	401	460	.	+	.	gene_id "f05"; gene_name "SYN05";
+chr1	synthetic	gene	501	560	.	+	.	gene_id "f06"; gene_name "SYN06";
+chr1	synthetic	gene	601	660	.	+	.	gene_id "f07"; gene_name "SYN07";
+chr1	synthetic	gene	701	760	.	+	.	gene_id "f08"; gene_name "SYN08";
+chr1	synthetic	gene	801	860	.	+	.	gene_id "f09"; gene_name "SYN09";
+chr1	synthetic	gene	901	960	.	+	.	gene_id "f10"; gene_name "SYN10";
+chr1	synthetic	gene	1001	1060	.	+	.	gene_id "f11"; gene_name "SYN11";
+chr1	synthetic	gene	1101	1160	.	+	.	gene_id "f12"; gene_name "MT-SYN";

@@ -1,0 +1,19 @@
+{
+  "format": "biomount.visium.v1",
+  "id": "demo-section",
+  "section_identity": {"namespace": "synthetic", "accession": "demo-01"},
+  "assembly": "GRCh38",
+  "reference": {"assembly": "GRCh38", "name": "synthetic", "release": "1"},
+  "frame": "fixture-fullres",
+  "pipeline_version": "synthetic-1",
+  "region_vocabulary": {"name": "demo", "release": "1"},
+  "expression_genes": ["MBP", "SNAP25", "MT-CO1"],
+  "files": {
+    "positions": "positions.csv",
+    "scalefactors": "scale.json",
+    "regions": "regions.tsv",
+    "barcodes": "barcodes.tsv",
+    "features": "features.tsv",
+    "matrix": "baseline.mtx"
+  }
+}

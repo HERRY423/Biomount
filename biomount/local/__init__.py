@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -39,7 +39,9 @@ PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
 PROVIDERS["pubmed-records"] = "NCBI PubMed"
 BULK_DATASETS = {"clinvar-variants", "pubmed-records"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
 PROVIDERS["spatial-references"] = "Spatial reference"
-DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful", "spatial-references"}
+PROVIDERS["rna-studies"] = "RNA study"
+PROJECTIONS = {"spatial-references", "rna-studies"}
+DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"} | PROJECTIONS
 URLS = {
     GENE_SPANS: "https://ftp.ensembl.org/pub/release-{release}/gtf/homo_sapiens/Homo_sapiens.GRCh38.{release}.chr.gtf.gz",
     "hgnc": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt",
@@ -108,6 +110,32 @@ def pin_releases(overrides, *, current_only=True):
         _pins.reset(token)
 
 
+@contextmanager
+def pin_sources(assemblies, overrides=None):
+    """Use one coherent local release selection for a freeze or an MCP session."""
+    from . import catalog, vep
+    from ..local_knowledge import pin_inputs
+
+    root = CONFIG.data_dir
+    pointers = [root / "manifest.json", root / "gene-catalog" / "active.json"]
+    pointers.extend(root / "vep" / assembly / "active.json" for assembly in assemblies)
+    # Atomically replaced pointer files can change during selection. Retry without
+    # holding a writer lock over a long session or requiring a writable store.
+    with ExitStack() as pins:
+        for _ in range(3):
+            before = pointer_stamps(pointers)
+            versions = pins.enter_context(pin_releases(overrides or {}, current_only=bool(overrides)))
+            workers = pins.enter_context(vep.pin_workers(assemblies))
+            path = pins.enter_context(catalog.pin(versions))
+            if before == pointer_stamps(pointers):
+                break
+            pins.close()
+        else:
+            raise ValueError("local release selections kept changing while acquiring the project lock")
+        legacy = pins.enter_context(pin_inputs())
+        yield versions, workers, path, legacy
+
+
 def _release(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value) or value.endswith("."):
         raise ValueError("invalid dataset release")
@@ -131,7 +159,7 @@ def _directory(name):
 def _source_filename(name):
     if name == "pubmed-records":
         return "source.xml"
-    if name in ("inciteful", "spatial-references"):
+    if name == "inciteful" or name in PROJECTIONS:
         return "source.json"
     if name == GENE_SPANS:
         return "source.gtf"
@@ -144,8 +172,8 @@ def _build(name, raw, index, *, complete_release=False):
     if name == "pubmed-records":
         from .pubmed import build
         return build(raw, index)
-    if name == "spatial-references":
-        from .spatial import build
+    if name in PROJECTIONS:
+        from .projections import build
         return build(raw, index)
     if name == "clinvar-variants":
         from ..clinvar_variants import build
@@ -280,9 +308,8 @@ def selected(name, *, local_only=False):
 
 
 def _select(name, dataset):
-    active = active_versions()
-    active[name] = dataset.meta["release"]
-    atomic_json(CONFIG.data_dir / "manifest.json", {"active": active})
+    from .updates import activate
+    activate(name, dataset)
 
 
 def verify(dataset, rebuild=True):
@@ -311,7 +338,7 @@ def _install(name, release, source, url, expected, downloaded, complete_release=
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         stage = Path(tmp) / "release"
-        stage.mkdir(mode=0o700 if name == "spatial-references" or name in SITE_DATASETS else 0o755)
+        stage.mkdir(mode=0o700 if name in PROJECTIONS or name in SITE_DATASETS else 0o755)
         with source.open("rb") as inp:
             filename = _source_filename(name)
             if inp.read(2) == b"\x1f\x8b":
@@ -406,6 +433,8 @@ def readiness(project=None):
         "BLOCKED", "no captured network selected by this project" if project else "import an Inciteful result bundle")
     if missing:
         literature = (literature[0], literature[1] + "; missing: " + ", ".join(missing))
+    from .rna import readiness as rna_readiness
+    from .spatial import readiness as spatial_readiness
     return {"mode": mode.mode, "datasets": active, "tools": {
         "gene_lookup": ("LOCAL", f"{count} gene identities; MANE {active.get('mane', 'unavailable') if assembly == 'GRCh38' else 'GRCh38 only'}"),
         "gene_search": ("LOCAL", f"{count} gene identities"),
@@ -419,6 +448,8 @@ def readiness(project=None):
         "pathways": coverage("reactome", "install Reactome and use a UniProt accession"),
         "compound_lookup": ("REMOTE_S0", "CID or InChIKey only") if public else ("DENIED", "remote PubChem lookup"),
         "pubmed_search": ("DENIED", "free-text search"),
+        **spatial_readiness(project, assembly),
+        **rna_readiness(project, assembly),
         **dict.fromkeys(("literature_network", "literature_path", "literature_paper", "literature_export"), literature)}}
 
 
@@ -429,10 +460,13 @@ def data_command(argv, project=None):
     sub.add_parser("list-networks", help="list the networks and rankings in the active Inciteful release")
     from .inciteful_capture import capture_args, capture
     capture_args(sub.add_parser("capture-inciteful", help="capture public paper networks from the Inciteful MCP server"))
-    spatial = sub.add_parser("import-spatial", help="index local Visium sections as a versioned release")
-    spatial.add_argument("--input", type=Path, action="append", required=True)
-    spatial.add_argument("--release", required=True)
-    spatial.add_argument("--source-url", required=True)
+    for command, description in (("import-spatial", "local Visium sections"), ("import-rna", "bulk or single-cell RNA studies")):
+        adapter = sub.add_parser(command, help=f"index {description} as a versioned release")
+        adapter.add_argument("--input", type=Path, action="append", required=True)
+        adapter.add_argument("--release", required=True)
+        adapter.add_argument("--source-url", required=True)
+        if command == "import-rna":
+            adapter.add_argument("--reuse", help="reuse matching donor fits and GSEA groups from a verified RNA release")
     imp = sub.add_parser("import-inciteful", help="install one or more captured Inciteful networks as a release")
     imp.add_argument("--input", type=Path, action="append", required=True)
     imp.add_argument("--release", required=True)
@@ -486,6 +520,9 @@ def data_command(argv, project=None):
         from .literature import available
         start_call(None, tool="data list-networks")
         result = available(project.literature if project else None)
+    elif opts.verb == "import-rna":
+        from .rna import install
+        result = install(opts.input, opts.release, opts.source_url, opts.reuse)
     elif opts.verb == "import-spatial":
         from .spatial import install
         result = install(opts.input, opts.release, opts.source_url)
@@ -570,5 +607,10 @@ def data_command(argv, project=None):
                     if not release:
                         raise ValueError("no release supplied by the provider; specify --release")
                 result = _install(name, release, source, url, opts.sha256, True, opts.complete_release)
+    if opts.verb in ("install", "pull", "use", "import-rna", "import-spatial", "import-inciteful", "slice", "capture-inciteful"):
+        from ..impact import sync_all
+        receipts = sync_all()
+        if receipts:
+            result = {**result, "impact": receipts}
     print(json.dumps(result, indent=2))
     return 0

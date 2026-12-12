@@ -15,7 +15,9 @@ from .drift_schema import PROJECT_FIELDS, VERSION
 FORMAT = "biomount.execution.v1"
 RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_records.py", "drift.py",
               "scientific.py", "variants.py", "reference.py", "clinvar_variants.py", "local/sites.py", "local/spatial.py",
-              "local/callability.py", "data/clinvar-review-stars.v1.tsv")
+              "local/projections.py", "local/tenx.py", "local/rna.py", "rna_analysis.py", "rna_stats.py", "rna_plots.py",
+              "local/rna_objects.py", "rna_native.R", "rna_native.py", "rna_gsea.py",
+              "local/spatial_counts.py", "spatial_analysis.py", "local/callability.py", "data/clinvar-review-stars.v1.tsv")
 
 
 class Implementation(NamedTuple):
@@ -35,7 +37,7 @@ def implementation():
     for directory in ("", "local", "data"):
         base = root / directory if directory else root
         for item in base.iterdir():
-            if item.is_file() and item.name.endswith((".py", ".pl", ".tsv")):
+            if item.is_file() and item.name.endswith((".py", ".R", ".pl", ".tsv", ".html")):
                 name = f"{directory}/{item.name}" if directory else item.name
                 files[name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     return Implementation(digest(files), digest({name: files[name] for name in RULE_FILES}))

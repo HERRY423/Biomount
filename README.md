@@ -11,15 +11,20 @@ shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI 
 ```text
 ~/bio/
 ├── search                                   # 离线检索工具、资源、skill 的名称和描述
-├── tools/                                   # 18 个可执行查询（--help 查看 schema）
+├── tools/                                   # 29 个可执行查询（--help 查看 schema）
 │   ├── gene_lookup  gene_search
 │   ├── protein_lookup  protein_sequence  structure_search  pathways
 │   ├── region_sequence
 │   ├── variant_normalize  variant_annotate  clinvar_search  gnomad_variant  gnomad_constraint
 │   ├── compound_lookup  pubmed_search
-│   └── literature_network  literature_paper  literature_path  literature_export
+│   ├── literature_network  literature_paper  literature_path  literature_export
+│   ├── spatial_qc  spatial_spots  spatial_neighbors
+│   ├── spatial_expression  spatial_autocorrelation
+│   ├── rna_qc  rna_expression  rna_differential
+│   └── scrna_cells  scrna_composition  pathway_enrichment
 ├── resources/bio/
 │   ├── about/{README.md,status.json,releases.json}
+│   ├── project/<project>/transcriptome/<study>/  # 项目选定的 RNA 证据与图表
 │   ├── panel/genes.tsv
 │   └── gene/<SYMBOL>/{summary.md,record.json}   # 默认 40 个常用基因，可配置
 └── skills/
@@ -49,7 +54,7 @@ Linux 挂载可用 `BIOMOUNT_PRIVACY=local scripts/mount.sh ~/bio`。Windows Pow
 
 ## 设置挂载出口和按需安装数据
 
-通过 `BIOMOUNT_MODE` 或子命令前的 `--mode` 选择模式。项目可以设置 `privacy`，挂载采用较严格的一方。项目的 `sample_derived` 接受 `genes`、`variants`、`proteins`、`literature`。非空声明至少启用 `private`。CLI 的 `call --project`、MCP 工具、资源读取、预热和冻结遵循同一策略。
+通过 `BIOMOUNT_MODE` 或子命令前的 `--mode` 选择模式。项目可以设置 `privacy`，挂载采用较严格的一方。项目的 `sample_derived` 接受 `genes`、`variants`、`proteins`、`literature`、`papers`、`spatial`、`transcriptomes`。选择 RNA 研究且省略 `sample_derived` 时，默认将其视为样本数据。非空声明至少启用 `private`。CLI 的 `call --project`、MCP 工具、资源读取、预热和冻结遵循同一策略。
 
 | 模式 | 可用数据及外部请求 |
 | --- | --- |
@@ -147,7 +152,11 @@ scripts/mount.sh ~/bio --mode offline
 
 **禁止对 `resources/bio/gene/` 做 `grep -r`。全表筛选请用 `resources/bio/index/*.tsv`，单基因精读请打开 `resources/bio/gene/<SYM>/record.json`。**
 
-每个读取线程可复用只读 SQLite 连接。切换活动发布后，实时服务会比较物化目录中记录的来源版本和文件摘要。过期目录退出服务，基因记录按当前数据读取。`biomount data list` 和 `bio://about/status.json` 的 `release_mismatches` 列出差异，`biomount data verify gene-catalog` 在来源不一致时返回失败。执行 `biomount data build-catalog` 可恢复汇总视图。整次挂载的 `BIOMOUNT_CATALOG_MMAP_MIB` 默认为 32，各线程共享这一映射额度。设为 0 可关闭 mmap，有效范围为 0–2048 MiB。`resources/bio/index/` 中的四个 TSV 按基因符号排序，每个蛋白编码基因占一行，可用 `awk` 或 `join` 筛选。
+`biomount mount` 和 `biomount serve` 默认在启动时固定本地数据发布、基因目录及本地 VEP 选择。文件、查询工具和状态共用这一选择。`bio://about/status.json` 中的 `release_selection.datasets` 是本次会话使用的版本，`available_datasets` 是当前活动版本。维护期间保留旧发布目录，重挂或重启服务后采用新版本。远端 HTTP 响应不受本地版本锁约束。需要完整复现时请使用已验证的离线快照。
+
+需要跟随本地更新时使用 `biomount mount ~/bio --live` 或 `biomount serve --live`。此时多次读取可能跨越更新，目录成员仍在挂载时确定。`--live` 不能与 `--snapshot` 或 `--workspace` 合用。实时服务会比较物化目录的来源版本和文件摘要，过期后按当前数据读取基因记录。`biomount data list` 和实时服务状态的 `release_mismatches` 列出差异。`biomount data verify gene-catalog` 在来源不一致时返回失败，执行 `biomount data build-catalog` 可恢复汇总视图。
+
+每个读取线程可复用只读 SQLite 连接。整次挂载的 `BIOMOUNT_CATALOG_MMAP_MIB` 默认为 32，各线程共享这一映射额度。设为 0 可关闭 mmap，有效范围为 0–2048 MiB。`resources/bio/index/` 中的四个 TSV 按基因符号排序，每个蛋白编码基因占一行，可用 `awk` 或 `join` 筛选。
 
 | 文件 | 可筛选的字段 |
 | --- | --- |
@@ -283,16 +292,31 @@ biomount verify "$BASELINE" --compare "$CURRENT"
 
 ## 双版本证据工作区、空间组学与工作流
 
-同一挂载点可以并排读取两个已验证快照，并在 `diff/` 中筛选分类翻转、身份变化和覆盖丢失。工作流用冻结记录、稳定实体或已送达的引用声明依赖。版本更新后，`workflow plan` 输出每个步骤的 `reuse`、`rerun` 或 `review`，并将变化传到依赖它的步骤。
+从 `review/README.md` 看本轮优先复核的变化，再用 `queue.tsv` 查具体字段，`coverage.tsv` 查缺口，`affected-claims.tsv` 查受影响的结论。`review/by-entity/` 按稳定标识提供双版本对照。完整的 `diff/` 和两侧 `snapshots/` 保留原路径。普通目录、MCP 资源和 FUSE 读取同一批已校验的文件。
 
 ```bash
-biomount workspace build --baseline "$BASELINE" --current "$CURRENT" --out review
-biomount workspace verify review --replay
-biomount read --workspace review diff/changed.tsv
-biomount mount ~/bio --workspace review --background
+id=$(biomount workspace build --baseline "$BASELINE" --current "$CURRENT" --out study-view)
+biomount workspace verify study-view --expect "$id" --replay
+cat study-view/review/README.md
+biomount mount ~/bio --workspace study-view --background
+root="$HOME/bio/resources/bio/workspace/$id"
+head "$root/review/queue.tsv" | cut -f1-8
+awk -F '\t' 'NR==1 || $2=="lost"' "$root/review/coverage.tsv" | cut -f1-8
 ```
 
-空间组学目前支持传统人类 Visium 切片的位置表、缩放参数和可选区域标注。导入时绑定物理切片、参考包、处理管线和全分辨率像素坐标系。已用公开 HumanPilot 151673 切片复核 4,992 个阵列点和 3,639 个组织内点。Nextflow 与 Snakemake 示例包含掩膜变化、参考系更换、重新编码和恢复执行四种验收情形。[运行空间组学复核与两个工作流](examples/spatial-workflow/README.md)
+浏览不会自动产生引用。`biomount evidence read` 和 `cite` 可以用 `--workspace "$root" --side baseline --item N` 选取队列中的具体字段，并把读集保存在工作区外。`workflow plan` 按依赖输出 `reuse`、`rerun` 或 `review`。详见[研究者复核指南](docs/evidence-workspace.md)。
+
+[空间转录组工具与可运行示例](examples/spatial-expression/README.md)支持经典人类 10x Visium。导入位置表与缩放参数，可选区域标注和原始表达计数（Matrix Market 或 10x HDF5）。每个切片目录提供交互地图、逐点质控、基因和区域表达汇总。导入时绑定物理切片、参考包、处理管线和全分辨率像素坐标系。已用公开 HumanPilot 151673 切片复核 4,992 个阵列点和 3,639 个组织内点。Nextflow 与 Snakemake 示例覆盖组织点数变化、点数不变但掩膜成员互换、参考系更换、重新编码和恢复执行。[运行空间组学复核与两个工作流](examples/spatial-workflow/README.md)
+
+### 转录组、单细胞与通路分析
+
+[离线运行 RNA 双版本示例](examples/rna/README.md)。从原始基因计数和样本表开始，查看每个供体的表达量、细胞组成、差异检验与通路命中。项目目录的 `transcriptome/<study>/summary.md` 串联质控图、差异图、富集图和完整 TSV。单细胞数据先按供体、条件和已标注的细胞类型汇总。没有足够重复的分组保留未检验原因。
+
+导入支持 AnnData H5AD 和 Seurat RDS，差异分析可选原生 DESeq2、edgeR 或默认的双侧置换检验。指定 GMT 和 `gsea` 后，可逐细胞类型复核排名、富集方向、NES、核心基因和校正结果。`data import-rna --reuse RELEASE` 按分组核对分析输入，命中时复用已有差异模型结果和 GSEA。详见[原生引擎与对象输入](examples/rna/README.md#原生模型和单细胞对象)。
+
+### 数据库更新影响追踪
+
+每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](docs/impact.md)。
 
 ## 从联邦探索到每周离线复查
 
@@ -312,12 +336,12 @@ biomount --mode offline recheck "$base" --against current --out app-monitor
 
 ## 复核冻结后的证据
 
-`biomount recheck` 校验两个快照，逐条列出证据变化、方向、数据版本和原始记录摘要。`--against current` 先按基线的项目定义、用本地数据冻结出第二个快照。缺少本地覆盖、历史字段或可确认的身份时，报告会标为 `NOT_COMPARABLE`，计入待复核项。
+`biomount recheck` 校验两个快照，逐条列出证据变化、方向、数据版本和原始记录摘要。`--against current` 先按基线的项目定义、用本地数据冻结出第二个快照。缺少本地覆盖、历史字段或可确认的身份时，报告会标为 `NOT_COMPARABLE`。两版都缺失的字段仍阻止自动复用，单独统计在 `summary.coverage.missing_both` 中，不计入新增实质项。
 
 ~~~bash
 biomount recheck frozen/$BASELINE --against frozen/$CURRENT --out drift
 biomount recheck frozen/$BASELINE --against current --use clinvar=2026-12-02 --use mane=v1.5 --out drift
-biomount recheck --store frozen --against current --out weekly --only-material --fail-on identity,contradicted
+biomount recheck --store frozen --against current --out weekly --only-material --fail-on identity,contradicted,coverage_lost
 ~~~
 
 读取 `drift/DRIFT.md` 可查看实质变化，`drift/drift.json` 保留全部结果。项目可声明频率和 LOEUF 阈值、调整规则，并把证据方向关联到明确的结论。使用方法、ClinVar 历史数据导入和退出码见[证据漂移复核](docs/recheck.md)。
@@ -342,6 +366,15 @@ biomount recheck --store frozen --against current --out weekly --only-material -
 | `pubmed_search` | PubMed | PMID、标题、期刊、年份、作者、DOI |
 | `literature_network`、`literature_paper` | 本地 Inciteful / OpenAlex 发布 | 读取按种子生成的排名、论文标识、文献类型、撤稿状态和全局被引数 |
 | `literature_path`、`literature_export` | 本地 Inciteful / OpenAlex 发布 | 查询已采集的引用路径，按给定论文顺序导出 BibTeX 或 RIS |
+| `spatial_qc`、`spatial_spots` | 本地 Visium | 查看测量覆盖、坐标和逐点质控，可按条码、区域或像素范围筛选 |
+| `spatial_neighbors` | 本地 Visium | 从条码查找六边形阵列一阶邻居、像素距离与基因表达 |
+| `spatial_expression`、`spatial_autocorrelation` | 本地 Visium | 汇总组织或区域的表达与检测率，计算 Moran’s I |
+| `rna_qc`、`rna_expression` | 本地 RNA 研究 | 查看设计、质控、供体计数和 CPM，支持单细胞伪批量汇总 |
+| `scrna_cells`、`scrna_composition` | 本地单细胞计数 | 按条码检查质控，核对各供体的细胞占比和覆盖 |
+| `rna_differential` | 本地供体比较 | 查 DESeq2 Wald、edgeR 准似然 F 或置换检验的效应量、p、BH q 及未检验原因 |
+| `pathway_enrichment` | 版本化 GMT | `--method ora` 查看方向性重叠，`--method gsea` 查看排名富集和核心基因 |
+
+原生 MCP 的 `tools/list` 需按 `nextCursor` 翻页，选定空间切片或 RNA 研究的项目优先返回表达分析工具。mcpfs 会自动读取两页。冻结快照和双版本工作区继续只提供只读文件。
 
 查询结果的 `provenance` 记录后端、获取时间、缓存命中和原始响应的 SHA-256。公共标识请求可包含已登记的公开参数。参考区间、个体数据和自由文本请求只记录目标来源和负载 HMAC。列表类工具支持 `--format tsv`。对 TSV 或 FASTA 查询加 `--with_provenance`，可把原样文本和溯源一起导出为 JSON。
 
@@ -353,7 +386,7 @@ jq -rj '.text' annotation.json > annotation.tsv
 
 直接使用 MCP 时，纯文本结果也可从 `_meta["biomount/provenance"]` 读取溯源。挂载命令可以用相同的 `--with_provenance` 参数导出自包含结果。基因 `record.json` 的 `components` 指明各来源的查询状态，便于区分查无记录、上游失败和有效的零计数。
 
-18 个工具都在 `--help` 和 `user.mcp.output_schema` 中声明结构化输出。JSON 查询支持 `--view compact`，最多预览三行，`omitted` 给出未展示行数。变异卡汇总整批状态，并按 MANE Select、canonical、影响等级选择代表转录本，同级使用稳定转录本 ID 排序。`next_steps` 提供回到完整证据的调用或资源 URI。原生 MCP 的文本结果同时提供 `content` 原文和 `structuredContent.text`；仓库固定的挂载驱动保留 TSV、FASTA、BibTeX、RIS 的原始标准输出。
+29 个工具都在 `--help` 和 `user.mcp.output_schema` 中声明结构化输出。JSON 查询支持 `--view compact`，最多预览三行，`omitted` 给出未展示行数。变异卡汇总整批状态，并按 MANE Select、canonical、影响等级选择代表转录本，同级使用稳定转录本 ID 排序。`next_steps` 提供回到完整证据的调用或资源 URI。原生 MCP 的文本结果同时提供 `content` 原文和 `structuredContent.text`；仓库固定的挂载驱动保留 TSV、FASTA、BibTeX、RIS 的原始标准输出。
 
 ~~~bash
 ~/bio/tools/gene_lookup --gene HBB --view compact | jq '.summary,.next_steps'
@@ -398,6 +431,8 @@ examples/annotate_vcf.sh my.norm.vcf.gz > annotated.tsv     # 批量注释 VCF
 examples/annotate_vcf.sh my.norm.vcf.gz --with_provenance > annotated.jsonl  # 每批一份带溯源的结果
 ```
 
+`annotate_vcf.sh` 适合小型、已规范化的 VCF。脚本按 ALT 拆分，报告跳过的 `.` 和 `*` 数量，拒绝不支持的符号等位基因。只有合法列头且没有记录时可以成功返回零条。缺文件、解压失败、列数不符或任一批失败均以非零状态退出。输入和结果暂存在私有临时目录，所有批次成功后才写入标准输出。重定向会提前清空目标文件，替换已有结果时请先写入新文件，成功后再改名。
+
 在 Python 和 R 中调用的方法见 `examples/pipeline_usage.py` 和 `examples/pipeline_usage.R`。
 
 ### 多 server 合并挂载
@@ -432,7 +467,7 @@ bearer_token_env = "LIMS_TOKEN"
 
 `~/mcp/search` 搜索已发现的目录。合并视图中的重名工具以服务名区分，例如 `tools/core:gene_lookup`。本地同伴进程启动时清除核心的 `BIOMOUNT_*` 环境变量。联邦中的进程使用挂载用户的操作系统权限，`--mode offline` 约束核心的数据请求。Life Sciences Databases 的研究技能和对话中的 Inciteful 连接器需要独立可达的 MCP 端点才能作为同伴挂载；已有的 Inciteful 捕获可继续在核心离线读取。
 
-`status.json` 和项目 `live.json` 返回 `ttlMs=0`。固定目录、技能及冻结快照返回一天 TTL，其他动态证据返回 5 秒。锁定版 `mcpfs` 自身的缓存上限为 30 秒，并订阅近期读取的最多 8 个可缓存 URI。运行中的核心针对已订阅的动态资源发送更新通知，新打开的文件可读取新发布的数据，已打开的句柄继续读取原版本。目录成员固定到当前挂载。
+`status.json` 和项目 `live.json` 返回 `ttlMs=0`。`--live` 下基因记录、汇总索引和发布信息也使用零 TTL。固定目录、技能及冻结快照返回一天 TTL，其他动态证据返回 5 秒。锁定版 `mcpfs` 自身的缓存上限为 30 秒，并订阅近期读取的最多 8 个可缓存 URI。核心针对已订阅的动态资源发送更新通知。已打开的句柄继续读取原版本。
 
 ### 在 VM 中使用（virtio-fs，凭据只留在宿主机）
 

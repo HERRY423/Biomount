@@ -5,6 +5,9 @@ Mounted with openai/mcpfs this server gives you:
 | Path | What it is |
 | --- | --- |
 | `tools/<name>` | one executable per database query; `--help` shows the schema |
+| `tools/rna_qc` | inspect RNA study QC, then use rna_expression, scrna_cells, scrna_composition, rna_differential and pathway_enrichment |
+| `resources/bio/project/<PROJECT>/transcriptome/<STUDY>/summary.md` | read the design, donor coverage, counts, differential results and pathway tables |
+| `tools/spatial_qc` | start here for a local Visium section, then use spatial_spots, spatial_neighbors, spatial_expression and spatial_autocorrelation |
 | `search` | offline substring search over tool / resource / skill names and descriptions |
 | `resources/bio/gene/<SYMBOL>/summary.md` | human-readable gene dossier (curated panel) |
 | `resources/bio/gene/<SYMBOL>/record.json` | the same dossier as JSON |
@@ -15,6 +18,9 @@ Mounted with openai/mcpfs this server gives you:
 
 ## Conventions
 
+* Local releases are pinned for this session by default. Compare `release_selection.datasets` and
+  `release_selection.available_datasets` in `about/status.json`, then remount to switch versions.
+  With `--live`, files opened at different times can come from different releases.
 * JSON output by default (pipe to `jq`); `--format tsv` for list-like tools.
 * Structured query results carry `provenance`. Use `--with_provenance` to save TSV or FASTA and its provenance in one JSON object.
 * mcpfs aborts requests after 5 s. Slow upstreams (VEP, gnomAD) answer

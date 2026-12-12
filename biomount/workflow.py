@@ -3,12 +3,13 @@
 import argparse
 import json
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from . import execution
 from .discovery import at
+from .observations import ROW_COLUMNS, ROW_PREFIXES, SPATIAL_FIELDS, row_selection
 from .projects import WINDOWS_DEVICES, json_bytes
 from .readset import ReadSet, claim_id
 from .recheck import _safe_output
@@ -19,9 +20,6 @@ from .workspace import Workspace
 DEPENDENCIES = "biomount.dependencies.v1"
 PLAN = "biomount.workflow-plan.v1"
 ACTIONS = ("reuse", "rerun", "review")
-SPATIAL_FIELDS = {"geometry_sha256": "geometry", "pixel_bounds_xy": "geometry", "tissue_mask_sha256": "tissue_mask",
-                  "barcodes_sha256": "barcodes", "pipeline_version": "pipeline", "scale": "scale", "frame": "frame",
-                  "reference": "reference", "regions": "regions", "total_spots": "total_spots", "tissue_spots": "tissue_spots"}
 
 
 def _step_id(name):
@@ -35,8 +33,15 @@ def _table(spec):
         raise ValueError(f"expected {DEPENDENCIES}")
     table = {}
     for step in spec["steps"]:
-        if not isinstance(step, dict) or set(step) - {"id", "depends", "after"}:
+        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs"}:
             raise ValueError("invalid workflow step")
+        for key in ("claims", "outputs"):
+            values = step.get(key, [])
+            if (not isinstance(values, list) or not all(isinstance(v, str) and v for v in values)
+                    or len(set(values)) != len(values)):
+                raise ValueError("expected unique claims and output paths")
+        for claim in step.get("claims", []):
+            claim_id(claim)
         name = _step_id(step.get("id"))
         deps, after = step.get("depends", []), step.get("after", [])
         if name in table or not isinstance(deps, list) or not isinstance(after, list) or not (deps or after):
@@ -66,36 +71,74 @@ def pointer_pair(before, after, pointer):
     return before, after
 
 
+def _pathway(snapshot, path, record, field, cell, name):
+    """Compare the named hypothesis, including adjusted q and the actual tested family inputs."""
+    from .rna_tools import _rows, _typed
+    base = path.rpartition("/")[0] + "/"
+    kind = field[4:]
+    group = record[kind]["groups"][cell]
+
+    def table(key):
+        filename = base + key + ".tsv"
+        if filename not in snapshot.files:
+            raise ValueError("missing RNA table")
+        return _rows(snapshot.read(filename)[1].decode("utf-8"))
+    members = next((r["member_ids"] for r in table("gene_sets") if r["pathway"] == name), None)
+    rows = [_typed(r) for r in table(kind) if r["cell_type"] == cell and r["pathway"] == name]
+    if (not members or len(rows) != (1 if kind == "gsea" else 2) or any(r["status"] != "tested" for r in rows)):
+        raise ValueError("pathway unavailable or untested")
+    if kind == "gsea":
+        context = [record["gsea"]["settings"], group["ranks_sha256"]]
+    else:
+        context = [{k: v for k, v in record["selection"].items() if k != "selected_sha256"},
+                   [(r["gene_id"], r["selected_direction"]) for r in table("background")
+                    if r["cell_type"] == cell and r["eligible"] == "1"]]
+    context.extend([record["mapping"], record["gene_sets"]["name"], record["differential"]["groups"][cell]["inputs_sha256"]])
+    return {"members": members, "context_sha256": execution.digest(context),
+            "rows": sorted(rows, key=lambda r: r["direction"] or "")}
+
+
 class Comparison:
     def __init__(self, workspace, reads):
         self.report = workspace.verify(replay=True)
         self.baseline, self.current = (workspace.snapshots[k] for k in ("baseline", "current"))
-        self.reads = ReadSet(self.baseline, reads) if reads is not None else None
+        self.reads = (ReadSet(self.baseline, reads, private=self.report["contains_sample_data"])
+                      if reads is not None else None)
         self.readset = self.reads.verified() if self.reads else {}
         self.by_record = defaultdict(list)
         for i, row in enumerate(self.report["items"]):
             if row["baseline_ref"]:
                 self.by_record[row["baseline_ref"]["record"]].append(i)
-        self.baseline_counts = Counter(self.baseline.files[p]["sha256"] for p in self.baseline.manifest["evidence"])
         self.entities = defaultdict(list)
         for path, identity in self.baseline.manifest.get("entities", {}).items():
             for key, value in identity.items():
                 if isinstance(value, str):
                     self.entities[key, value].append(path)
-        self.current_paths = defaultdict(list)
-        for path in self.current.manifest["evidence"]:
-            self.current_paths[self.current.files[path]["sha256"]].append(path)
 
     def selectors(self, dep):
-        if not isinstance(dep, dict) or set(dep) - {"record", "entity", "claim", "field", "stratum", "pointer", "material_only"}:
+        if not isinstance(dep, dict) or set(dep) - {"record", "entity", "claim", "field", "stratum", "pointer",
+                                                    "material_only", "value_only", "cell_type", "pathway"}:
             raise ValueError("invalid evidence dependency")
         keys = dep.keys() & {"record", "entity", "claim"}
         if len(keys) != 1 or not isinstance(dep.get("field"), str) or not dep["field"]:
             raise ValueError("dependency requires one record, entity or claim and a drift evidence field")
         if any(not isinstance(dep[k], str) for k in ("stratum", "pointer") if k in dep):
             raise ValueError("dependency stratum and JSON Pointer must be strings")
+        if "pathway" in dep and ("cell_type" not in dep or dep["field"] not in ("rna.gsea", "rna.enrichment")
+                                 or not isinstance(dep["pathway"], str) or not dep["pathway"]):
+            raise ValueError("pathway requires a cell type and an RNA pathway field")
+        if "cell_type" in dep:
+            if (not isinstance(dep["cell_type"], str) or not dep["cell_type"] or
+                    dep["field"] not in ("rna.differential", "rna.enrichment", "rna.gsea") or
+                    dep.keys() & {"pointer", "stratum", "claim", "material_only"}):
+                raise ValueError("select a cell type on a single RNA result field and study")
+            cell = dep["cell_type"].replace("~", "~0").replace("/", "~1")
+            dep = {**dep, "pointer": "/" + dep["field"][4:] + "/groups/" + cell}
         if "material_only" in dep and not isinstance(dep["material_only"], bool):
             raise ValueError("material_only must be a boolean")
+        if "value_only" in dep and (not isinstance(dep["value_only"], bool) or dep["field"] != "gnomad.af"
+                                    or (dep["value_only"] and dep.get("material_only"))):
+            raise ValueError("value_only is for raw gnomad.af without material_only")
         if "claim" in keys:
             if "pointer" in dep:
                 raise ValueError("claim pointers come from the delivered evidence")
@@ -107,7 +150,7 @@ class Comparison:
         if "entity" in keys:
             entity = dep["entity"]
             if (not isinstance(entity, dict) or len(entity) != 1 or not all(isinstance(v, str) and v for v in entity.values())
-                    or not entity.keys() <= {"hgnc_id", "ensembl_gene_id", "vrs_id", "spdi", "accession", "pmid", "network", "section_id"}):
+                    or not entity.keys() <= {"hgnc_id", "ensembl_gene_id", "vrs_id", "spdi", "accession", "pmid", "network", "section_id", "study_id"}):
                 raise ValueError("entity dependency requires one stable identifier")
             paths = self.entities[next(iter(entity.items()))]
             return [(paths[0], dep.get("pointer"))] if len(paths) == 1 else []
@@ -117,24 +160,43 @@ class Comparison:
         return [(path, dep.get("pointer"))]
 
     def assess(self, dep, path, pointer):
-        result = {"baseline_record": path, "field": dep["field"], "action": "review", "items": []}
-        if pointer is not None:
-            result["pointer"] = pointer
-        if path not in self.baseline.manifest["evidence"]:
+        result = {"field": dep["field"], "action": "review", "items": []}
+        path = self.baseline.evidence_path(path)
+        if path is None:
             return {**result, "reason": "baseline evidence unavailable"}
         sha = self.baseline.files[path]["sha256"]
         private = self.report["contains_sample_data"]
         entry = "sha256:" + sha if private else path
-        if private and self.baseline_counts[sha] != 1:
+        result["baseline_record"] = entry
+        if private and self.baseline.evidence_path(entry) != path:
             return {**result, "reason": "ambiguous private record identity"}
-        indices = [i for i in self.by_record[entry] if self.report["items"][i]["evidence"] == dep["field"]
-                   and ("stratum" not in dep or self.report["items"][i].get("stratum") == dep["stratum"])]
+        items = self.report["items"]
+        stratum = dep.get("stratum")
+        if pointer is not None and dep["field"] == "gnomad.af":
+            match = re.fullmatch(r"/population_frequency/(exome|genome|combined)/af", pointer)
+            if not match:
+                raise ValueError("frequency pointer must select a population AF")
+            selected = "joint" if match[1] == "combined" else match[1]
+            if stratum is not None and stratum != selected:
+                raise ValueError("frequency pointer and stratum differ")
+            stratum = selected
+        indices = [i for i in self.by_record[entry] if items[i]["evidence"] == dep["field"]
+                   and (stratum is None or items[i].get("stratum") == stratum)]
+        select_row = pointer is not None and dep["field"] in ROW_COLUMNS
+        if select_row:
+            column = ROW_COLUMNS[dep["field"]]
+            indices = [i for i in indices if items[i]["baseline_ref"].get("pointer") and
+                       pointer in (items[i]["baseline_ref"]["pointer"], items[i]["baseline_ref"]["pointer"] + "/" + column)]
+            if len(indices) != 1:
+                return {**result, "reason": "no unique row and field for the cited pointer"}
+        elif pointer is not None and (pointer.startswith(ROW_PREFIXES) or len(indices) > 1):
+            return {**result, "reason": "pointer does not identify a unique comparison field"}
         result["items"] = indices
         if not indices:
             return {**result, "reason": "field or comparable record unavailable"}
         rows = [self.report["items"][i] for i in indices]
         guards = []
-        if dep["field"].startswith("clinvar.") and dep["field"] not in ("clinvar.membership", "clinvar.gene_counts"):
+        if not select_row and dep["field"].startswith("clinvar.") and dep["field"] != "clinvar.membership":
             guards = [i for i in self.by_record[entry] if self.report["items"][i]["evidence"] == "clinvar.membership"
                       and self.report["items"][i]["status"] not in ("UNCHANGED", "VERSION_ONLY")]
             if guards:
@@ -143,27 +205,66 @@ class Comparison:
                 return {**result, "reason": "ClinVar record membership is not comparable"}
         if any(row["current_ref"] is None or row["status"] == "NOT_COMPARABLE" for row in rows):
             return {**result, "reason": "evidence requires manual review"}
+        if dep["field"] == "gnomad.af" and not dep.get("value_only"):
+            strata = {row.get("stratum") for row in rows}
+            context = [i for i in self.by_record[entry] if items[i]["evidence"] == "gnomad.af.context"
+                       and items[i].get("stratum") in strata]
+            result["context_items"] = context
+            if len(context) != len(strata) or any(items[i]["status"] == "NOT_COMPARABLE" for i in context):
+                return {**result, "reason": "frequency quality or rule context unavailable"}
+            guards = [i for i in context if items[i]["status"] not in ("UNCHANGED", "VERSION_ONLY")]
         refs = {row["current_ref"]["record"] for row in rows}
         if len(refs) != 1:
             return {**result, "reason": "ambiguous current evidence"}
         ref = refs.pop()
-        paths = self.current_paths[ref[7:]] if private else [ref]
-        if len(paths) != 1 or paths[0] not in self.current.manifest["evidence"]:
+        now = self.current.evidence_path(ref)
+        if now is None:
             return {**result, "reason": "current evidence unavailable"}
-        now = result["current_record"] = paths[0]
+        result["current_record"] = ref
         changed = any(row["status"] not in ("UNCHANGED", "VERSION_ONLY") and
                       (not dep.get("material_only") or row["material"]) for row in rows)
-        changed |= any(not dep.get("material_only") or self.report["items"][i]["material"] for i in guards)
+        changed |= any(dep["field"] == "gnomad.af" or not dep.get("material_only") or items[i]["material"] for i in guards)
         if pointer is not None:
+            if path.startswith("transcriptome/"):
+                if not pointer.startswith("/") or dep["field"] != "rna." + pointer.split("/")[1]:
+                    raise ValueError("RNA pointer and comparison field must describe the same observation")
             if path.startswith("spatial/") and pointer:
                 top = pointer.split("/")[1] if pointer.startswith("/") else None
                 expected = SPATIAL_FIELDS.get(top)
+                if top == "gene_stats":
+                    expected = "expression"
                 if pointer == "/regions/vocabulary" or pointer.startswith("/regions/vocabulary/"):
                     expected = "region_vocabulary"
                 if dep["field"] != "spatial." + (expected or ""):
                     raise ValueError("spatial pointer and comparison field must describe the same observation")
             try:
-                old, new = pointer_pair(json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1]), pointer)
+                before, after = json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1])
+                if select_row:
+                    left, baseline_pointer, old = row_selection(rows[0], "baseline", before)
+                    right, current_pointer, new = row_selection(rows[0], "current", after)
+                    if left != right:
+                        return {**result, "reason": "cited row identity changed"}
+                    result["baseline_pointer"] = baseline_pointer
+                    result["pointer"] = current_pointer
+                else:
+                    old, new = pointer_pair(before, after, pointer)
+                    if (dep["field"] in ("rna.differential", "rna.enrichment", "rna.gsea")
+                            and re.fullmatch(r"/[^/]+/groups/[^/]+", pointer)):
+                        if any(not isinstance(g, dict) or not g.get("tested") or not g.get("inputs_sha256")
+                               or not g.get("results_sha256") for g in (old, new)):
+                            return {**result, "reason": "cell type lacks comparable tested results"}
+                        if "pathway" in dep:
+                            args = (dep["field"], dep["cell_type"], dep["pathway"])
+                            old = _pathway(self.baseline, path, before, *args)
+                            new = _pathway(self.current, now, after, *args)
+                            if not private:
+                                result.update(cell_type=dep["cell_type"], pathway=dep["pathway"])
+                        changed = old != new
+                        result["selection_sha256"] = execution.digest(new)
+                    if pointer.startswith("/gene_stats/") and (old is None or new is None):
+                        return {**result, "reason": "selected spatial statistic is undefined"}
+                    if not private:
+                        result["pointer"] = pointer
             except ValueError:
                 return {**result, "reason": "selected JSON Pointer or row identity is unavailable"}
             if not dep.get("material_only"):
@@ -215,6 +316,7 @@ def plan(workspace, spec, reads=None):
         actions = [steps[s]["action"] for s in after] + [r["action"] for r in reasons]
         steps[name] = {"action": max(actions, key=ACTIONS.index), "evidence": reasons, "after": after}
     value = {"format": PLAN, "workspace_id": workspace.id, "drift_id": workspace.manifest["drift_id"],
+             "contains_sample_data": comparison.report["contains_sample_data"],
              "rules": comparison.report["rules"], "dependencies_sha256": digest(json_bytes(spec)),
              "planner_sha256": execution.implementation().software_sha256,
              "citations_sha256": digest(json_bytes(citations)) if citations else None, "steps": steps,
@@ -226,17 +328,29 @@ def _observations(current, report, chosen):
     observations = []
     for dep in chosen["evidence"]:
         path = dep["current_record"]
-        record = json.loads(current.read(path)[1])
+        raw = current.read(path)[1]
+        sha = digest(raw)
+        record = json.loads(raw)
         for index in dep["items"]:
             item = report["items"][index]
             ref = item["current_ref"]
-            if (ref["sha256"] != current.files[path]["sha256"] or item["evidence"] != dep["field"]
+            if (ref["record"] != path or ref["sha256"] != sha or item["evidence"] != dep["field"]
                     or item["status"] == "NOT_COMPARABLE"):
                 raise ValueError("plan selection differs from current evidence")
-            obs = {"item": index, "field": dep["field"], "status": item["status"], "ref": ref,
-                   "value": at(record, dep["pointer"]) if "pointer" in dep else item["to"]}
+            obs = {"item": index, "field": dep["field"], "status": item["status"], "ref": ref, "value": item["to"]}
             if "pointer" in dep:
-                obs["pointer"] = dep["pointer"]
+                pointer = dep["pointer"]
+                if dep["field"] in ROW_COLUMNS:
+                    _, expected, _ = row_selection(item, "current", record)
+                    if pointer != expected:
+                        raise ValueError("pointer differs from the referenced row")
+                if not report["contains_sample_data"]:
+                    obs["value"] = at(record, pointer)
+                    if "pathway" in dep:
+                        obs["value"] = _pathway(current, path, record, dep["field"], dep["cell_type"], dep["pathway"])
+                    if "selection_sha256" in dep and execution.digest(obs["value"]) != dep["selection_sha256"]:
+                        raise ValueError("selected RNA evidence differs from the plan")
+                obs["pointer"] = pointer
             observations.append(obs)
     return observations
 
@@ -244,6 +358,7 @@ def _observations(current, report, chosen):
 def extract(workspace, value, step, parents_dir=None):
     ident = value.get("plan_id")
     if (value.get("format") != PLAN or value.get("workspace_id") != workspace.id
+            or value.get("contains_sample_data") is not workspace.manifest["contains_sample_data"]
             or value.get("drift_id") != workspace.manifest["drift_id"]
             or value.get("planner_sha256") != execution.implementation().software_sha256
             or digest(json_bytes({k: v for k, v in value.items() if k != "plan_id"})) != ident):
@@ -261,10 +376,12 @@ def extract(workspace, value, step, parents_dir=None):
             parent = json.loads((parents_dir / (_step_id(name) + ".json")).read_bytes())
             if (parent.get("observations") != _observations(current, report, value["steps"][name])
                     or parent.get("format") != "biomount.workflow-result.v1" or parent.get("plan_id") != ident
+                    or parent.get("contains_sample_data") is not report["contains_sample_data"]
                     or parent.get("step") != name or parent.get("snapshot_id") != current.id):
                 raise ValueError("parent result does not belong to this plan and step")
             parents[name] = digest(json_bytes(parent))
     return {"format": "biomount.workflow-result.v1", "snapshot_id": current.id, "plan_id": ident,
+            "contains_sample_data": report["contains_sample_data"],
             "step": step, "parent_results_sha256": parents, "observations": _observations(current, report, chosen)}
 
 
@@ -299,7 +416,7 @@ def command(argv):
         _safe_output(target)
         if any(p and p.resolve() == target for p in inputs):
             raise ValueError("output would overwrite a workflow input")
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_json(target, value)
     else:
         print(json.dumps(value, indent=2))

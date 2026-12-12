@@ -1,0 +1,9 @@
+barcode,in_tissue,array_row,array_col,pxl_row_in_fullres,pxl_col_in_fullres
+A,1,0,0,50,100
+B,1,0,2,50,200
+C,1,0,4,50,300
+D,1,0,6,50,400
+E,1,1,1,137,150
+F,1,1,3,137,250
+G,0,1,5,137,350
+H,1,4,4,396,300

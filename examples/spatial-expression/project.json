@@ -1,0 +1,7 @@
+{
+  "format": "biomount.project.v1",
+  "name": "visium-demo",
+  "assembly": "GRCh38",
+  "privacy": "offline",
+  "spatial": ["demo-section"]
+}

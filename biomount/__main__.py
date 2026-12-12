@@ -2,8 +2,8 @@
 
     biomount                     # serve MCP over stdio (what mcpfs launches)
     biomount --private call gene_lookup --gene HBB    # local knowledge only
-    biomount [--mode open|private|offline] serve [--project FILE]
-    biomount mount MOUNTPOINT [--mode offline] [--govern-peers --with-biomcp] [--stack mount.toml]
+    biomount [--mode open|private|offline] serve [--project FILE] [--live]
+    biomount mount MOUNTPOINT [--mode offline] [--live] [--govern-peers --with-biomcp] [--stack mount.toml]
     biomount check --mode private
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
     biomount data list | install | pull | use | verify
@@ -18,12 +18,17 @@
     biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
     biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
     biomount workspace build --baseline DIRECTORY --current DIRECTORY --out DIRECTORY
+    biomount workspace verify DIRECTORY [--expect ID] [--replay]
+    biomount read --workspace DIRECTORY review/README.md
+    biomount evidence read --workspace DIRECTORY --side baseline --item N --read-set FILE
     biomount evidence read --snapshot DIRECTORY --read-set FILE [--pointer /field] PATH
     biomount workflow plan --workspace DIRECTORY --dependencies FILE [--read-set FILE]
+    biomount impact register --name NAME --project FILE --dependencies FILE
+    biomount impact history | sync | trace | verify
     biomount serve --workspace DIRECTORY
     biomount serve --snapshot DIRECTORY
     biomount read --snapshot DIRECTORY PATH
-    biomount list [--project FILE | --snapshot DIRECTORY]
+    biomount list [--project FILE | --snapshot DIRECTORY | --workspace DIRECTORY]
     biomount freeze --store DIR --project FILE
     biomount warm [GENE ...]     # prefetch gene dossiers into the cache
     biomount warm --project FILE # prefetch every selected resource group
@@ -133,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "impact":
+        from .impact import command
+        return command(argv)
     if cmd == "mount":
         from .mount import run
         return run(argv, prefix)
@@ -253,6 +261,8 @@ def _main(cmd, argv, selected_project, prefix):
         from .snapshots import Snapshot, freeze
 
         parser = argparse.ArgumentParser(prog=f"biomount {cmd}")
+        if cmd in ("serve", "stdio"):
+            parser.add_argument("--live", action="store_true", help="follow changes to local release selections")
         if cmd != "verify":
             mode = parser.add_mutually_exclusive_group()
             mode.add_argument("--project")
@@ -309,8 +319,8 @@ def _main(cmd, argv, selected_project, prefix):
                           + ". Review manifest.json source_notices before redistribution.", file=sys.stderr)
                 return 0
             if workspace_path:
-                from .workspace import Workspace
-                snapshot = Workspace(workspace_path)
+                from .workspace import open_view
+                snapshot = open_view(workspace_path)
             else:
                 snapshot = Snapshot(snapshot_path) if snapshot_path else None
             if cmd == "list":
@@ -330,7 +340,7 @@ def _main(cmd, argv, selected_project, prefix):
                     sys.stdout.write(body.decode("utf-8"))
             else:
                 from .server import serve_stdio
-                serve_stdio(snapshot=snapshot, project=project)
+                serve_stdio(snapshot=snapshot, project=project, live=opts.live)
             return 0
         except (ValueError, OSError, ResourceNotFound, UpstreamError) as exc:
             print(f"biomount: {exc}", file=sys.stderr)

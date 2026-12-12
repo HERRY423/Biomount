@@ -10,6 +10,7 @@ import sys
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "spatial-workflow"
 EXPECT = {
     "mask": ("rerun", "reuse", "reuse", "review", "rerun"),
+    "swap": ("rerun", "reuse", "reuse", "review", "rerun"),
     "frame": ("review", "review", "rerun", "review", "review"),
     "repack": ("reuse", "reuse", "reuse", "review", "reuse"),
 }
@@ -42,9 +43,12 @@ def smoke(engine, work):
                                                 "--plan", str(plan_file), "--step", step,
                                                 "--parents-dir", str(plan_file.parent / "steps")], env=env)
             assert result == json.loads(expected)
-        if case == "mask":
-            assert actual["mask-qc"]["observations"][0]["value"] == 3
+        if case in ("mask", "swap"):
+            count, mask = actual["mask-qc"]["observations"]
+            assert count["value"] == (3 if case == "mask" else 2)
+            assert mask["field"] == "spatial.tissue_mask" and mask["status"] == "CHANGED"
             assert actual["section-summary"]["parent_results_sha256"].keys() == {"mask-qc"}
+        if case == "mask":
             if engine == "nextflow":
                 command.insert(3, "-resume")
             run = subprocess.run(command, check=True, cwd=case_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

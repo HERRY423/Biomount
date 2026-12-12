@@ -1,0 +1,22 @@
+{
+  "format": "biomount.dependencies.v1",
+  "steps": [
+    {"id": "alpha-contrast", "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.differential", "cell_type": "Alpha"}
+    ]},
+    {"id": "beta-contrast", "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.differential", "cell_type": "Beta"}
+    ]},
+    {"id": "alpha-gsea", "after": ["alpha-contrast"], "claims": ["alpha-pathways"], "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.gsea", "cell_type": "Alpha"}
+    ]},
+    {"id": "beta-gsea", "after": ["beta-contrast"], "claims": ["beta-pathways"], "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.gsea", "cell_type": "Beta"}
+    ]},
+    {"id": "contrasts", "after": ["alpha-contrast", "beta-contrast"],
+      "outputs": ["transcriptome/cells-demo/differential.tsv"]},
+    {"id": "pathways", "after": ["alpha-gsea", "beta-gsea"],
+      "outputs": ["transcriptome/cells-demo/gsea.tsv"]},
+    {"id": "report", "after": ["pathways"], "claims": ["summary-pathways"]}
+  ]
+}

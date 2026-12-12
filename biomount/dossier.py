@@ -34,8 +34,8 @@ def gene_dossier(symbol: str, build=None) -> dict:
             return counts
         if variant_db:
             from .assemblies import assembly_name
-            from .clinvar_variants import gene_counts as variant_counts
-            return variant_counts(variant_db, sym, assembly_name(build))
+            from .clinvar_variants import gene_counts_with_coverage
+            return gene_counts_with_coverage(variant_db, sym, assembly_name(build))
         if CONFIG.clinvar_index:
             return gene_counts(CONFIG.clinvar_index, sym)
         counts = {}
@@ -58,6 +58,12 @@ def gene_dossier(symbol: str, build=None) -> dict:
         raise gene
 
     statuses = {"gene": {"status": "ok"}}
+    if variant_db and not clinvar_db and not isinstance(clinvar, Exception):
+        clinvar, complete = clinvar
+        if not complete:
+            statuses["clinvar_counts"] = {
+                "status": "partial", "scope": "selection",
+                "message": "Counts cover only the supplied ClinVar selection. Zero does not establish absence in the release."}
     parts = {"protein": prot, "gnomad_constraint": constraint, "clinvar_counts": clinvar}
     for name, result in parts.items():
         if isinstance(result, Exception):
@@ -77,7 +83,7 @@ def gene_dossier(symbol: str, build=None) -> dict:
             statuses[name] = {"status": "not_found", "message": "gnomAD returned no constraint record."}
             parts[name] = None
         else:
-            statuses[name] = {"status": "ok"}
+            statuses.setdefault(name, {"status": "ok"})
             if result.get("components"):
                 statuses[name]["components"] = result["components"]
     if parts["protein"]:
@@ -139,7 +145,8 @@ def dossier_markdown(d: dict, provenance: dict) -> str:
                   f"pLI {_fmt(c.get('pLI'))} · LOEUF {_fmt(c.get('LOEUF'))} · o/e LoF {_fmt(c.get('oe_lof'))} "
                   f"({c.get('obs_lof')} observed / {_fmt(c.get('exp_lof'))} expected) · missense Z {_fmt(c.get('mis_z'))}", ""]
     if cv:
-        lines += ["## ClinVar records (germline classification)", "",
+        scope = " in the supplied selection" if d["components"].get("clinvar_counts", {}).get("scope") == "selection" else ""
+        lines += [f"## ClinVar records{scope} (germline classification)", "",
                   f"Pathogenic {cv['pathogenic']} · Likely pathogenic {cv['likely_pathogenic']} · VUS {cv['vus']}", ""]
         if d.get("clinvar_count_method") == "variant_summary_exact_class":
             lines += ["Source: local ClinVar variant_summary, unique VariationIDs per gene and exact class.", ""]

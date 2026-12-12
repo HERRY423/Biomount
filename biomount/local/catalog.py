@@ -265,6 +265,10 @@ def catalog_status(versions=None):
     return path, differences
 
 
+def follows_updates():
+    return _live_stamps.get() is not None
+
+
 def current_catalog():
     pinned = _mounted.get()
     stamps = _live_stamps.get()

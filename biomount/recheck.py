@@ -50,6 +50,10 @@ def markdown(report):
              "", f"报告 ID {report['drift_id']}"]
     if report["contains_sample_data"]:
         lines += ["", "含样本衍生证据。记录摘要可在相应快照的文件清单中定位。"]
+    coverage = report["summary"].get("coverage")
+    if coverage and any(coverage.values()):
+        lines += ["", f"新增覆盖缺失 {coverage['lost']} 项，新增覆盖 {coverage['gained']} 项。"
+                  f"另有 {coverage['missing_both']} 项两版均缺失，仍不可比较，未计入本次变化。"]
     transitions = set()
     for item in report["items"]:
         va, vb = item["versions"]["from"], item["versions"]["to"]
@@ -100,7 +104,7 @@ def _safe_output(out):
                     value = json.loads(path.read_bytes())
                 except (ValueError, OSError):
                     continue
-                if isinstance(value, dict) and value.get("format") == f"biomount.{format_name}.v1":
+                if isinstance(value, dict) and re.fullmatch(rf"biomount\.{format_name}\.v[0-9]+", str(value.get("format"))):
                     raise ValueError(f"output would modify an immutable {format_name}")
 
 
@@ -178,13 +182,13 @@ def run(args):
     p.add_argument("--use", action="append", default=[], metavar="DATASET=RELEASE")
     p.add_argument("--only-material", action="store_true", help="omit clean baselines from the batch summary")
     p.add_argument("--material-gene-counts", action="store_true")
-    p.add_argument("--fail-on", help="comma-separated drift statuses, e.g. identity,contradicted")
+    p.add_argument("--fail-on", help="comma-separated statuses or coverage_lost, e.g. identity,contradicted,coverage_lost")
     opts = p.parse_args(args)
     aliases = {"IDENTITY": "IDENTITY_CHANGED", "WITHDRAWN": "WITHDRAWN_OR_MERGED"}
     fail = set(STATUSES)
     if opts.fail_on is not None:
         fail = {aliases.get(k, k) for k in (v.strip().upper() for v in opts.fail_on.split(","))}
-        if fail - set(STATUSES):
+        if fail - set(STATUSES) - {"COVERAGE_LOST"}:
             raise ValueError("unknown --fail-on status")
     pins = release_overrides(opts.use)
     if pins and opts.against != "current":
@@ -208,6 +212,7 @@ def run(args):
         if out == snap.root or snap.root in out.parents:
             raise ValueError("output would modify an input snapshot")
     frozen, record_cache, summary, blocked = {}, {}, [], False
+    contains_sample_data = False
     with policy.mount("offline"), ExitStack() as selections:
         if against is None:
             specs = [body(s, "project.json") for s in baselines]
@@ -227,16 +232,20 @@ def run(args):
                     frozen[key] = Snapshot(freeze(target, project=project, allow_local_miss=True, record_cache=record_cache)["directory"])
                 current = frozen[key]
             report = compare_verified(snapshot, current, material_gene_counts=opts.material_gene_counts)
+            contains_sample_data |= report["contains_sample_data"]
             directory = out / snapshot.id if opts.store else out
             publish(directory, report)
             if not opts.only_material or report["summary"]["material"] or not opts.store:
                 summary.append({"baseline": snapshot.id, "current": current.id, "drift_id": report["drift_id"],
+                                "contains_sample_data": report["contains_sample_data"],
                                 "archive_equal": report["archive_equal"], "scientific_content_equal": report["scientific_content_equal"],
                                 "evidence_equal": report["evidence_equal"], "execution_equal": report["execution_equal"],
-                                "material": report["summary"]["material"], "directory": str(directory)})
-            blocked |= any(i["material"] and i["status"] in fail for i in report["items"])
+                                "material": report["summary"]["material"], "coverage": report["summary"]["coverage"],
+                                "directory": str(directory)})
+            blocked |= any(i["material"] and (i["status"] in fail or
+                           ("COVERAGE_LOST" in fail and i.get("coverage_lost"))) for i in report["items"])
     if opts.store:
-        result = {"compared": len(baselines), "reports": summary}
+        result = {"compared": len(baselines), "reports": summary, "contains_sample_data": contains_sample_data}
         out.mkdir(mode=0o700, parents=True, exist_ok=True)
         _atomic(out / "summary.json", json_bytes(result))
     else:

@@ -3,7 +3,7 @@
   "steps": [
     {"id": "review-stars", "depends": [{"entity": {"vrs_id": "ga4gh:VA.luB18IWQEbhi_3Uuqg_-efEW3TJ4c_i9"}, "field": "clinvar.review_status"}]},
     {"id": "classification", "depends": [{"entity": {"vrs_id": "ga4gh:VA.luB18IWQEbhi_3Uuqg_-efEW3TJ4c_i9"}, "field": "clinvar.classification"}]},
-    {"id": "exome-frequency", "depends": [{"entity": {"vrs_id": "ga4gh:VA.luB18IWQEbhi_3Uuqg_-efEW3TJ4c_i9"}, "field": "gnomad.af", "stratum": "exome"}]},
+    {"id": "exome-frequency", "depends": [{"entity": {"vrs_id": "ga4gh:VA.luB18IWQEbhi_3Uuqg_-efEW3TJ4c_i9"}, "field": "gnomad.af", "stratum": "exome", "value_only": true}]},
     {"id": "review-summary", "after": ["review-stars"]}
   ]
 }

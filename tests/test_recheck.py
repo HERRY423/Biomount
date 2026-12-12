@@ -1,3 +1,4 @@
+import csv
 import json
 import shutil
 from pathlib import Path
@@ -448,3 +449,307 @@ def test_hgvs_transcript_versions_and_reference_switch(tmp_path):
     report = compare(a, c)
     assert items(report, "vep.mane.transcript")[0]["status"] == "IDENTITY_CHANGED"
     assert items(report, "vep.hgvs")[0]["status"] == "NOT_COMPARABLE"
+
+
+def review_workspace(tmp, a, b):
+    from biomount.workspace import Workspace, build
+    path = tmp / "workspace"
+    build(a.root, b.root, path)
+    return Workspace(path)
+
+
+def test_cited_stars_only_select_the_matching_public_braf_row(tmp_path):
+    from benchmarks import recheck_vcv
+    from biomount import workflow
+    from biomount.readset import ReadSet
+    from biomount.projects import json_bytes
+    from biomount.snapshots import digest
+
+    pairs = Path(recheck_vcv.__file__).parent / "results/recheck-vcv-pairs.json"
+    replay = tmp_path / "vcv"
+    ids = recheck_vcv.validate(pairs, replay)
+    assert not ids["discrepancies"]
+    a = Snapshot(replay / "frozen" / ids["baseline"])
+    b = Snapshot(replay / "drift/snapshots" / ids["current"])
+    view = review_workspace(tmp_path, a, b)
+    report = view.verify(replay=True)
+    assert report["summary"]["material"] == 18
+    assert report["summary"]["coverage"] == {"missing_both": 81, "lost": 0, "gained": 0}
+    record = "gene/BRAF/record.json"
+    reads = ReadSet(a, tmp_path / "reads.json")
+    spec = {"format": workflow.DEPENDENCIES, "steps": []}
+    for i, claim in enumerate(("first", "second")):
+        ptr = f"/clinvar_variants/rows/{i}/stars"
+        reads.deliver(record, len, pointer=ptr)
+        reads.cite(record, ptr, claim)
+        spec["steps"].append({"id": claim, "depends": [{"claim": claim, "field": "clinvar.review_status"}]})
+    spec["steps"].append({"id": "wrong", "depends": [{"claim": "second", "field": "clinvar.classification"}]})
+    plan = workflow.plan(view, spec, reads.path)
+    assert {k: v["action"] for k, v in plan["steps"].items()} == {
+        "first": "reuse", "second": "rerun", "wrong": "review"}
+    for step, vid in (("first", 587514), ("second", 598618)):
+        index, = plan["steps"][step]["evidence"][0]["items"]
+        assert report["items"][index]["variation_id"] == vid
+    obs, = workflow.extract(view, plan, "second")["observations"]
+    assert obs["pointer"] == obs["ref"]["pointer"] + "/stars" == "/clinvar_variants/rows/1/stars"
+    assert obs["value"] == 2
+    # A recomputed plan hash must not legitimize a different row's pointer.
+    plan["steps"]["second"]["evidence"][0]["pointer"] = "/clinvar_variants/rows/0/stars"
+    plan.pop("plan_id")
+    plan["plan_id"] = digest(json_bytes(plan))
+    with pytest.raises(ValueError, match="referenced row"):
+        workflow.extract(view, plan, "second")
+
+
+def test_clinvar_selection_tracks_identity_after_insert(tmp_path):
+    from biomount import workflow
+    one = (1, "Pathogenic", ONE, 1, "2020-01-01")
+    two = (2, "Benign", ONE, 1, "2020-01-01")
+    install(tmp_path, "a", [two])
+    a = frozen(tmp_path)
+    install(tmp_path, "b", [one, (2, "Benign", TWO, 2, "2020-01-01")])
+    b = frozen(tmp_path)
+    view = review_workspace(tmp_path, a, b)
+    dep = {"record": "gene/HBB/record.json", "field": "clinvar.review_status",
+           "pointer": "/clinvar_variants/rows/0/stars"}
+    spec = {"format": workflow.DEPENDENCIES, "steps": [{"id": "selected", "depends": [dep]}]}
+    plan = workflow.plan(view, spec)
+    item, = workflow.extract(view, plan, "selected")["observations"]
+    assert item["pointer"] == "/clinvar_variants/rows/1/stars" and item["value"] == 2
+    install(tmp_path, "c", [one])
+    other = review_workspace(tmp_path / "lost", a, frozen(tmp_path))
+    assert workflow.plan(other, spec)["steps"]["selected"]["action"] == "review"
+
+
+def test_persistent_missing_does_not_mask_new_coverage_loss(tmp_path):
+    from biomount import workflow
+    install(tmp_path, "a", [(1, "Pathogenic", ONE, 1, "2020-01-01")], complete=False)
+    a = frozen(tmp_path)
+    out = tmp_path / "drift"
+    cmd = ["recheck", str(a.root), "--out", str(out), "--against"]
+    assert main([*cmd, str(a.root)]) == 0
+    report = json.loads((out / "drift.json").read_bytes())
+    assert report["summary"]["material"] == 0
+    assert report["summary"]["coverage"]["missing_both"] == 2
+    unknown, = items(report, "mane.select")
+    assert unknown["status"] == "NOT_COMPARABLE" and not unknown["material"]
+    dep = {"record": "gene/HBB/record.json", "field": "mane.select"}
+    spec = {"format": workflow.DEPENDENCIES, "steps": [{"id": "test", "depends": [dep]}]}
+    assert workflow.plan(review_workspace(tmp_path / "same", a, a), spec)["steps"]["test"]["action"] == "review"
+
+    # The newer file has records, but none within the baseline gene selection.
+    source = tmp_path / "clinvar-variantsa.tsv"
+    source.write_text(source.read_text().replace("HBB", "BRAF"))
+    local._install("clinvar-variants", "b", source, URL, None, False, False)
+    b = frozen(tmp_path)
+    record = json.loads(b.read(dep["record"])[1])
+    assert record["clinvar_counts"]["pathogenic"] == 0
+    assert record["components"]["clinvar_counts"]["status"] == "partial"
+    assert b"only the supplied ClinVar selection" in b.read("gene/HBB/summary.md")[1]
+    assert main([*cmd, str(b.root), "--fail-on", "coverage_lost"]) == 1
+    assert main([*cmd, str(b.root), "--fail-on", "contradicted"]) == 0
+    report = json.loads((out / "drift.json").read_bytes())
+    counts, = items(report, "clinvar.gene_counts")
+    assert counts["status"] == "NOT_COMPARABLE" and counts["coverage_lost"]
+    view = review_workspace(tmp_path, a, b)
+    assert b"clinvar.gene_counts" in view.read("diff/coverage_lost.tsv")[1]
+    dep["field"] = "clinvar.gene_counts"
+    assert workflow.plan(view, spec)["steps"]["test"]["action"] == "review"
+    empty = compare(b, b)
+    assert empty["summary"]["material"] == 0
+    for name in ("clinvar.gene_counts", "clinvar.records"):
+        assert items(empty, name)[0]["coverage"] == "missing_both"
+
+
+def test_annotation_and_population_coverage_direction(tmp_path):
+    p = project(genes=[], variants=["11-5227002-T-A"])
+    a = capture(tmp_path, p, lambda *_: variant())
+    missing = variant()
+    missing.pop("population_frequency")
+    missing["results"][0]["annotation_status"] = "local_miss"
+    b = capture(tmp_path, p, lambda *_: missing)
+    for baseline, current, coverage in ((a, b, "lost"), (b, a, "gained"), (b, b, "missing_both")):
+        report = compare(baseline, current)
+        for name in ("gnomad.af", "vep.annotation"):
+            row, = items(report, name)
+            assert row["status"] == "NOT_COMPARABLE" and row["coverage"] == coverage
+            assert row["material"] == (coverage != "missing_both")
+            assert bool(row.get("coverage_lost")) == (coverage == "lost")
+
+
+@pytest.mark.parametrize("kind", ["variant", "literature"])
+def test_cited_transcript_and_paper_reordering_or_ambiguity(tmp_path, kind):
+    from biomount import workflow
+
+    def snapshot(order):
+        if kind == "variant":
+            value = variant()
+            value["results"][0]["transcripts"] = [
+                {"transcript_id": f"ENST{i}", "sift": "tolerated" if order == [1, 2] or i == 2 else "deleterious"}
+                for i in order]
+            p = project(genes=[], variants=["11-5227002-T-A"])
+        else:
+            rows = [{"pmid": str(i), "is_retracted": order != [1, 2] and i == 1} for i in order]
+            value = {"record": {"papers": rows}, "ris": "", "bibtex": ""}
+            p = project(genes=[], literature=["network"])
+        return capture(tmp_path, p, lambda *_: value)
+
+    a, b, c = snapshot([1, 2]), snapshot([2, 1]), snapshot([1, 1, 2])
+    path = next(p for p in a.manifest["evidence"] if p.startswith(kind + "/"))
+    field, base, column, expected = (("vep.sift", "/results/0/transcripts", "sift", "deleterious")
+                                    if kind == "variant" else ("literature.retraction", "/papers", "is_retracted", True))
+    spec = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": name, "depends": [{"record": path, "field": field, "pointer": f"{base}/{i}/{column}"}]}
+        for i, name in enumerate(("changed", "unchanged"))]}
+    view = review_workspace(tmp_path, a, b)
+    plan = workflow.plan(view, spec)
+    assert plan["steps"]["unchanged"]["action"] == "reuse"
+    obs, = workflow.extract(view, plan, "changed")["observations"]
+    assert obs["pointer"] == f"{base}/1/{column}" and obs["value"] == expected
+    ambiguous = review_workspace(tmp_path / "ambiguous", a, c)
+    assert workflow.plan(ambiguous, spec)["steps"]["changed"]["action"] == "review"
+
+
+@pytest.mark.parametrize("change", ["filter", "counts", "rule", "missing", "stratum", "faf", "same"])
+def test_frequency_decision_guards_and_raw_opt_in(tmp_path, change):
+    from biomount import workflow
+
+    def take(current):
+        value = variant(af=.01)
+        freq = value["population_frequency"]
+        freq["exome"].update(ac=1, an=100, filters=[], faf95={"popmax": .008, "popmax_population": "a"})
+        freq["genome"] = dict(freq["exome"])
+        freq["coverage"]["genome"] = "observed"
+        if current:
+            if change == "filter":
+                freq["exome"]["filters"] = ["RF"]
+            elif change == "counts":
+                freq["exome"].update(ac=1000, an=100000)
+            elif change == "missing":
+                freq["exome"].pop("filters")
+            elif change == "stratum":
+                freq["genome"]["filters"] = ["RF"]
+            elif change == "faf":
+                freq["exome"]["faf95"]["popmax_population"] = "b"
+        rules = {"default": {"BS1": .005 if (current and change == "rule") else .02}}
+        p = project(genes=[], variants=["11-5227002-T-A"], frequency_thresholds=rules)
+        return capture(tmp_path, p, lambda *_: value)
+
+    a, b = take(False), take(True)
+    view = review_workspace(tmp_path, a, b)
+    record = next(p for p in a.manifest["evidence"] if p.startswith("variant/"))
+    dep = {"record": record, "field": "gnomad.af", "stratum": "exome"}
+    spec = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "decision", "depends": [dep]},
+        {"id": "threshold", "depends": [{**dep, "material_only": True}]},
+        {"id": "downstream", "after": ["threshold"]},
+        {"id": "raw", "depends": [{**dep, "value_only": True}]}]}
+    plan = workflow.plan(view, spec)
+    expected = "reuse" if change in ("same", "stratum") else "review" if change == "missing" else "rerun"
+    assert {k: v["action"] for k, v in plan["steps"].items()} == {
+        "raw": "reuse", "decision": expected, "threshold": expected, "downstream": expected}
+    if change == "rule":
+        assert a.compare_content(b)["evidence_equal"]
+        context = next(i for i in compare(a, b)["items"] if i["evidence"] == "gnomad.af.context" and i["stratum"] == "exome")
+        assert context["from"]["rules_sha256"] != context["to"]["rules_sha256"]
+        evaluations = context["threshold_evaluations"]
+        assert evaluations["baseline"] == evaluations["current_under_baseline_rules"] == {"HBB": {"BS1": False}}
+        assert evaluations["current"] == {"HBB": {"BS1": True}}
+    dep["pointer"] = "/population_frequency/genome/af"
+    with pytest.raises(ValueError, match="stratum"):
+        workflow.plan(view, spec)
+
+
+def test_private_read_set_plan_and_extraction_are_opaque(tmp_path):
+    from biomount import workflow
+    from biomount.readset import ReadSet
+    p = project(genes=[], variants=["11-5227002-T-A"], sample_derived=["variants"])
+
+    def snap(ac):
+        data = variant(af=ac/100)
+        data["population_frequency"]["exome"].update(ac=ac, an=100, filters=[])
+        return capture(tmp_path, p, lambda *_: data)
+
+    a, b = snap(1), snap(3)
+    view = review_workspace(tmp_path, a, b)
+    record = next(p for p in a.manifest["evidence"] if p.startswith("variant/"))
+    ptr = "/population_frequency/exome/af"
+    reads = ReadSet(a, tmp_path / "reads.json")
+    reads.deliver(record, len, pointer=ptr)
+    reads.cite(record, ptr, "selected")
+    spec = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "af", "depends": [{"claim": "selected", "field": "gnomad.af"}]},
+        {"id": "other", "depends": [{"record": "variant/11-5227002-T-A/missing", "field": "gnomad.af"}]}]}
+    plan = workflow.plan(view, spec, reads.path)
+    output = workflow.extract(view, plan, "af")
+    assert output["observations"][0]["value"] == .03
+    reason = plan["steps"]["af"]["evidence"][0]
+    assert reason["baseline_record"].startswith("sha256:") and reason["current_record"].startswith("sha256:")
+    for value in (reads.verified(), plan, output):
+        assert value["contains_sample_data"] is True
+        for secret in ("11-5227002-T-A", "ga4gh:VA.fixture", "NC_000011.10:"):
+            assert secret not in json.dumps(value)
+    legacy = reads.verified()
+    legacy.pop("contains_sample_data")
+    with pytest.raises(ValueError, match="privacy marker"):
+        reads.verified(json.dumps(legacy))
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_review_claim_dependencies_coverage_and_protected_labels(tmp_path, private):
+
+    alias = "gene/HBB/clinvar.json"
+    claims = [{"id": "patient-secret", "text": "case-555\tsecond line\nthird line",
+               "axis": "pathogenicity", "supports": "up", "evidence": [alias]},
+              {"id": "stars", "axis": "stars", "supports": "up", "evidence": ["gene/HBB/record.json"]},
+              {"id": "unknown", "axis": "stars", "supports": "up", "evidence": ["gene/UNKNOWN/record.json"]}]
+    p = project(name="study-123", sample_derived=["genes"] if private else [], claims=claims)
+    install(tmp_path, "first-tag", [(1, "Uncertain significance", ONE, 1, "2024-01-01"),
+                                   (2, "Pathogenic", ONE, 2, "2024-01-01")], complete=False)
+    a = frozen(tmp_path, p)
+    install(tmp_path, "second-tag", [(1, "Likely pathogenic", TWO, 1, "2024-01-01"),
+                                    (2, CONFLICT, ONE, 2, "2024-01-01")], complete=False)
+    b = frozen(tmp_path, p)
+    view = review_workspace(tmp_path, a, b)
+    view.verify(replay=True)
+    def rows(view, name):
+        return list(csv.DictReader(view.read("review/" + name + ".tsv")[1].decode().splitlines(), delimiter="\t"))
+    actions = rows(view, "affected-claims")
+    assert len(actions) == 4
+    claim = "claim-1" if private else "patient-secret"
+    assert any(r["claim"] == claim and r["effect"] == "STRENGTHENED" and r["action"] == "reassess" for r in actions)
+    assert any(r["claim"] == claim and r["status"] == "CONTRADICTED" and r["action"] == "review" for r in actions)
+    assert any(r["status"] == "UNRESOLVED" and not r["item"] for r in actions)
+    assert all(r["contains_sample_data"] == str(private).lower() for r in actions)
+    assert claim in next(r for r in rows(view, "queue") if r["status"] == "CONTRADICTED")["claims"]
+    if private:
+        contents = "\n".join(path + "\n" + view.read(path)[1].decode() for path in view.views if path.startswith("review/"))
+        for forbidden in ("study-123", "HBB", "HGNC", "patient-secret", "case-555", "UNKNOWN", "first-tag", "second-tag",
+                          "5227002", "Pathogenic", "Likely pathogenic"):
+            assert forbidden not in contents
+        assert all(r["baseline_record"].startswith("sha256:") and r["before"] == "withheld"
+                   for r in rows(view, "queue"))
+    else:
+        assert any(r["text"] == r"case-555\tsecond line\nthird line" and r["dependency"] == alias for r in actions)
+
+    install(tmp_path, "third-tag", [(1, "Uncertain significance", ONE, 1, "2024-01-01")], complete=False)
+    missing = review_workspace(tmp_path / "loss", a, frozen(tmp_path, p))
+    lost = next(r for r in rows(missing, "coverage") if r["evidence"] == "clinvar.membership")
+    assert lost["coverage"] == "lost" and claim in json.loads(lost["claims"])
+    assert any(r["item"] == lost["item"] and r["action"] == "review" for r in rows(missing, "affected-claims"))
+
+
+def test_review_exposes_legacy_extract_as_source_not_inline_column(tmp_path):
+    before, after = evidence_pairs()
+    install(tmp_path, "legacy", before, dataset="clinvar")
+    old = frozen(tmp_path)
+    install(tmp_path, "modern", after, complete=False)
+    view = review_workspace(tmp_path, old, frozen(tmp_path))
+    queue = list(csv.DictReader(view.read("review/queue.tsv")[1].decode().splitlines(), delimiter="\t"))
+    item = next(r for r in queue if r["evidence"] == "clinvar.classification")
+    assert item["baseline_scope"] == "source" and item["baseline_pointer"].startswith("/variation_ids/")
+    assert "sources/" + item["baseline_source_sha256"] + ".bin" in old.files
+    assert item["current_scope"] == "field"
+    assert main(["evidence", "read", "--workspace", str(view.root), "--side", "baseline", "--item", item["item"],
+                 "--read-set", str(tmp_path / "legacy-reads.json")]) != 0
+    assert not (tmp_path / "legacy-reads.json").exists()

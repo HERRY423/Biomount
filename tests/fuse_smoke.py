@@ -1,5 +1,6 @@
 """Exercise the kernel FUSE mount with deterministic upstream responses (Linux)."""
 
+import csv
 import json
 import os
 import shlex
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -98,7 +100,102 @@ def check_federation(mount, env, cli):
     check_literature(core, env, federated=True)
 
 
-def smoke(literature=False, federation=False, workspace_view=False):
+def install_catalog(work, env, tag):
+    source = work / (tag + ".tsv")
+    genes = ["HBB", "TP53", *(f"GENE{i}" for i in range(10))]
+    source.write_text("symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tlocus_group\n" +
+                      "".join(f"{gene}\t{gene}-{tag}\tHGNC:{i}\t{i}\t\tprotein-coding gene\n"
+                              for i, gene in enumerate(genes, 1)))
+    data = [sys.executable, "-m", "biomount", "--mode", "offline", "data"]
+    for args in (["install", "hgnc", "--input", source, "--source-url", "https://example.org/hgnc", "--release", tag],
+                 ["build-catalog"]):
+        subprocess.run([*data, *args], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, check=True, timeout=20)
+
+
+def check_release_switch(work, env, mount, mode):
+    base = mount / "resources/bio"
+    gene = base / "gene/HBB/record.json"
+    # Cover a second open after subscription negotiation and a cache larger
+    # than the client's set of watched URIs. TP53 is cold until after the switch.
+    for i in range(10):
+        (base / f"gene/GENE{i}/record.json").read_bytes()
+    before = gene.read_bytes()
+    assert json.loads(before)["gene"]["name"] == "HBB-old"
+    time.sleep(.7)
+    with gene.open("rb") as handle:
+        assert handle.read() == before
+        install_catalog(work, env, "new")
+        selected = "old" if mode == "pinned" else "new"
+        def read_symbol(symbol):
+            raw = (base / f"gene/{symbol}/record.json").read_bytes()
+            assert json.loads(raw)["gene"]["name"] == f"{symbol}-{selected}"
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(read_symbol, ("HBB", "TP53", "GENE0", "GENE9")))
+        status = json.loads((base / "about/status.json").read_bytes())
+        assert status["release_selection"] == {"mode": mode, "datasets": {"hgnc": selected},
+                                                "available_datasets": {"hgnc": "new"}}
+        assert status["layer0"]["datasets"]["hgnc"] == selected
+        result = subprocess.check_output([mount / "tools/gene_lookup", "--gene", "HBB"], env=env, timeout=10)
+        assert json.loads(result)["name"] == f"HBB-{selected}"
+        handle.seek(0)
+        assert handle.read() == before
+    data = [sys.executable, "-m", "biomount", "--mode", "offline", "data"]
+    for args in (["use", "hgnc", "old"], ["build-catalog"]):
+        subprocess.run([*data, *args], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, check=True, timeout=20)
+    assert gene.read_bytes() == before
+    assert json.loads((base / "about/status.json").read_bytes())["release_selection"]["datasets"] == {"hgnc": "old"}
+    print(f"Verified {mode} release selection across concurrent reads, open handles, status, tools and rollback.")
+
+
+def check_spatial(mount, env):
+    tools = mount / "tools"
+    root = mount / "resources/bio/project/visium-demo/spatial/demo-section"
+
+    def call(name, *args):
+        return subprocess.check_output([tools / ("spatial_" + name), "--section", "demo-section", *args],
+                                       text=True, env=env, timeout=10)
+
+    assert (tools / "gene_lookup").is_file()  # second tools/list page
+    assert json.loads(call("qc"))["expression"]["tissue_qc"]["missing"] == 1
+    assert json.loads(call("spots", "--gene", "MBP", "--limit", "2"))["next_offset"] == 2
+    assert json.loads(call("neighbors", "--barcode", "C"))["count"] == 3
+    tsv = call("expression", "--gene", "MBP", "--group", "region", "--format", "tsv")
+    rows = list(csv.DictReader(tsv.splitlines(), delimiter="\t"))
+    assert [r["gene_umi"] for r in rows] == ["0", "16", "0"]
+    assert abs(json.loads(call("autocorrelation", "--gene", "g1"))["moran_i"] - 1/3) < 1e-10
+    import hashlib
+    for path, expected in json.loads((root / "record.json").read_bytes())["tables_sha256"].items():
+        assert hashlib.sha256((root / path).read_bytes()).hexdigest() == expected
+    assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
+
+
+def check_rna(mount, env):
+    import hashlib
+    tools = mount / "tools"
+    root = mount / "resources/bio/project/rna-demo/transcriptome"
+
+    def call(name, *args, study="cells-demo"):
+        return subprocess.check_output([tools / name, "--study", study, *args], text=True, env=env, timeout=10)
+
+    assert (tools / "gene_lookup").is_file()
+    assert json.loads(call("rna_qc", study="bulk-demo"))["qc"]["donors"] == 10
+    assert json.loads(call("rna_expression", "--gene", "f01", "--donor_id", "d01",
+                           "--cell_type", "Alpha"))["results"][0]["raw_count"] == 12
+    assert json.loads(call("scrna_cells", "--barcode", "bad01"))["results"][0]["status"] == "high_mt"
+    assert json.loads(call("scrna_composition", "--limit", "1"))["total_matches"] == 20
+    assert json.loads(call("rna_differential", "--cell_type", "Alpha", "--gene", "f01"))["results"][0]["p_value"] == 2/252
+    tsv = call("pathway_enrichment", "--cell_type", "Alpha", "--pathway", "module-one", "--direction", "up", "--format", "tsv")
+    row, = csv.DictReader(tsv.splitlines(), delimiter="\t")
+    assert row["hits"] == "3" and row["q_value"] == "0.2"
+    ranked = json.loads(call("pathway_enrichment", "--method", "gsea", "--cell_type", "Alpha", "--pathway", "module-one"))
+    assert ranked["results"][0]["leading_edge"] and ranked["results"][0]["nes"] > 0
+    for study in ("cells-demo", "bulk-demo"):
+        for path, expected in json.loads((root / study / "record.json").read_bytes())["tables_sha256"].items():
+            assert hashlib.sha256((root / study / path).read_bytes()).hexdigest() == expected
+    assert not Path(env["BIOMOUNT_EGRESS_LEDGER"]).exists()
+
+
+def smoke(literature=False, federation=False, workspace_view=False, release_mode=None, spatial=False, rna=False, impact=False):
     binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
     unmount = shutil.which("fusermount3")
     if sys.platform != "linux" or not Path("/dev/fuse").exists() or not unmount or not os.access(binary, os.X_OK):
@@ -119,15 +216,46 @@ def smoke(literature=False, federation=False, workspace_view=False):
                             "--release", "fixture"], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
             backend = [*cli, "serve", "--project", str(ROOT / "examples/vep-mane.project.json")]
         command = [binary, "mount", "stdio://", str(mount), "--", *backend]
+        if rna:
+            env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
+            cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
+            example = ROOT / "examples/rna"
+            inputs = shutil.copytree(example, work / "studies")
+            spec = json.loads((inputs / "cells-current.json").read_bytes())
+            spec["gsea"] = {"min_size": 2, "seed": 17}
+            (inputs / "ranked.json").write_text(json.dumps(spec))
+            subprocess.run([*cli, "data", "import-rna", "--input", example / "bulk.json", "--input", inputs / "ranked.json",
+                            "--release", "test", "--source-url", "https://example.org/synthetic-rna"], cwd=ROOT, env=env,
+                           check=True, stdout=subprocess.DEVNULL)
+            command = [*cli, "mount", str(mount), "--project", str(example / "project.json")]
+        if spatial:
+            env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
+            cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
+            example = ROOT / "examples/spatial-expression"
+            subprocess.run([*cli, "data", "import-spatial", "--input", example / "section.json", "--release", "test",
+                            "--source-url", "https://example.org/visium"], cwd=ROOT, env=env, check=True,
+                           stdout=subprocess.DEVNULL)
+            command = [*cli, "mount", str(mount), "--project", str(example / "project.json")]
+        if release_mode:
+            env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
+            install_catalog(work, env, "old")
+            command = [sys.executable, "-m", "biomount", "--mode", "offline", "mount", str(mount)]
+            if release_mode == "live":
+                command.append("--live")
         if workspace_view:
             setup = [sys.executable, str(ROOT / "examples/spatial-workflow/prepare.py"), "--work", str(work / "inputs")]
             cfg = json.loads(subprocess.check_output(setup, cwd=ROOT, env=env))
             directory = Path(cfg["workspace"])
             ident = json.loads((directory / "workspace.json").read_bytes())["workspace_id"]
             command = [sys.executable, "-m", "biomount", "mount", str(mount), "--workspace", str(directory)]
+        if impact:
+            setup = [sys.executable, str(ROOT / "examples/rna/impact_demo.py"), "--work", str(work / "impact")]
+            event = json.loads(subprocess.check_output(setup, cwd=ROOT, env=env))["events"][0]
+            directory, ident = Path(event["directory"]), event["impact_id"]
+            command = [sys.executable, "-m", "biomount", "mount", str(mount), "--workspace", str(directory)]
         if federation:
             mirror = [sys.executable, str(Path(__file__).resolve()), "--serve", str(gate)]
-            command = [*cli, "mount", str(mount), "--project", str(ROOT / "examples/vep-mane.project.json"),
+            command = [*cli, "mount", str(mount), "--live", "--project", str(ROOT / "examples/vep-mane.project.json"),
                        "--govern-peers", "--with-biomcp", "--extra-server", "mirror", shlex.join(mirror)]
         with (work / "mount.log").open("w+b") as log:
             proc = subprocess.Popen(command,
@@ -138,13 +266,48 @@ def smoke(literature=False, federation=False, workspace_view=False):
                     if proc.poll() is not None or time.monotonic() >= end:
                         raise RuntimeError("kernel mount did not become ready")
                     time.sleep(.05)
+                if release_mode:
+                    check_release_switch(work, env, mount, release_mode)
+                    return 0
+                if rna:
+                    check_rna(mount, env)
+                    print("Verified six local RNA tools and both complete study directories through FUSE.")
+                    return 0
+                if impact:
+                    root = mount / "resources/bio/impact" / ident
+                    for name in ("impact.json", "claims.tsv", "steps.tsv", "artifacts.tsv", "README.md", "plan.json", "event-drift.json",
+                                 "workspace/review/README.md", "workspace/snapshots/current/transcriptome/cells-demo/gsea.tsv"):
+                        assert (root / name).read_bytes() == (directory / name).read_bytes()
+                    assert not (root / "registration.json").exists() and not (mount / "tools").exists()
+                    print("Verified activation report, claims, artifacts, plan and nested GSEA evidence through FUSE.")
+                    return 0
+                if spatial:
+                    check_spatial(mount, env)
+                    print("Verified five local Visium tools, both tool pages and all six section views through FUSE.")
+                    return 0
                 if workspace_view:
                     root = mount / "resources/bio/workspace" / ident
                     record = "spatial/demo-section/record.json"
                     assert json.loads((root / "snapshots/baseline" / record).read_bytes())["tissue_spots"] == 2
                     assert json.loads((root / "snapshots/current" / record).read_bytes())["tissue_spots"] == 3
                     assert (root / "diff/changed.tsv").read_bytes() == (directory / "diff/changed.tsv").read_bytes()
-                    print("Verified baseline, current and spatial drift through the kernel FUSE mount.")
+                    for path in (directory / "review").rglob("*"):
+                        if path.is_file():
+                            assert (root / path.relative_to(directory)).read_bytes() == path.read_bytes()
+                    queue = list(csv.DictReader((root / "review/queue.tsv").read_text().splitlines(), delimiter="\t"))
+                    row, = [r for r in queue if r["evidence"] == "spatial.tissue_spots"]
+                    assert (row["before"], row["after"], row["current_pointer"]) == ("2", "3", "/tissue_spots")
+                    assert (root / row["detail"]).is_file() and not (mount / "tools").exists()
+                    reads = work / "user/reads.json"
+                    cmd = [sys.executable, "-m", "biomount", "evidence"]
+                    args = ["--workspace", root, "--expect", ident, "--side", "baseline", "--read-set", reads]
+                    for verb, extra in (("read", ["--item", row["item"]]),
+                                        ("cite", ["--item", row["item"], "--claim", "count"]), ("verify-reads", [])):
+                        result = subprocess.check_output([*cmd, verb, *args, *extra], cwd=ROOT, env=env, timeout=30)
+                        if verb == "read":
+                            assert json.loads(result) == 2
+                    assert json.loads(reads.read_bytes())["citations"]["count"]
+                    print("Verified both snapshots, review views and explicit citation through the kernel FUSE mount.")
                     return 0
                 if federation:
                     check_federation(mount, env, cli)
@@ -197,6 +360,14 @@ if __name__ == "__main__":
         raise SystemExit(smoke(literature=True))
     elif sys.argv[1:] == ["--workspace"]:
         raise SystemExit(smoke(workspace_view=True))
+    elif sys.argv[1:] == ["--rna"]:
+        raise SystemExit(smoke(rna=True))
+    elif sys.argv[1:] == ["--impact"]:
+        raise SystemExit(smoke(impact=True))
+    elif sys.argv[1:] == ["--spatial"]:
+        raise SystemExit(smoke(spatial=True))
+    elif sys.argv[1:] == ["--release-switch"]:
+        raise SystemExit(smoke(release_mode="pinned") or smoke(release_mode="live"))
     elif sys.argv[1:] == ["--federation"]:
         raise SystemExit(smoke(federation=True))
     else:

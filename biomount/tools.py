@@ -1511,3 +1511,75 @@ def literature_export(args):
     if not 1 <= len(ids) <= 100:
         raise ToolInputError("supply 1–100 paper IDs")
     return Text(literature.citations(_network_arg(args), ids, fmt), literature.MIME[fmt])
+
+
+# ---------------------------------------------------------------- spatial transcriptomics
+
+SECTION = {"section": {"type": "string", "description": "Local Visium section ID."}, "build": BUILD}
+GENE_FILTER = {"gene": {"type": "string", "description": "Panel feature ID or unique symbol."},
+               "region": {"type": "string", "description": "Exact region ID."}}
+PAGE = {"format": FORMAT, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 10000000, "default": 0}}
+POINTS = {**SECTION, **GENE_FILTER, **PAGE, "barcode": {"type": "string"},
+          "tissue": {"type": "string", "enum": ["in", "out", "all"], "default": "in"}}
+
+
+def validate_local(tool, args):
+    if args.keys() - tool.properties.keys() or not set(tool.required) <= args.keys():
+        raise ToolInputError("expected the declared arguments for " + tool.name)
+    for name, value in args.items():
+        spec = tool.properties[name]
+        if spec["type"] == "integer":
+            if type(value) is not int or not spec["minimum"] <= value <= spec["maximum"]:
+                raise ToolInputError(f"invalid --{name} range")
+        elif not isinstance(value, str) or not value.strip() or not value.isprintable():
+            raise ToolInputError(f"invalid --{name} value")
+        if "enum" in spec and value not in spec["enum"]:
+            raise ToolInputError(f"unsupported --{name}")
+
+
+def _spatial(name, desc, props, *extra):
+    def query(args):
+        from .spatial_tools import query as run
+        return run(TOOLS[name], args)
+    tool(name, desc, props, ["section", *extra], local_only=True)(query)
+
+
+_spatial("spatial_qc", "Section geometry, mask, annotations, measured coverage, RNA QC and expression panel.", SECTION)
+_spatial("spatial_spots", "Visium positions, per-spot QC and optional gene UMI and CP10K. Defaults to tissue.",
+         {**POINTS, "bbox": {"type": "string", "description": "Inclusive xmin,ymin,xmax,ymax in full-resolution pixels."}})
+_spatial("spatial_neighbors", "First-ring Visium neighbors of a barcode. No bridging of missing positions.",
+         POINTS, "barcode")
+_spatial("spatial_expression", "Tissue or region RNA counts, coverage, detection and pooled CP10K for selected genes.",
+         {**SECTION, **GENE_FILTER, **PAGE, "group": {"type": "string", "enum": ["tissue", "region"], "default": "tissue"}})
+_spatial("spatial_autocorrelation", "Descriptive global Moran's I on log1p(CP10K) with binary Visium first-ring weights.",
+         {**SECTION, **GENE_FILTER}, "gene")
+
+
+# ---------------------------------------------------------------- bulk and single-cell RNA
+
+STUDY = {"study": {"type": "string", "description": "Local RNA study ID."}, "build": BUILD}
+RNA_ROWS = {**STUDY, **PAGE, "cell_type": {"type": "string"}, "offset": {**PAGE["offset"], "maximum": 2**53 - 1}}
+DONOR = {"donor_id": {"type": "string"}, "condition": {"type": "string"}}
+RNA_GENE = {"gene": {"type": "string", "description": "Feature ID or unique symbol."}}
+
+
+def _rna(name, desc, props):
+    def query(args):
+        from .rna_tools import query as run
+        return run(TOOLS[name], args)
+    tool(name, desc, props, ["study"], local_only=True)(query)
+
+
+_rna("rna_qc", "Study QC, donor coverage, assay, comparison design and pathway background.", STUDY)
+_rna("rna_expression", "Raw counts and CPM by donor, condition and cell type. Includes pseudobulk.",
+     {**RNA_ROWS, **DONOR, **RNA_GENE})
+_rna("scrna_cells", "Annotated barcodes, counts, detected genes, mitochondrial fraction and QC flags.",
+     {**RNA_ROWS, **DONOR, "barcode": {"type": "string"}, "sample_id": {"type": "string"}})
+_rna("scrna_composition", "Cell fractions and pseudobulk coverage per donor and condition, including missing types.",
+     {**RNA_ROWS, **DONOR})
+_rna("rna_differential", "Donor DESeq2, edgeR or log-CPM permutation results, BH by cell type. Includes untested rows.",
+     {**RNA_ROWS, **RNA_GENE})
+_rna("pathway_enrichment", "Directional ORA (default) or preranked GSEA with leading edges. BH per cell type.",
+     {**RNA_ROWS, "method": {"type": "string", "enum": ["ora", "gsea"]},
+      "pathway": {"type": "string"}, "direction": {"type": "string", "enum": ["up", "down"]}})

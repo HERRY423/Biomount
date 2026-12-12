@@ -21,7 +21,11 @@ def test_result_contracts_and_discovery_budget(tmp_path, monkeypatch):
     with policy.mount("offline"):
         listing = server.handle("tools/list", {}, [None])
         assert len(json.dumps(listing, separators=(",", ":")).encode()) < 22_000
-        for tool in listing["tools"]:
+        next_page = server.handle("tools/list", {"cursor": listing["nextCursor"]}, [None])
+        assert "nextCursor" not in next_page and len(json.dumps(next_page).encode()) < 22_000
+        all_tools = listing["tools"] + next_page["tools"]
+        assert sorted(t["name"] for t in all_tools) == sorted(server.TOOLS)
+        for tool in all_tools:
             validator.check_schema(tool["outputSchema"])
             assert not validator(tool["outputSchema"]).is_valid({})
             assert ("view" in tool["inputSchema"]["properties"]) == (tool["name"] not in tool_views.TEXT_ONLY)

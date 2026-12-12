@@ -25,9 +25,9 @@ def prepare(work, case="mask"):
     def cli(*args):
         return subprocess.check_output([sys.executable, "-m", "biomount", *map(str, args)], env=env)
 
-    def capture(directory, frame, mask, reverse=False):
+    def capture(directory, frame, *, include_b=True, include_c=False, reverse=False):
         directory.mkdir(exist_ok=True)
-        rows = ["A,1,0,0,10,20", "B,1,1,1,30,40", f"C,{mask},2,0,50,20", "D,0,3,1,70,40"]
+        rows = ["A,1,0,0,10,20", f"B,{int(include_b)},1,1,30,40", f"C,{int(include_c)},2,0,50,20", "D,0,3,1,70,40"]
         if reverse:
             rows.reverse()
         (directory / "positions.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
@@ -44,8 +44,9 @@ def prepare(work, case="mask"):
 
     write(work / "project.json", {"format": "biomount.project.v1", "name": "spatial-demo", "assembly": "GRCh38",
                                  "privacy": "offline", "spatial": ["demo-section"]})
-    baseline = capture(work / "baseline", "fullres-A", 0)
-    current = capture(work / case, "fullres-B" if case == "frame" else "fullres-A", int(case == "mask"), case == "repack")
+    baseline = capture(work / "baseline", "fullres-A")
+    current = capture(work / case, "fullres-B" if case == "frame" else "fullres-A",
+                      include_b=case != "swap", include_c=case in ("mask", "swap"), reverse=case == "repack")
     workspace = work / ("workspace-" + case)
     cli("workspace", "build", "--baseline", baseline, "--current", current, "--out", workspace)
     # A portable read set may be used by both engines. Rebuilding a demo should yield the same example citations.
@@ -60,6 +61,6 @@ def prepare(work, case="mask"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", required=True, type=Path)
-    parser.add_argument("--case", choices=["mask", "frame", "repack"], default="mask")
+    parser.add_argument("--case", choices=["mask", "swap", "frame", "repack"], default="mask")
     args = parser.parse_args()
     print(json.dumps(prepare(args.work.resolve(), args.case), indent=2))

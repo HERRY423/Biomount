@@ -2,6 +2,8 @@
 
 本例以传统 10x Visium 的一个 capture area 为单位，跟踪参考包、切片坐标系、组织掩膜和可选的区域标注。四点离线对照用于测试调度逻辑。公开人脑皮层切片用于独立核对位置表解析与科学等价性。
 
+如需逐点查询、表达矩阵、交互图或空间自相关，见[空间转录组工具与离线样例](../spatial-expression/README.md)。
+
 ## 运行离线对照
 
 在仓库根目录安装 Biomount。Nextflow 与 Snakemake 可分别安装在执行节点，两者都通过 PATH 上的 `biomount` 读取证据。本例实测 Nextflow 25.10.4、Java 21 和 Snakemake 9.13.7。下面的 shell 命令使用 jq。
@@ -26,12 +28,13 @@ snakemake --cores 2 --snakefile "$example/Snakefile" --config \
 | 对照 | 输入变化 | 预期执行 |
 | --- | --- | --- |
 | `mask` | 同一切片增加一个组织内点，2 → 3 | 重算 `mask-qc` 和依赖它的 `section-summary`。几何与参考系结果可复用 |
+| `swap` | B 点移出组织，C 点移入，点数仍为 2 | 掩膜摘要改变，重算 `mask-qc` 与 `section-summary`，几何与参考系可复用 |
 | `frame` | 像素数值相同，坐标系标识改变 | 执行 `frame-check`，几何、点数及其下游进入人工复核 |
 | `repack` | 相同位置表按相反行序导入新发布 | 可比字段全部复用，产生新版本的计划 |
 
-三个对照都没有提供区域标注，因此 `region-review` 始终为 `review`。每份计划输出到 `<outdir>/<plan_id>/plan.json`。只有 `rerun` 步骤输出 `steps/<step>.json`。产物记录当前快照、实际读出的值、漂移条目及已完成父步骤的结果摘要。添加 Nextflow 的 `-resume` 或再次运行相同的 Snakemake 命令可以复用已生成的结果。
+四个对照都没有提供区域标注，因此 `region-review` 始终为 `review`。每份计划输出到 `<outdir>/<plan_id>/plan.json`。只有 `rerun` 步骤输出 `steps/<step>.json`。产物记录当前快照、实际读出的值、漂移条目及已完成父步骤的结果摘要。添加 Nextflow 的 `-resume` 或再次运行相同的 Snakemake 命令可以复用已生成的结果。
 
-两种引擎共用同一份断网验收脚本。它覆盖上表三种情况、父步骤依赖和恢复执行。
+两种引擎共用同一份断网验收脚本。它覆盖上表四种情况、父步骤依赖和恢复执行。
 
 ```bash
 python tests/spatial_workflow_smoke.py --engine nextflow --work /tmp/nf-acceptance
@@ -76,12 +79,14 @@ id=$(biomount workspace verify review --replay)
 biomount read --workspace review diff/report.md
 biomount mount ~/bio --workspace review --background
 root="$HOME/bio/resources/bio/workspace/$id"
+cat "$root/review/README.md"
+awk -F '\t' 'NR==1 || $5=="spatial.tissue_mask"' "$root/review/queue.tsv" | cut -f1-10
 cat "$root/diff/changed.tsv"
 diff "$root/snapshots/baseline/spatial/section-151673/record.json" \
      "$root/snapshots/current/spatial/section-151673/record.json"
 ```
 
-`workspace.json` 绑定两个快照、比较规则对应的漂移 ID 和各视图的摘要。其余索引为 `contradicted.tsv`、`identity_changed.tsv`、`coverage_lost.tsv`、`not_comparable.tsv`。覆盖丢失表记录可确认的「以前有记录、现在缺失」，其余无法比较的项目可在完整漂移报告中找到。已发布目录保持不可变，下一对快照使用新目录。`workspace verify --expect ID` 可核对预期标识，`--replay` 用本机规则复算。原生 MCP 使用 `biomount serve --workspace review` 和 `bio://workspace/<id>/…`。
+`workspace.json` 绑定两个快照、比较规则对应的漂移 ID 和各视图的摘要。`review/by-entity/index.tsv` 可按物理切片身份查到两版上下文。`review/coverage.tsv` 区分两侧均缺失、新丢失、新增覆盖和其他不可比项。坐标系冲突导致的不可比与缺少原数据分别展示。原来的 `diff/` 索引继续可用。已发布目录保持不可变，下一对快照使用新目录。`workspace verify --expect ID` 可核对预期标识，`--replay` 用本机规则复算。原生 MCP 使用 `biomount serve --workspace review` 和 `bio://workspace/<id>/review/README.md`。详见[研究者复核指南](../../docs/evidence-workspace.md)。
 
 ```bash
 record=spatial/section-151673/record.json
@@ -96,7 +101,7 @@ biomount evidence verify-reads --snapshot "$BASELINE" --read-set reads.json
 
 ## 接入分析步骤
 
-`dependencies.json` 用 `record`、`entity` 或 `claim` 选择证据，用 `field` 匹配 `diff/drift.json` 中的 `evidence`。可选 `stratum` 用于限制 gnomAD 分层，`material_only: true` 只按该项目规则判定的实质变化触发重算。`after` 声明上游步骤，可直接接入现有分析 DAG。规则缺失、身份歧义、区域词表或坐标系不相容时，`review` 会沿下游传播。每次规划都会重放比较并验证基线引用。
+`dependencies.json` 用 `record`、`entity` 或 `claim` 选择证据，用 `field` 匹配 `diff/drift.json` 中的 `evidence`。可选 `stratum` 用于限制 gnomAD 分层，`material_only: true` 按项目规则筛选数值变化，仍核对频率质控与判定规则。详见[证据选择和频率依赖](../../docs/recheck.md#工作流如何选择证据)。`after` 声明上游步骤，可直接接入现有分析 DAG。规则缺失、身份歧义、区域词表或坐标系不相容时，`review` 会沿下游传播。每次规划都会重放比较并验证基线引用。
 
 示例提取当前证据值并保存来源。Snakemake 为受影响的步骤创建独立作业。Nextflow 将互不依赖的组并行提交，在组内按拓扑顺序执行。接入实验室的比对、分割或差异分析时，使用计划中的 `rerun` 步骤选择已有规则或 process，并将对应工作区与计划作为输入。
 
