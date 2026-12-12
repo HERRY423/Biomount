@@ -11,6 +11,7 @@ import pytest
 from biomount import policy, server, snapshots, workflow, workspace
 from biomount.__main__ import main
 from biomount.config import CONFIG
+from biomount.fetch import LocalMiss
 from biomount.local import spatial
 from biomount.projects import Project, json_bytes
 from biomount.readset import ReadSet
@@ -326,3 +327,72 @@ def test_hdf5_and_mex_equivalence(inputs):
             spatial.install([inputs / "section.json"], "bad", URL)
         with h5py.File(path, "r+") as f:
             f["matrix"][key][0] = old
+
+
+AFFINE = [[0.3, 0, 0.25], [0, -0.5, 12.125], [0, 0, 1]]
+REGISTERED = {"target": "atlas", "units": "micrometer", "version": "v1", "affine": AFFINE}
+
+
+def test_versioned_registration_query_citation_and_selective_replay(inputs, tmp_path):
+    uri = STUDY.prefix + ROOT + "coordinates.tsv"
+    freeze(inputs, "native")
+    assert not STUDY.has_resource(uri)
+    assert not any(r["uri"] == uri for r in STUDY.list_resources())
+    with pytest.raises(LocalMiss, match="No registered coordinate frame"):
+        from biomount.spatial_tools import query
+        query(server.TOOLS["spatial_spots"], {"section": SECTION, "coordinates": "registered"})
+    update(inputs, registration=REGISTERED, versions={"tissue_mask": "m1", "regions": "r1"})
+    v1 = freeze(inputs, "registered")
+    assert STUDY.has_resource(uri) and any(r["uri"] == uri for r in STUDY.list_resources())
+    coord = ROOT + "coordinates.tsv"
+    assert v1.read(coord)[1] == server.handle("resources/read", {"uri": uri}, [None], project=STUDY)["contents"][0]["text"].encode()
+    assert v1.read(coord)[1].splitlines()[1] == b"A\t100\t50\t30.25\t-12.875"
+    a = call("spots", coordinates="registered", bbox="30.24,-13,31,-12", gene="MBP")
+    assert (a["count"], a["units"], a["frame"], a["registration_version"]) == (1, "micrometer", "atlas", "v1")
+    assert a["results"][0]["x"] == 30.25 and a["results"][0]["gene_umi"] == 8
+    b = call("neighbors", barcode="A", coordinates="registered")["results"][0]
+    assert b["distance"] == 30 and "distance_px" not in b
+    assert call("qc")["expression"]["moran_graph"]["edges"] == 3
+    assert call("qc")["neighborhood"]["vertices"] == 8
+    for bbox in ("0,nan,100,30", "0,1,inf,10"):
+        assert server.call_tool("spatial_spots", {"section": SECTION, "bbox": bbox}, None)["isError"]
+    reads = ReadSet(v1, tmp_path / "coords.json")
+    reads.deliver(coord, len, row={"barcode": "A"}, column="registered_x")
+    reads.cite(coord, None, "position", row={"barcode": "A"}, column="registered_x")
+    deps = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "position", "depends": [{"claim": "position", "field": "spatial.registration"}]},
+        {"id": "labels", "depends": [{"record": RECORD, "field": "spatial.region_version"}]},
+        {"id": "grid", "depends": [{"record": RECORD, "field": "spatial.neighborhood"}]}]}
+    changed = {**REGISTERED, "version": "v2", "affine": [[0.3, 0, 0.5], *AFFINE[1:]]}
+    update(inputs, registration=changed)
+    v2 = freeze(inputs, "moved")
+    view, report, actions = compare(v1, v2, tmp_path)
+    assert set(actions.values()) == {"reuse"}
+    assert {i["evidence"] for i in report["items"] if i["material"]} == {"spatial.registration"}
+    plan = workflow.plan(view, deps, reads.path)
+    assert {k: v["action"] for k, v in plan["steps"].items()} == {"position": "rerun", "labels": "reuse", "grid": "reuse"}
+    assert workflow.extract(view, plan, "position")["observations"][0]["value"] == 30.5
+    update(inputs, registration={**changed, "units": "millimeter"})
+    v3 = freeze(inputs, "units")
+    view, _, actions = compare(v1, v3, tmp_path)
+    assert set(actions.values()) == {"reuse"}
+    assert workflow.plan(view, deps, reads.path)["steps"]["position"]["action"] == "review"
+    update(inputs, registration=REGISTERED, versions={"regions": "r2", "tissue_mask": "m1"})
+    change(inputs, "regions.tsv", "B\twest", "B\teast")
+    v4 = freeze(inputs, "new-regions")
+    view, _, actions = compare(v1, v4, tmp_path)
+    assert actions == {"geometry": "reuse", "gene-stats": "reuse", "region-stats": "rerun"}
+    plan = workflow.plan(view, deps, reads.path)
+    assert plan["steps"]["position"]["action"] == "reuse" and plan["steps"]["labels"]["action"] == "rerun"
+
+
+@pytest.mark.parametrize("change", [
+    {"affine": [[1, 2, 0], [2, 4, 2], [0, 0, 1]]}, {"affine": [[1, 0, 1], [0, 1, 2], [0, 2, 1]]},
+    {"affine": [[True, 0, 1], [0, 1, 2], [0, 0, 1]]}, {"affine": [[1, 0, float("nan")], [0, 1, 0], [0, 0, 1]]},
+    {"target": "fixture-fullres"}, {"units": "unknown"}, {"version": ""}])
+def test_invalid_registration_is_rejected(inputs, change):
+    spec = update(inputs)
+    with pytest.raises(ValueError):
+        spatial.project({**spec, "registration": {**REGISTERED, **change}}, inputs)
+    with pytest.raises(ValueError, match="image file"):
+        spatial.project({**spec, "versions": {"image": "unverified"}}, inputs)

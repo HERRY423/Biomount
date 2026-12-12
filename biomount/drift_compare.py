@@ -445,6 +445,17 @@ def spatial(pair):
         missing_scale = key == "scale" and a[key].keys() != b[key].keys()
         compare(name, a[key], b[key], blocked=blocked or ("different scale-factor coverage" if missing_scale else None),
                 lost=missing_scale and bool(a[key].keys() - b[key].keys()))
+    for name in ("mask_version", "region_version", "image_version", "neighborhood", "registration"):
+        if name not in a and name not in b:
+            continue
+        left, right = a.get(name), b.get(name)
+        reason = blocked if name in ("neighborhood", "registration") else None
+        if name == "registration" and left and right:
+            if any(left[k] != right[k] for k in ("source", "target", "units", "axes")):
+                reason = "different registration frames or units"
+            elif a["geometry_sha256"] != b["geometry_sha256"]:
+                reason = "registration uses different native positions"
+        compare(name, left, right, blocked=reason)
     x, y = a["regions"], b["regions"]
     region_context = None
     if x is not None or y is not None:

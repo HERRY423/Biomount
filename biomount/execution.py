@@ -18,7 +18,8 @@ RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_
               "local/projections.py", "local/tenx.py", "local/arrays.py", "local/rna.py", "rna_analysis.py", "rna_stats.py", "rna_plots.py",
               "local/rna_objects.py", "local/pathways.py", "row_evidence.py", "rna_native.R", "rna_native.py",
               "rna_sensitivity.py", "rna_interaction.py", "rna_gsea.py", "local/rna_index.py",
-              "local/spatial_counts.py", "spatial_analysis.py", "local/callability.py", "data/clinvar-review-stars.v1.tsv")
+              "local/spatial_counts.py", "spatial_analysis.py", "local/spatial_store.py", "spatial_frames.py",
+              "local/callability.py", "data/clinvar-review-stars.v1.tsv")
 
 
 class Implementation(NamedTuple):

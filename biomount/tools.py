@@ -1521,6 +1521,7 @@ GENE_FILTER = {"gene": {"type": "string", "description": "Panel feature ID or un
 PAGE = {"format": FORMAT, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
         "offset": {"type": "integer", "minimum": 0, "maximum": 10000000, "default": 0}}
 POINTS = {**SECTION, **GENE_FILTER, **PAGE, "barcode": {"type": "string"},
+          "coordinates": {"type": "string", "enum": ["native", "registered"], "default": "native"},
           "tissue": {"type": "string", "enum": ["in", "out", "all"], "default": "in"}}
 
 
@@ -1552,7 +1553,7 @@ def _spatial(name, desc, props, *extra):
 
 _spatial("spatial_qc", "Section geometry, mask, annotations, measured coverage, RNA QC and expression panel.", SECTION)
 _spatial("spatial_spots", "Visium positions, per-spot QC and optional gene UMI and CP10K. Defaults to tissue.",
-         {**POINTS, "bbox": {"type": "string", "description": "Inclusive xmin,ymin,xmax,ymax in full-resolution pixels."}})
+         {**POINTS, "bbox": {"type": "string", "description": "Inclusive xmin,ymin,xmax,ymax in the selected coordinate frame."}})
 _spatial("spatial_neighbors", "First-ring Visium neighbors of a barcode. No bridging of missing positions.",
          POINTS, "barcode")
 _spatial("spatial_expression", "Tissue or region RNA counts, coverage, detection and pooled CP10K for selected genes.",

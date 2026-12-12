@@ -30,7 +30,9 @@ LABELS = {"rna.qc": "样本与细胞质控", "rna.expression": "供体表达计�
           "clinvar.membership": "收录状态", "clinvar.gene_counts": "基因计数",
           "gnomad.af": "等位基因频率", "gnomad.af.context": "频率判定依据", "literature.retraction": "撤稿标记",
           "spatial.tissue_spots": "组织内点数", "spatial.tissue_mask": "组织掩膜摘要", "spatial.frame": "坐标系",
-          "spatial.expression": "表达面板及质控", "spatial.regional_expression": "区域表达"}
+          "spatial.expression": "表达面板及质控", "spatial.regional_expression": "区域表达",
+          "spatial.neighborhood": "空间邻接图", "spatial.registration": "坐标配准", "spatial.mask_version": "掩膜版本",
+          "spatial.image_version": "图像版本", "spatial.region_version": "区域标注版本"}
 COVERAGE = ("lost", "incomparable", "gained", "missing_both")
 SIDES = {"baseline": "from", "current": "to"}
 HEAD = ["item", "status", "entity", "variation_id", "evidence", "before", "after", "task", "entity_id", "detail",

@@ -9,6 +9,7 @@ import re
 
 from . import execution, rna_analysis, rna_gsea, rna_interaction, rna_sensitivity, spatial_analysis as spatial
 from .projects import json_bytes
+from .spatial_frames import COLUMNS as COORDINATES
 
 
 TABLES = {
@@ -20,10 +21,11 @@ TABLES = {
     "rna.interaction_gsea": ("interaction-gsea.tsv", rna_interaction.PATHWAYS, ("comparison", "pathway")),
     "spatial.expression": ("genes.tsv", [*spatial.GENE, *spatial.MORAN], ("feature_id",)),
     "spatial.regional_expression": ("expression.tsv", ["region_id", *spatial.GENE], ("region_id", "feature_id")),
+    "spatial.registration": ("coordinates.tsv", COORDINATES, ("barcode",)),
 }
 OPS = {"le": operator.le, "lt": operator.lt, "ge": operator.ge, "gt": operator.gt, "eq": operator.eq, "ne": operator.ne}
 SPATIAL_INT = {*spatial.STATS, "gene_umi", "detected", "n", "edges", "isolates"}
-SPATIAL_FLOAT = {"moran_i", "pooled_cp10k", "detection_fraction"}
+SPATIAL_FLOAT = {"moran_i", "pooled_cp10k", "detection_fraction", *COORDINATES[1:]}
 
 
 def selector(field, row, column=None, *, hashed=False):
@@ -96,10 +98,14 @@ def _read(snapshot, path, record, name, fields):
 
 
 def _context(snapshot, path, record, field, key):
+    if field == "spatial.registration":
+        return [record["section_identity"], record["frame"], record["registration"]]
     if field.startswith("spatial."):
         names = ["section_identity", "reference", "frame", "geometry_sha256", "tissue_mask_sha256", "pipeline_version"]
         if field == "spatial.regional_expression":
             names.append("regions")
+        else:
+            names.append("neighborhood")
         return [record.get(n) for n in names]
     kind = field[4:]
     pair = "comparison" in key
@@ -168,6 +174,8 @@ def resolve(snapshot, path, record, chosen):
         if (counts.keys() != info["groups"].keys() or sum(tested.values()) != info["tested"]
                 or any(counts[c] != expected or tested[c] != g["tested"] for c, g in info["groups"].items())):
             raise ValueError("incomplete scientific table or statistical family")
+    elif field == "spatial.registration" and len(seen) != record["total_spots"]:
+        raise ValueError("incomplete registered coordinate table")
     column = chosen["column"]
     context = _context(snapshot, path, record, field, key)
     family = sorted((k, v) for k, v in family.items() if "comparison" in key or k[0] == key.get("cell_type"))
@@ -193,7 +201,7 @@ def read(snapshot, path, record, chosen, private):
 
 def decision(selection, rule):
     row, value = selection["row"], selection["value"]
-    if (row.get("cell_type") and row.get("status") != "tested") or value is None:
+    if (("cell_type" in row or "comparison" in row) and row.get("status") != "tested") or value is None:
         raise ValueError("untested or undefined observation")
     if rule:
         value = OPS[rule["op"]](value, rule["value"])

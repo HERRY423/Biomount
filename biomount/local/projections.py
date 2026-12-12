@@ -94,6 +94,21 @@ def lookup(ds, key, kind):
     return unpack(value, kind)
 
 
+def published_views(kind, key, assembly):
+    """Resolve optional project resources against this release without decoding RNA column blocks."""
+    from . import load, release_selection
+    dataset = {"spatial": "spatial-references", "transcriptome": "rna-studies"}[kind]
+    tag = release_selection().get(dataset)
+    if tag:
+        with closing(load(dataset, tag).connect()) as db:
+            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
+        if row:
+            record = json.loads(row[0])
+            if record["reference"]["assembly"] == assembly:
+                return set(record.get("tables_sha256", {}))
+    return set()
+
+
 def read(dataset, key, assembly, kind, *, transform=None):
     ds = selected(dataset, local_only=True)
     if ds:

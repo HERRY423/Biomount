@@ -17,6 +17,8 @@ RULES = {
     **{"spatial." + name: (axis, "spatial-references", True) for name, axis in (
         ("reference", "identity"), ("frame", "identity"), ("pipeline", "version"), ("barcodes", "membership"),
         ("geometry", "geometry"), ("scale", "geometry"), ("tissue_mask", "membership"),
+        ("registration", "geometry"), ("neighborhood", "geometry"), ("mask_version", "version"),
+        ("image_version", "version"), ("region_version", "version"),
         ("tissue_spots", "count"), ("total_spots", "count"), ("region_vocabulary", "identity"), ("regions", "annotation"),
         ("expression", "expression"), ("regional_expression", "regional_expression"))},
     "entity.coverage": ("identity", None, True),

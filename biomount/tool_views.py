@@ -93,7 +93,8 @@ ROW_FIELDS = {
                                                    comparison=STRING, other_cell_type=STRING,
                                                    es=NULLABLE_NUMBER, nes=NULLABLE_NUMBER, leading_edge=NULLABLE_STRING,
                                                    hits=INTEGER, universe_size=INTEGER, q_value=NULLABLE_NUMBER)),
-    **{k: ("results", object_schema(barcode=STRING, region_id=NULLABLE_STRING, x=INTEGER, y=INTEGER,
+    **{k: ("results", object_schema(barcode=STRING, region_id=NULLABLE_STRING, x={"type": "number"}, y={"type": "number"},
+                                   distance_px=NULLABLE_NUMBER, distance=NULLABLE_NUMBER,
                                    umi=NULLABLE_NUMBER, feature_id=STRING, gene_umi=NULLABLE_NUMBER, cp10k=NULLABLE_NUMBER))
        for k in ("spatial_spots", "spatial_neighbors")},
     "spatial_expression": ("results", object_schema(feature_id=STRING, symbol=STRING, region_id=NULLABLE_STRING,

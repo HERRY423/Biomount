@@ -26,8 +26,8 @@ class Spot(NamedTuple):
     in_tissue: int
     array_row: int
     array_col: int
-    x: int
-    y: int
+    x: float
+    y: float
     region_id: Optional[str]
     umi: Optional[int]
     detected_genes: Optional[int]
@@ -51,7 +51,7 @@ def read_spots(text):
     rows = csv.reader(io.StringIO(text), delimiter="\t")
     next(rows)
     for row in rows:
-        yield Spot(row[0], *map(int, row[1:6]), row[6] or None,
+        yield Spot(row[0], *map(int, row[1:4]), *(int(v) if v.isdecimal() else float(v) for v in row[4:6]), row[6] or None,
                    *(int(v) if v else None for v in row[7:10]), tuple(int(v) if v else None for v in row[10:]))
 
 
@@ -132,6 +132,8 @@ def _summary(record):
              "[交互切片图](map.html) · [位置与质控](spots.tsv) · [区域覆盖](regions.tsv) · [基因统计](genes.tsv) · "
              "[区域表达](expression.tsv) · [参考版本与来源](record.json)", "",
              "坐标为全分辨率像素，左上角为原点，x 向右，y 向下。区域统计限于组织内点，空区域表示未标注。", ""]
+    if "registration" in record:
+        lines += ["[逐点配准坐标](coordinates.tsv) 保留原像素及变换后的 x、y。切片图、邻接和自相关仍使用原生坐标与阵列。", ""]
     expr = record.get("expression")
     if not expr:
         lines.append("没有导入表达矩阵。空计数和空表表示缺少观测。")
@@ -148,6 +150,7 @@ def _summary(record):
 
 def materialize(record, positions, assignments, meta, observations):
     """Store small evidence fields and hash-bound TSVs, never the whole input count matrix."""
+    from .local.projections import _digest
     panel = meta["features"] if meta else []
     missing = [None] * (3 + len(panel))
     spots = []
@@ -158,6 +161,9 @@ def materialize(record, positions, assignments, meta, observations):
     tables = {}
     columns = [*Spot._fields[:-1], *("umi:" + g["id"] for g in panel)]
     tables["spots.tsv"] = _tsv(columns, ((*s[:-1], *s.counts) for s in spots))
+    if "registration" in record:
+        from .spatial_frames import positions as registered
+        tables["coordinates.tsv"] = registered(record["registration"], spots)
     regions, by_region = [], []
     for key, subset in groups(tissue):
         regions.append({"region_id": key, **_qc(subset)})
@@ -165,12 +171,21 @@ def materialize(record, positions, assignments, meta, observations):
     tables["regions.tsv"] = _table(["region_id", *STATS, "median_umi", "median_detected_genes"], regions)
     tables["expression.tsv"] = _table(["region_id", *GENE], by_region)
     network = graph(tissue)
+    grid = {(s.array_row, s.array_col): s.barcode for s in spots}
+    links = sorted((s.barcode, b) for s in spots for b in neighbors(s, grid) if s.barcode < b)
+    record["neighborhood"] = {"definition": "binary_visium_first_ring.v1", "array_offsets": list(map(list, OFFSETS)),
+                              "scope": "all_array_positions", "vertices": len(spots),
+                              "edges": len(links), "edges_sha256": _digest(links)}
     genes = [{**expression(tissue, gene, j), **moran(network, j)} for j, gene in enumerate(panel)]
     tables["genes.tsv"] = _table([*GENE, *MORAN], genes)
     if meta:
+        nodes, edges, isolates = network
+        active = {"scope": "positive_depth_in_tissue_without_isolates", "vertices": len(nodes),
+                  "edges": len(edges), "isolates": isolates,
+                  "edges_sha256": _digest(sorted((nodes[i].barcode, nodes[j].barcode) for i, j in edges))}
         # Stable keyed fields let a read receipt cite one statistic, independent of table order.
         record["gene_stats"] = {g["feature_id"]: g for g in genes}
-        record["expression"] = {**meta, "tissue_qc": _qc(tissue), "genes_sha256": _sha(tables["genes.tsv"]),
+        record["expression"] = {**meta, "moran_graph": active, "tissue_qc": _qc(tissue), "genes_sha256": _sha(tables["genes.tsv"]),
                                 "tissue_mask_sha256": record["tissue_mask_sha256"]}
         if record["regions"]:
             record["regional_expression"] = {

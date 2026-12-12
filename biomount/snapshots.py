@@ -246,6 +246,10 @@ class Snapshot(FrozenResources):
                     continue  # Legacy section with only geometry.
                 hashes = value.get("tables_sha256")
                 required = views
+                if kind == "spatial" and "registration" in value:
+                    from . import spatial_frames
+                    required = {**views, **spatial_frames.VIEWS}
+                    spatial_frames.verify(value, self.read(base + "spots.tsv")[1], self.read(base + "coordinates.tsv")[1])
                 if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
                     required = rna_analysis.LEGACY_VIEWS
                 if kind == "transcriptome":
