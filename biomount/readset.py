@@ -22,8 +22,9 @@ def claim_id(value):
     return value
 
 
-def selection(snapshot, path, pointer=None, start=0, end=None):
-    if not isinstance(path, str) or path not in snapshot.manifest["evidence"]:
+def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False):
+    path = snapshot.evidence_path(path)
+    if path is None:
         raise ValueError("a read-set entry must select a frozen evidence record")
     raw = snapshot.read(path)[1]
     record = json.loads(raw)
@@ -39,17 +40,26 @@ def selection(snapshot, path, pointer=None, start=0, end=None):
             "versions_sha256": digest(json_bytes(versions)), "record_sha256": digest(raw),
             "pointer": pointer, "byte_range": [start, end], "selection_size": len(data),
             "payload_sha256": digest(block)}
+    if private or snapshot.contains_sample_data:
+        ref = "sha256:" + desc["record_sha256"]
+        if snapshot.evidence_path(ref) != path:
+            raise ValueError("ambiguous sample evidence reference")
+        desc.update(path=ref, entity=None, source_releases={})
     return desc, block
 
 
 class ReadSet:
-    def __init__(self, snapshot, path):
+    def __init__(self, snapshot, path, *, private=False):
         self.snapshot, self.path = snapshot, Path(path).resolve()
+        self.private = private or snapshot.contains_sample_data
 
     def load(self, value=None):
         if value is None:
             value = json.loads(self.path.read_bytes())
+        if isinstance(value, dict) and self.private and "contains_sample_data" not in value:
+            raise ValueError("legacy sample read set lacks a privacy marker. Repeat evidence read and cite in a new file")
         if (not isinstance(value, dict) or value.get("format") != FORMAT or value.get("snapshot_id") != self.snapshot.id
+                or value.get("contains_sample_data", False) is not self.private
                 or not isinstance(value.get("reads"), dict) or not isinstance(value.get("citations"), dict)):
             raise ValueError("read set does not match the baseline snapshot or schema")
         return value
@@ -58,7 +68,8 @@ class ReadSet:
         _safe_output(self.path)
         with locked(self.path.with_name(self.path.name + ".lock")):
             value = self.load() if self.path.exists() else {
-                "format": FORMAT, "snapshot_id": self.snapshot.id, "reads": {}, "citations": {}}
+                "format": FORMAT, "snapshot_id": self.snapshot.id, "contains_sample_data": self.private,
+                "reads": {}, "citations": {}}
             change(value)
             atomic_json(self.path, value)
 
@@ -66,7 +77,7 @@ class ReadSet:
         """send(bytes) returns the exact accepted byte count after the consumer has acknowledged delivery."""
         if boundary not in ("stdout-flushed", "client-accepted"):
             raise ValueError("unknown delivery boundary")
-        desc, block = selection(self.snapshot, path, pointer, start, end)
+        desc, block = selection(self.snapshot, path, pointer, start, end, private=self.private)
         desc["boundary"] = boundary
         key = digest(json_bytes(desc))
 
@@ -93,7 +104,7 @@ class ReadSet:
             bounds = desc["byte_range"]
             if not isinstance(bounds, list) or len(bounds) != 2:
                 raise ValueError("invalid read-set range")
-            expected, _ = selection(self.snapshot, desc["path"], desc["pointer"], *bounds)
+            expected, _ = selection(self.snapshot, desc["path"], desc["pointer"], *bounds, private=self.private)
             boundary = desc.get("boundary")
             if (boundary not in ("stdout-flushed", "client-accepted") or {**expected, "boundary": boundary} != desc
                     or key != digest(json_bytes(desc)) or type(entry["fetched"]) is not int
@@ -118,7 +129,7 @@ class ReadSet:
     def verified(self, data=None):
         raw = json.loads(self.path.read_bytes() if data is None else data)
         if isinstance(raw, dict) and raw.get("format") == "biomount.model-read-set.v1":
-            return model_citations(self.snapshot, raw)
+            return model_citations(self.snapshot, raw, private=self.private)
         return self.validate(self.load(raw))
 
     @staticmethod
@@ -132,13 +143,14 @@ class ReadSet:
 
     def cite(self, path, pointer, claim):
         claim_id(claim)
+        path = self.snapshot.evidence_path(path)
 
         def add(value):
             self.validate(value)
             groups = defaultdict(list)
             for k, entry in value["reads"].items():
                 d = entry["selection"]
-                if entry["delivered"] and d["path"] == path and d["pointer"] == pointer:
+                if entry["delivered"] and self.snapshot.evidence_path(d["path"]) == path and d["pointer"] == pointer:
                     groups[d["boundary"]].append(k)
             keys = [k for group in groups.values() if self.complete([value["reads"][i]["selection"] for i in group])
                     for k in group]
@@ -149,7 +161,7 @@ class ReadSet:
         self.edit(add)
 
 
-def model_citations(snapshot, receipt):
+def model_citations(snapshot, receipt, *, private=False):
     """Bind benchmark client acknowledgements (Unicode spans) back to exact frozen bytes."""
     if receipt.get("snapshot_id") != snapshot.id or receipt.get("offset_unit") != "unicode_codepoint":
         raise ValueError("model receipt does not match snapshot or offset unit")
@@ -185,14 +197,40 @@ def model_citations(snapshot, receipt):
             covered = max(covered, end)
         if covered != len(raw.decode()) or row.get("delivered_sha256") != digest(raw):
             raise ValueError("cited model evidence lacks complete acknowledged coverage")
-        desc, _ = selection(snapshot, path)
+        desc, _ = selection(snapshot, path, private=private)
         desc["boundary"] = "model-api-acknowledged"
         key = digest(json_bytes(desc))
         reads[key] = {"selection": desc}
         claim = claim_id(row["field"])
         if key not in citations.setdefault(claim, []):
             citations[claim].append(key)
-    return {"reads": reads, "citations": citations}
+    return {"reads": reads, "citations": citations, "contains_sample_data": private or snapshot.contains_sample_data}
+
+
+def _workspace_selection(args):
+    from .observations import field_pointer
+    from .workspace import Workspace
+
+    if args.side is None:
+        raise ValueError("--workspace requires --side baseline or current")
+    view = Workspace(args.workspace, args.expect)
+    report = view.verify(replay=True)
+    snapshot = view.snapshots[args.side]
+    if args.verb != "verify-reads":
+        if args.path is not None or args.pointer is not None or args.item is None:
+            raise ValueError("select a workspace --item without a path or --pointer")
+        if not 0 <= args.item < len(report["items"]):
+            raise ValueError("workspace item is outside the comparison")
+        item = report["items"][args.item]
+        ref = item[args.side + "_ref"]
+        path = snapshot.evidence_path(ref["record"]) if ref else None
+        if path is None or snapshot.files[path]["sha256"] != ref["sha256"]:
+            raise ValueError("no unique source record for this side of the comparison")
+        pointer = field_pointer(item, args.side, json.loads(snapshot.read(path)[1]))
+        if pointer is None:
+            raise ValueError("no directly recorded field on this side. Inspect the source record and comparison instead")
+        args.path, args.pointer = path, pointer
+    return ReadSet(snapshot, args.read_set, private=report["contains_sample_data"])
 
 
 def command(argv):
@@ -200,10 +238,15 @@ def command(argv):
     sub = parser.add_subparsers(dest="verb", required=True)
     for verb in ("read", "cite", "verify-reads"):
         p = sub.add_parser(verb)
-        p.add_argument("--snapshot", type=Path, required=True)
+        source = p.add_mutually_exclusive_group(required=True)
+        source.add_argument("--snapshot", type=Path)
+        source.add_argument("--workspace", type=Path)
+        p.add_argument("--side", choices=("baseline", "current"), help="required for workspace reads")
+        p.add_argument("--expect", help="expected workspace or snapshot ID")
         p.add_argument("--read-set", type=Path, required=True)
         if verb != "verify-reads":
-            p.add_argument("path")
+            p.add_argument("path", nargs="?")
+            p.add_argument("--item", type=int, help="zero-based item number in the workspace comparison")
             p.add_argument("--pointer", help="RFC 6901 pointer; ranges then address the rendered JSON value")
         if verb == "read":
             p.add_argument("--start", type=int, default=0)
@@ -211,9 +254,16 @@ def command(argv):
         if verb == "cite":
             p.add_argument("--claim", required=True)
     args = parser.parse_args(argv)
-    snapshot = Snapshot(args.snapshot)
-    snapshot.verify()
-    reads = ReadSet(snapshot, args.read_set)
+    if args.workspace:
+        reads = _workspace_selection(args)
+    else:
+        if args.side or getattr(args, "item", None) is not None:
+            raise ValueError("--side and --item require --workspace")
+        if args.verb != "verify-reads" and not args.path:
+            raise ValueError("--snapshot requires a record path")
+        snapshot = Snapshot(args.snapshot, args.expect)
+        snapshot.verify()
+        reads = ReadSet(snapshot, args.read_set)
     if args.verb == "read":
         def output(block):
             size = sys.stdout.buffer.write(block)

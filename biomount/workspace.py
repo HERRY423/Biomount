@@ -4,17 +4,21 @@ import argparse
 import csv
 import io
 import json
+import re
 import tempfile
 from pathlib import Path
 
-from . import drift
+from . import drift, review
 from .projects import JSON, json_bytes
 from .recheck import _safe_output, markdown
 from .resources import ResourceNotFound
 from .snapshots import FrozenResources, Snapshot, digest, safe_path
 from .storage import locked
 
-FORMAT = "biomount.workspace.v1"
+LEGACY_FORMAT = "biomount.workspace.v1"
+FORMAT = "biomount.workspace.v2"
+MANIFEST = "workspace.json"
+PAGE_SIZE = 256
 SIDES = ("baseline", "current")
 BINS = {"changed": {"CHANGED", "CONTRADICTED", "WITHDRAWN_OR_MERGED", "IDENTITY_CHANGED"},
         "contradicted": {"CONTRADICTED"}, "identity_changed": {"IDENTITY_CHANGED"},
@@ -26,7 +30,7 @@ def _coverage_lost(item):
             or item.get("coverage_lost") is True)
 
 
-def _derived(report):
+def _derived(report, snapshots=None):
     yield "diff/drift.json", JSON, json_bytes(report)
     yield "diff/report.md", "text/markdown", markdown(report).encode()
     for name in (*BINS, "coverage_lost"):
@@ -39,38 +43,72 @@ def _derived(report):
                 table.writerow((i, item["evidence"], item["status"], *((item[k] or {}).get("record") for k in
                                                                        ("baseline_ref", "current_ref"))))
         yield f"diff/{name}.tsv", "text/tab-separated-values", out.getvalue().encode()
+    if snapshots is not None:
+        yield from review.views(report, snapshots)
 
 
 class Workspace(FrozenResources):
-    entrypoint = "workspace.json"
 
     def __init__(self, directory, expected=None):
         self.root = Path(directory).resolve()
-        self.raw_manifest = safe_path(self.root, self.entrypoint).read_bytes()
+        self.raw_manifest = safe_path(self.root, MANIFEST).read_bytes()
         self.manifest = json.loads(self.raw_manifest)
         if not isinstance(self.manifest, dict):
             raise ValueError("expected a workspace manifest")
         identity = self.manifest.copy()
         self.id = identity.pop("workspace_id", None)
-        if (identity.get("format") != FORMAT or self.id != digest(json_bytes(identity))
+        if (identity.get("format") not in (LEGACY_FORMAT, FORMAT) or self.id != digest(json_bytes(identity))
                 or self.raw_manifest != json_bytes(self.manifest) or (expected is not None and expected != self.id)
                 or identity.get("skills") != [] or not isinstance(identity.get("contains_sample_data"), bool)):
             raise ValueError("workspace manifest identity mismatch")
         self.prefix = f"bio://workspace/{self.id}/"
+        self.has_review = identity["format"] == FORMAT
+        self.entrypoint = review.HOME if self.has_review else MANIFEST
         self.snapshots = {side: Snapshot(safe_path(self.root, f"snapshots/{side}"), identity[side]) for side in SIDES}
+        if self.has_review and identity["contains_sample_data"] != any(s.contains_sample_data for s in self.snapshots.values()):
+            raise ValueError("workspace sensitivity differs from its snapshots")
         self.views = identity["files"]
-        names = {"diff/drift.json", "diff/report.md"} | {f"diff/{k}.tsv" for k in (*BINS, "coverage_lost")}
-        if set(self.views) != names:
+        self.fixed = {"diff/drift.json": JSON, "diff/report.md": review.MD,
+                      **{f"diff/{k}.tsv": review.TSV for k in (*BINS, "coverage_lost")}}
+        if self.has_review:
+            self.fixed.update(review.FIXED)
+        if not isinstance(self.views, dict) or not self.fixed.keys() <= self.views.keys():
             raise ValueError("unexpected workspace views")
+        for name, meta in self.views.items():
+            if name not in self.fixed and not (self.has_review and re.fullmatch(
+                    r"review/by-entity/[a-z]+-[A-Za-z0-9_.-]{1,96}\.md", name)):
+                raise ValueError("unexpected workspace views")
+            if (not isinstance(meta, dict) or meta.get("mime_type") != self.fixed.get(name, review.MD)
+                    or type(meta.get("size")) is not int or meta["size"] < 0
+                    or not re.fullmatch("[0-9a-f]{64}", str(meta.get("sha256")))):
+                raise ValueError("invalid workspace view metadata")
         self.resources = {p: (m["mime_type"], m["size"]) for p, m in self.views.items()}
-        self.resources[self.entrypoint] = JSON, len(self.raw_manifest)
+        self.resources[MANIFEST] = JSON, len(self.raw_manifest)
         for side, snapshot in self.snapshots.items():
             for r in snapshot.list_resources():
                 self.resources[f"snapshots/{side}/{r['name']}"] = r["mimeType"], r["size"]
+        self._names = sorted(self.resources, key=lambda path: (path not in (MANIFEST, self.entrypoint), path))
+
+    def _listing(self, paths):
+        return [{"uri": self.prefix + p, "name": p, "mimeType": self.resources[p][0], "size": self.resources[p][1]}
+                for p in paths]
 
     def list_resources(self):
-        return [{"uri": self.prefix + p, "name": p, "mimeType": mime, "size": size}
-                for p, (mime, size) in sorted(self.resources.items())]
+        return self._listing(self._names)
+
+    def resource_page(self, cursor):
+        start = 0
+        if cursor is not None:
+            if not isinstance(cursor, str) or not re.fullmatch(self.id + r"/[1-9][0-9]{0,15}", cursor):
+                raise ValueError("invalid or stale workspace cursor")
+            start = int(cursor.partition("/")[2])
+            if start >= len(self._names) or start % PAGE_SIZE:
+                raise ValueError("invalid workspace page offset")
+        end = start + PAGE_SIZE
+        page = {"resources": self._listing(self._names[start:end])}
+        if end < len(self._names):
+            page["nextCursor"] = f"{self.id}/{end}"
+        return page
 
     def read_uri(self, uri):
         if not uri.startswith(self.prefix):
@@ -80,7 +118,7 @@ class Workspace(FrozenResources):
     def read(self, path):
         if path not in self.resources:
             raise ResourceNotFound(path)
-        if path == self.entrypoint:
+        if path == MANIFEST:
             return JSON, self.raw_manifest
         if path.startswith("snapshots/"):
             _, side, tail = path.split("/", 2)
@@ -106,10 +144,26 @@ class Workspace(FrozenResources):
             raise ValueError("comparison does not identify the workspace snapshots")
         if replay:
             fresh = drift.compare_verified(*(self.snapshots[s] for s in SIDES))
-            for path, mime, body in _derived(fresh):
-                if self.read(path) != (mime, body):
+            reproduced = set()
+            for path, mime, body in _derived(fresh, self.snapshots if self.has_review else None):
+                if path not in self.views or self.read(path) != (mime, body):
                     raise ValueError("workspace comparison differs from current rules or frozen evidence; build a fresh workspace")
+                reproduced.add(path)
+            if reproduced != self.views.keys():
+                raise ValueError("workspace comparison has extra views")
+        elif self.has_review:
+            pages = {review.page_path(key) for key in review.entity_groups(report)}
+            if self.views.keys() - self.fixed.keys() != pages:
+                raise ValueError("review pages differ from compared entities")
         return report
+
+
+def open_view(directory):
+    """Allow read-only list/read/serve/mount to start at a single update report."""
+    if (Path(directory) / "impact.json").is_file():
+        from .impact import ImpactView
+        return ImpactView(directory)
+    return Workspace(directory)
 
 
 def build(baseline, current, out):
@@ -132,10 +186,11 @@ def build(baseline, current, out):
                 dest.write_bytes(source.read(path)[1])
             copied.append(Snapshot(directory, expected=source.id))
         report = drift.compare(*copied)
-        (stage / "diff").mkdir()
         files = {}
-        for path, mime, data in _derived(report):
-            safe_path(stage, path).write_bytes(data)
+        for path, mime, data in _derived(report, dict(zip(SIDES, copied))):
+            target = safe_path(stage, path)
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            target.write_bytes(data)
             files[path] = {"sha256": digest(data), "size": len(data), "mime_type": mime}
         manifest = {"format": FORMAT, **{s: sources[s].id for s in SIDES}, "drift_id": report["drift_id"],
                     "contains_sample_data": report["contains_sample_data"], "skills": [], "files": files}

@@ -199,11 +199,7 @@ def extract(dataset, assembly, *, gene=None, vcf=None, vrs=None, spdi=None):
                 continue
             item["vrs_id"] = vrs if gene is None else next(iter(identities)) if len(identities) == 1 else None
             rows.append(item)
-        declared, = db.execute("SELECT complete_release FROM metadata").fetchone()
-        if bool(declared) != dataset.meta.get("complete_release"):
-            raise ValueError("ClinVar coverage declaration disagrees with the verified index")
-        present = db.execute("SELECT 1 FROM variants WHERE assembly=? LIMIT 1", (assembly,)).fetchone()
-    complete = bool(present and declared)
+        complete = _complete(db, dataset, assembly)
     data = {"format": FORMAT, "rows": rows, "assembly": assembly, "complete_release": complete,
             "scope": "gene" if gene is not None else "allele", "release": dataset.meta["release"]}
     data["references"] = {r["reference_accession"]: r["refget"] for row in rows for r in row.get("source_rows", [row])
@@ -219,10 +215,22 @@ def extract(dataset, assembly, *, gene=None, vcf=None, vrs=None, spdi=None):
     return data
 
 
+def _complete(db, dataset, assembly):
+    declared, = db.execute("SELECT complete_release FROM metadata").fetchone()
+    if bool(declared) != dataset.meta.get("complete_release"):
+        raise ValueError("ClinVar coverage declaration disagrees with the verified index")
+    return bool(declared and db.execute("SELECT 1 FROM variants WHERE assembly=? LIMIT 1", (assembly,)).fetchone())
+
+
 def gene_counts(dataset, gene, assembly):
+    return gene_counts_with_coverage(dataset, gene, assembly)[0]
+
+
+def gene_counts_with_coverage(dataset, gene, assembly):
     with closing(dataset.connect()) as db:
+        complete = _complete(db, dataset, assembly)
         counts = dict(db.execute("SELECT clnsig_class,count(*) FROM variants JOIN genes USING(variation_id,assembly) "
                                  "WHERE gene=? AND assembly=? GROUP BY clnsig_class", (gene, assembly)))
     result = {label: counts.get(tag, 0) for label, tag in (("pathogenic", "P"), ("likely_pathogenic", "LP"), ("vus", "VUS"))}
-    dataset.record({"gene": gene, "assembly": assembly, "counts": result})
-    return result
+    dataset.record({"gene": gene, "assembly": assembly, "counts": result, "complete_release": complete})
+    return result, complete

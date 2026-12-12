@@ -1,0 +1,4 @@
+module-one	synthetic	g01	g02	g03	g09
+module-two	synthetic	g05	g06	g07	g08
+stable	synthetic	g09	g10	g11
+unmeasured	synthetic	other

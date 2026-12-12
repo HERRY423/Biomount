@@ -455,6 +455,9 @@ def lookup(datasets, selection, vid, rsid, *, partial=False, with_sources=False)
         raise ToolInputError("local gnomAD strata use different provider releases; select compatible slices with data use")
     vid = key
     selection = {**selection, "gnomad_sites_release": releases.pop()}
+    if "joint" in pops:
+        # combined stores only the arithmetic result. Keep the source QC for rechecks.
+        selection["joint"] = pops["joint"]
     if with_sources and source_rows:
         selection["allele_sources"] = source_rows
     if any(a["status"] != "observed" for a in assessments.values()):

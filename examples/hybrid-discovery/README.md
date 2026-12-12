@@ -91,4 +91,4 @@ biomount workspace build --baseline "$BASELINE" --current "$CURRENT" --out app-r
 biomount workflow plan --workspace app-review --dependencies examples/hybrid-discovery/dependencies.json
 ```
 
-从 VCV000018088.2 到 .62，审查星级从 1 升为 2，`review-stars` 和 `review-summary` 需要重算。致病性分类维持 P，gnomAD 外显子组频率维持原值，两个对应步骤均可复用。相同的依赖文件可交给 Nextflow 或 Snakemake，省略读取记录参数即可。[工作流入口](../spatial-workflow/README.md)
+从 VCV000018088.2 到 .62，审查星级从 1 升为 2，`review-stars` 和 `review-summary` 需要重算。致病性分类维持 P，gnomAD 外显子组频率维持原值，两个对应步骤均可复用。`exome-frequency` 显式设置 `value_only: true`，只展示 AF 数值。涉及质控或阈值判定时去掉此选项，缺少过滤信息的投影将要求人工复核。相同的依赖文件可交给 Nextflow 或 Snakemake，省略读取记录参数即可。[工作流入口](../spatial-workflow/README.md)

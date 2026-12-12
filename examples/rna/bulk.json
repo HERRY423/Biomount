@@ -1,0 +1,42 @@
+{
+  "format": "biomount.rna.v1",
+  "id": "bulk-demo",
+  "study_identity": {
+    "namespace": "synthetic",
+    "accession": "bulk-01"
+  },
+  "assay": "bulk",
+  "reference": {
+    "assembly": "GRCh38",
+    "name": "synthetic",
+    "release": "1"
+  },
+  "pipeline_version": "synthetic-counts-v1",
+  "mapping": {
+    "name": "synthetic",
+    "release": "1"
+  },
+  "contrast": {
+    "numerator": "B",
+    "denominator": "A",
+    "paired": false,
+    "min_donors": 3,
+    "min_total": 10
+  },
+  "gene_sets": {
+    "name": "synthetic",
+    "release": "1"
+  },
+  "selection": {
+    "max_q": 0.05,
+    "min_delta": 1
+  },
+  "files": {
+    "counts": "bulk-counts.tsv",
+    "samples": "samples.tsv",
+    "gtf": "genes.gtf",
+    "id_map": "map.tsv",
+    "gmt": "baseline.gmt",
+    "background": "background.tsv"
+  }
+}

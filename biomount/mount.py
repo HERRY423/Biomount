@@ -121,6 +121,7 @@ def run(argv, prefix):
     parser = argparse.ArgumentParser(prog="biomount mount", description=__doc__, allow_abbrev=False)
     parser.add_argument("mountpoint", type=Path, nargs="?", default=Path.home() / "bio")
     parser.add_argument("--background", action="store_true")
+    parser.add_argument("--live", action="store_true", help="follow local release updates instead of pinning them at mount")
     parser.add_argument("--catalog-budget-mib", type=int, help="mount-wide mcpfs discovery budget in MiB")
     parser.add_argument("--max-nodes", type=int, help="mount-wide mcpfs projected node limit")
     parser.add_argument("--mode", choices=policy.MODES)
@@ -148,6 +149,8 @@ def run(argv, prefix):
     snapshot = opts.snapshot or (None if opts.project or opts.workspace else os.environ.get("BIOMOUNT_SNAPSHOT"))
     if project_path and snapshot:
         raise ValueError("choose either a project or a snapshot")
+    if opts.live and (snapshot or opts.workspace):
+        raise ValueError("--live cannot follow updates on a snapshot or workspace")
     project = Project.load(project_path) if project_path else None
     with policy.mount("offline" if snapshot or opts.workspace else opts.mode, project) as effective:
         mode = effective.mode
@@ -167,6 +170,8 @@ def run(argv, prefix):
         raise ValueError(f"{mountpoint} is already mounted")
     env = os.environ.copy()
     core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve"]
+    if opts.live:
+        core.append("--live")
     if opts.project:
         core.extend(("--project", str(opts.project.resolve())))
     if opts.snapshot:

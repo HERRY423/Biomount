@@ -68,7 +68,12 @@ def test_gnomad_rejects_conflicts_and_checks_returned_evidence(monkeypatch):
 
 def test_canary_all_tools_cache_logs_and_snapshot(cache, tmp_path, monkeypatch, capsys):
     from biomount.local.literature import install
+    from biomount.local import rna, spatial
     monkeypatch.setattr(CONFIG, "data_dir", tmp_path / "data")
+    rna.install([Path(__file__).resolve().parents[1] / "examples/rna/cells.json"],
+                "canary-test", "https://example.org/rna")
+    spatial.install([Path(__file__).resolve().parents[1] / "examples/spatial-expression/section.json"],
+                    "canary-test", "https://example.org/visium")
     install([Path(__file__).resolve().parents[1] / "sample" / "vep-mane.inciteful.json"], "canary-test")
     key, email = "canary+7F/secret!", "canary+test@example.invalid"
     monkeypatch.setattr(CONFIG, "ncbi_api_key", key)
@@ -112,6 +117,12 @@ def test_canary_all_tools_cache_logs_and_snapshot(cache, tmp_path, monkeypatch, 
              "clinvar_search": {"query": "HBB"}, "gnomad_variant": {"variant": "rs334"},
              "gnomad_constraint": {"gene": "HBB"}, "structure_search": {"protein": "P68871"},
              "pathways": {"protein": "P68871"}, "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "HBB"},
+             **{k: {"study": "cells-demo"} for k in ("rna_qc", "rna_expression", "scrna_cells", "scrna_composition",
+                                                "rna_differential", "pathway_enrichment")},
+             "spatial_qc": {"section": "demo-section"}, "spatial_spots": {"section": "demo-section"},
+             "spatial_neighbors": {"section": "demo-section", "barcode": "B"},
+             "spatial_expression": {"section": "demo-section", "gene": "MBP"},
+             "spatial_autocorrelation": {"section": "demo-section", "gene": "MBP"},
              "literature_network": {"network": "vep-mane"}, "literature_paper": {"network": "vep-mane", "paper": "27268795"},
              "literature_path": {"network": "vep-mane", "from_paper": "27268795", "to_paper": "35388217"},
              "literature_export": {"network": "vep-mane", "papers": "35388217"}}

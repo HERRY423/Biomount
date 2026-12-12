@@ -281,3 +281,30 @@ def test_empty_region_assignments_require_review(panel):
     item = next(r for r in drift.compare(a, b)["items"] if r["evidence"] == "spatial.regions")
     assert item["coverage_lost"] and item["status"] == "NOT_COMPARABLE"
     assert status(b, b)["spatial.regions"] == "NOT_COMPARABLE"
+
+
+def test_workspace_mixed_sensitivity_keeps_public_side_read_set_protected(panel, tmp_path, capsys):
+    a = panel("original")
+    b = panel("modified", [ROWS[0], "B,1,1,1,25,9", ROWS[2]], sample=True)
+    folder = tmp_path / "mixed"
+    workspace.build(a.root, b.root, folder)
+    view = workspace.Workspace(folder)
+    report = view.verify(replay=True)
+    assert report["contains_sample_data"]
+    contents = "".join(view.read(path)[1].decode() for path in view.views if path.startswith("review/"))
+    assert all(s not in contents for s in ("cortex", "slide-7", "image-A", "original", "modified"))
+    assert "2 → 3" not in contents
+    i = next(i for i, item in enumerate(report["items"]) if item["evidence"] == "spatial.tissue_spots")
+    output = tmp_path / "private-reads.json"
+    opts = ["--workspace", str(folder), "--side", "baseline", "--read-set", str(output), "--item", str(i)]
+    assert main(["evidence", "read", *opts]) == 0
+    assert json.loads(capsys.readouterr().out) == 2
+    assert main(["evidence", "cite", *opts, "--claim", "n"]) == 0
+    assert json.loads(output.read_bytes())["contains_sample_data"] is True
+    assert "cortex" not in output.read_text()
+    spec = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "mask", "depends": [{"claim": "n", "field": "spatial.tissue_spots"}]}]}
+    plan = workflow.plan(view, spec, output)
+    assert plan["steps"]["mask"]["action"] == "rerun"
+    result = workflow.extract(view, plan, "mask")
+    assert result["contains_sample_data"] and result["observations"][0]["value"] == "recorded"

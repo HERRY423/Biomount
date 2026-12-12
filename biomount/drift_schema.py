@@ -4,12 +4,19 @@ import math
 import re
 
 VERSION = "drift-rules@1"
+RNA_FIELDS = {"assay": "identity", "reference": "identity", "pipeline_version": "version", "cell_types": "annotation",
+              "mapping": "annotation", "qc": "count", "expression": "expression", "design": "identity",
+              "differential": "expression", "gene_sets": "membership", "background": "membership",
+              "selection": "annotation", "enrichment": "enrichment", "gsea": "enrichment"}
+
 # Rule ID -> evidence axis, source, and default materiality when the rule matches.
 RULES = {
+    **{"rna." + k: (axis, "rna-studies", True) for k, axis in RNA_FIELDS.items()},
     **{"spatial." + name: (axis, "spatial-references", True) for name, axis in (
         ("reference", "identity"), ("frame", "identity"), ("pipeline", "version"), ("barcodes", "membership"),
         ("geometry", "geometry"), ("scale", "geometry"), ("tissue_mask", "membership"),
-        ("tissue_spots", "count"), ("total_spots", "count"), ("region_vocabulary", "identity"), ("regions", "annotation"))},
+        ("tissue_spots", "count"), ("total_spots", "count"), ("region_vocabulary", "identity"), ("regions", "annotation"),
+        ("expression", "expression"), ("regional_expression", "regional_expression"))},
     "entity.coverage": ("identity", None, True),
     "hgnc.symbol": ("identity", "hgnc", True),
     "mane.select.transcript": ("identity", "mane", True),
@@ -25,6 +32,7 @@ RULES = {
     "clinvar.gene_counts": ("count", "clinvar-counts", False),
     "gnomad.af.threshold": ("frequency", "gnomad-sites", True),
     "gnomad.af.value": ("frequency", "gnomad-sites", False),
+    "gnomad.af.context": ("frequency", "gnomad-sites", True),
     "constraint.transcript": ("identity", "gnomad-constraint", True),
     "constraint.transcript.version": ("version", "gnomad-constraint", False),
     "constraint.loeuf.threshold": ("constraint", "gnomad-constraint", True),

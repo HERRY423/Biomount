@@ -8,9 +8,9 @@ import json
 import re
 import tempfile
 import threading
-from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
@@ -125,10 +125,28 @@ class Snapshot(FrozenResources):
                 raise ValueError(f"invalid file metadata: {name}")
         self.prefix = f"bio://snapshot/{self.id}/"
 
+    @cached_property
+    def contains_sample_data(self):
+        return bool(self.manifest.get("contains_sample_data") or self.manifest.get("sample_inputs_redacted")
+                    or json.loads(self.read("project.json")[1]).get("sample_derived"))
+
+    @cached_property
+    def _evidence_by_sha(self):
+        paths = {}
+        for path in self.manifest["evidence"]:
+            key = "sha256:" + self.files[path]["sha256"]
+            paths[key] = None if key in paths else path
+        return paths
+
+    def evidence_path(self, ref):
+        """Resolve only unambiguous, verified evidence references."""
+        if isinstance(ref, str) and ref in self.manifest["evidence"]:
+            return ref
+        return self._evidence_by_sha.get(ref) if isinstance(ref, str) else None
+
     def read(self, path):
         if re.fullmatch(r"sha256:[a-f0-9]{64}", path):
-            sha = path[7:]
-            path = next((p for p in self.manifest["evidence"] if self.files[p]["sha256"] == sha), path)
+            path = self.evidence_path(path) or path
         if path == "manifest.json":
             return JSON, self.raw_manifest
         if path not in self.files:
@@ -197,25 +215,48 @@ class Snapshot(FrozenResources):
             if self.manifest["entities"] != entities:
                 raise ValueError("snapshot entity identities disagree with frozen evidence")
         spec = json.loads(self.read("project.json")[1])
-        spatial = {r["identifier"]: r["path"] for r in index["records"] if r["kind"] == "spatial"}
-        if set(spatial) != set(spec.get("spatial", [])):
-            raise ValueError("spatial selection differs from frozen evidence")
-        for key, path in spatial.items():
-            if path != f"spatial/{key}/record.json":
-                raise ValueError("invalid frozen spatial path")
-            value = json.loads(self.read(path)[1])
-            provenance = value.pop("provenance")
-            sources = [s for s in provenance["sources"] if s.get("dataset") == "spatial-references"]
-            if value == {"status": "local_miss"}:
-                if sources:
-                    raise ValueError("missing spatial record contains an observed section extract")
-                continue
-            version = provenance["data_versions"].get("datasets", {}).get("spatial-references", {})
-            if (value.get("id") != key or value.get("reference", {}).get("assembly") != spec["assembly"]
-                    or len(sources) != 1 or sources[0].get("release") != version.get("release")
-                    or sources[0].get("files") != version.get("files")
-                    or json.loads(self.read("sources/" + sources[0]["response_sha256"] + ".bin")[1]) != value):
-                raise ValueError("spatial evidence disagrees with the frozen reference or source extract")
+        from . import spatial_analysis, rna_analysis
+        for kind, selection, dataset, views in (
+            ("spatial", "spatial", "spatial-references", spatial_analysis.VIEWS),
+            ("transcriptome", "transcriptomes", "rna-studies", rna_analysis.VIEWS),
+        ):
+            records = {r["identifier"]: r["path"] for r in index["records"] if r["kind"] == kind}
+            if set(records) != set(spec.get(selection, [])):
+                raise ValueError(f"{kind} selection differs from frozen evidence")
+            expected = set()
+            for key, path in records.items():
+                base = f"{kind}/{key}/"
+                if path != base + "record.json":
+                    raise ValueError(f"invalid frozen {kind} path")
+                expected.add(path)
+                value = json.loads(self.read(path)[1])
+                provenance = value.pop("provenance")
+                sources = [s for s in provenance["sources"] if s.get("dataset") == dataset]
+                if value == {"status": "local_miss"}:
+                    if sources:
+                        raise ValueError(f"missing {kind} record contains an observed extract")
+                    continue
+                version = provenance["data_versions"].get("datasets", {}).get(dataset, {})
+                if (value.get("id") != key or value.get("reference", {}).get("assembly") != spec["assembly"]
+                        or len(sources) != 1 or sources[0].get("release") != version.get("release")
+                        or sources[0].get("files") != version.get("files")
+                        or json.loads(self.read("sources/" + sources[0]["response_sha256"] + ".bin")[1]) != value):
+                    raise ValueError(f"{kind} evidence disagrees with the frozen reference or source extract")
+                if kind == "spatial" and "tables_sha256" not in value and "expression" not in value:
+                    continue  # Legacy section with only geometry.
+                hashes = value.get("tables_sha256")
+                required = views
+                if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
+                    required = rna_analysis.LEGACY_VIEWS
+                if not isinstance(hashes, dict) or hashes.keys() != required.keys():
+                    raise ValueError(f"incomplete {kind} tables")
+                for name, mime in required.items():
+                    meta = self.files.get(base + name)
+                    expected.add(base + name)
+                    if not meta or meta["sha256"] != hashes[name] or meta["mime_type"] != mime:
+                        raise ValueError(f"{kind} table differs from its frozen record")
+            if expected != {p for p in self.files if p.startswith(kind + "/")}:
+                raise ValueError(f"unexpected {kind} table")
         if spec.get("discovery_sha256"):
             from . import discovery
             raw = self.read("discovery.json")[1]
@@ -367,29 +408,12 @@ def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=F
 
 
 def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use):
-    from .local import _stamp, catalog, load, pin_releases, pointer_stamps
-    from .local.vep import freeze_stamp, pin_workers, provenance as worker_provenance
-    from .local_knowledge import pin_inputs
+    from .local import _stamp, load, pin_sources
+    from .local.vep import freeze_stamp, provenance as worker_provenance
     from .variants import parse_edit
 
-    root = CONFIG.data_dir
-    pointers = [root / "manifest.json", root / "gene-catalog" / "active.json"]
-    if project.variants:
-        pointers.append(root / "vep" / project.assembly / "active.json")
-    with ExitStack() as pins:
-        # Pointer replacement is atomic. Capture a coherent vector without holding a
-        # writer lock over the project or requiring write access to a read-only store.
-        for _ in range(3):
-            before = pointer_stamps(pointers)
-            versions = pins.enter_context(pin_releases(use or {}, current_only=bool(use)))
-            workers = pins.enter_context(pin_workers([project.assembly] if project.variants else []))
-            path = pins.enter_context(catalog.pin(versions))
-            if before == pointer_stamps(pointers):
-                break
-            pins.close()
-        else:
-            raise ValueError("local release selections kept changing while acquiring the project lock")
-        legacy = pins.enter_context(pin_inputs())
+    assemblies = [project.assembly] if project.variants else []
+    with pin_sources(assemblies, use) as (versions, workers, path, legacy):
         worker = workers.get(project.assembly) if project.variants else None
         worker_stamp = freeze_stamp(worker) if worker else None
         contigs = {parse_edit(v, project.assembly).contig for v in project.variants}
@@ -421,7 +445,7 @@ def _redacted_record(kind, value):
     # Publish controlled annotation categories only. Raw evidence, free text and
     # even filenames from this acquisition can contain input identifiers.
     if kind == "gene":
-        statuses = {"ok", "not_found", "not_local", "local_miss", "policy_denied", "upstream_error", "error"}
+        statuses = {"ok", "partial", "not_found", "not_local", "local_miss", "policy_denied", "upstream_error", "error"}
         return {"components": {k: v["status"] for k, v in value["components"].items()
                                if k in ("gene", "protein", "gnomad_constraint", "clinvar_counts")
                                and v.get("status") in statuses}}
@@ -459,6 +483,9 @@ def _reuse(writer, previous, record, files, kind):
     if data.get("status") != "local_miss":
         if kind == "protein":
             data = snap.read(next(p for p in files if p.endswith(".fasta")))[1].decode()
+        elif kind in ("spatial", "transcriptome"):
+            data = {"record": data, "tables": {p.rsplit("/", 1)[-1]: snap.read(p)[1].decode()
+                                                for p in files if p != record and p in snap.files}}
         elif kind == "literature":
             data = {"record": data, **{fmt: snap.read(next(p for p in files if p.endswith(ext)))[1].decode()
                                       for fmt, ext in (("bibtex", ".bib"), ("ris", ".ris"))}}
@@ -491,7 +518,7 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
         scope = (lock_digest, project.assembly, project.privacy, project.sample_derived, project.allow_public_ids, data_origin)
         for kind, key, files in project.groups():
             if redact_sample:
-                if kind in ("releases", "literature", "paper", "spatial"):
+                if kind in ("releases", "literature", "paper", "spatial", "transcriptome"):
                     continue
                 ctx = start_call(None, tool="freeze")
                 value = acquire(kind, key, project.assembly)
@@ -530,7 +557,7 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
                 if missing:
                     if path == record:
                         writer.put(path, json_bytes({**value, "provenance": provenance}), mime)
-                else:
+                elif kind not in ("spatial", "transcriptome") or path == record or path.rsplit("/", 1)[-1] in value["tables"]:
                     writer.put(path, render(kind, key, path, value, provenance), mime)
             if kind != "releases":
                 body = json.loads((stage / record).read_bytes())

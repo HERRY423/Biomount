@@ -23,12 +23,14 @@ def _panel_tsv() -> str:
 
 
 def _status() -> dict:
-    from .local import active_versions
+    from .local import active_versions, catalog, pinned, release_selection
     from .local.vep import worker_status
     mounted = policy.current()
-    datasets = active_versions()
-    from .local.catalog import catalog_status
-    catalog_path, mismatches = catalog_status(datasets)
+    datasets = release_selection()
+    if pinned():
+        catalog_path, mismatches = catalog.current_catalog(), {}
+    else:
+        catalog_path, mismatches = catalog.catalog_status(datasets)
     layer0 = {}
     if CONFIG.restricted or datasets:
         from .local_knowledge import gene_catalog_info
@@ -42,6 +44,8 @@ def _status() -> dict:
         "cache_ttl_days": CONFIG.cache_ttl_s / 86400,
         "privacy_mode": "local" if mounted.legacy_local else ("online" if mounted.mode == "open" else mounted.mode),
         "layer0": layer0,
+        "release_selection": {"mode": "pinned" if pinned() else "live", "datasets": datasets,
+                              "available_datasets": active_versions()},
         "vep_workers": worker_status(),
         "gene_catalog": {"sha256": catalog_path.stem if catalog_path else None,
                          "active": bool(catalog_path and not mismatches), "release_mismatches": mismatches},
@@ -131,6 +135,12 @@ def resource_kind(uri, project=None):
         return "immutable"
     if uri == "bio://about/status.json" or (project and uri == project.prefix + "status.json"):
         return "status"
+    # Even a previously uncatalogued gene may become materialized. Never let
+    # mcpfs cache these mutable aliases as immutable on a live mount.
+    if catalog.follows_updates() and (uri.startswith(("bio://gene/", "bio://index/")) or
+                                      uri == "bio://about/releases.json" or
+                                      (project and uri.startswith(project.prefix + "gene/"))):
+        return "live"
     if project:
         path = uri.removeprefix(project.prefix)
         if path == "project.json":
@@ -183,9 +193,9 @@ def change_token(kind, project):
 
     root = CONFIG.data_dir
     if kind == "literature":
-        from .local import active_versions
+        from .local import release_selection
         # Inciteful captures come only from the selected local release.
-        return active_versions().get("inciteful")
+        return release_selection().get("inciteful")
     cache_dir = CONFIG.cache_dir / "private" if CONFIG.restricted else CONFIG.cache_dir
     files = [root / "manifest.json", cache_dir / "http-cache.sqlite", cache_dir / "http-cache.sqlite-wal"]
     state = []

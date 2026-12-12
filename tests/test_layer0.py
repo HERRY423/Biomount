@@ -35,6 +35,12 @@ def test_cold_private_hits_and_misses(monkeypatch, tmp_path, capsys):
              "gnomad_variant": {"variant": "rs334"}, "gnomad_constraint": {"gene": "HBB"},
              "structure_search": {"protein": "P68871"}, "pathways": {"protein": "P68871"},
              "compound_lookup": {"cid": 1}, "pubmed_search": {"query": "confidential-test-term"},
+             **{k: {"study": "absent"} for k in ("rna_qc", "rna_expression", "scrna_cells", "scrna_composition",
+                                                "rna_differential", "pathway_enrichment")},
+             "spatial_qc": {"section": "absent"}, "spatial_spots": {"section": "absent"},
+             "spatial_neighbors": {"section": "absent", "barcode": "confidential-test-term"},
+             "spatial_expression": {"section": "absent", "gene": "confidential-test-term"},
+             "spatial_autocorrelation": {"section": "absent", "gene": "confidential-test-term"},
              "literature_network": {"network": "absent"}, "literature_paper": {"network": "absent", "paper": "W1"},
              "literature_path": {"network": "absent", "from_paper": "W1", "to_paper": "W2"},
              "literature_export": {"network": "absent", "papers": "W1"}}

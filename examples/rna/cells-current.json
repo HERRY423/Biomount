@@ -1,0 +1,53 @@
+{
+  "format": "biomount.rna.v1",
+  "id": "cells-demo",
+  "study_identity": {
+    "namespace": "synthetic",
+    "accession": "cells-01"
+  },
+  "assay": "single-cell",
+  "reference": {
+    "assembly": "GRCh38",
+    "name": "synthetic",
+    "release": "1"
+  },
+  "pipeline_version": "synthetic-counts-v1",
+  "mapping": {
+    "name": "synthetic",
+    "release": "1"
+  },
+  "contrast": {
+    "numerator": "B",
+    "denominator": "A",
+    "paired": false,
+    "min_donors": 3,
+    "min_total": 10
+  },
+  "gene_sets": {
+    "name": "synthetic",
+    "release": "1"
+  },
+  "selection": {
+    "max_q": 0.05,
+    "min_delta": 1
+  },
+  "files": {
+    "counts": "cells-counts.tsv",
+    "samples": "samples.tsv",
+    "gtf": "genes.gtf",
+    "id_map": "map.tsv",
+    "gmt": "current.gmt",
+    "background": "background.tsv",
+    "cells": "cells.tsv"
+  },
+  "cell_vocabulary": {
+    "name": "synthetic",
+    "release": "1"
+  },
+  "qc": {
+    "min_counts": 1,
+    "min_genes": 1,
+    "min_cells": 1,
+    "max_mt_fraction": 0.2
+  }
+}

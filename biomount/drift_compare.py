@@ -1,6 +1,6 @@
 """Scientific field comparisons. Every observation is traceable to the two frozen records."""
 
-from . import variants
+from . import execution, variants
 from .clinvar_variants import FORMAT as VARIANTS
 from .drift_records import stable_id, unique_matches
 from .drift_schema import threshold
@@ -14,11 +14,19 @@ def direction(a, b):
     return "up" if b > a else "down" if b < a else "lateral"
 
 
+def coverage_change(before, after):
+    """Separate availability of evidence from comparability of its values."""
+    if before and after:
+        return {}
+    return {"coverage": "lost" if before else "gained" if after else "missing_both"}
+
+
 def field(pair, rule, name, a, b, *, status="CHANGED", ordered=False, **context):
     if a is None or b is None:
         reason = ("neither snapshot recorded this field" if a is None and b is None else
                   "baseline did not record this field" if a is None else "current did not record this field")
-        pair.emit(rule, name, a, b, status="NOT_COMPARABLE", reason=reason, **context)
+        pair.emit(rule, name, a, b, status="NOT_COMPARABLE", reason=reason,
+                  **coverage_change(a is not None, b is not None), **context)
     elif a == b:
         pair.emit(rule, name, a, b, **context)
     else:
@@ -76,7 +84,8 @@ def clinvar(pair):
         pair.emit("clinvar.record.membership", "clinvar.membership", "present", "absent" if absent else None,
                   status="WITHDRAWN_OR_MERGED" if absent else "NOT_COMPARABLE", direction="lateral" if absent else None,
                   reason="absent from all IDs in the complete current release" if absent else
-                  "current projection cannot establish release-wide absence", variation_id=vid)
+                  "current projection cannot establish release-wide absence", variation_id=vid,
+                  **coverage_change(True, absent))
     for row in added:
         vid = row["variation_id"]
         if pair.relocated(vid):
@@ -85,11 +94,13 @@ def clinvar(pair):
         pair.emit("clinvar.record.added", "clinvar.membership", "absent" if absent else None, "present",
                   status="CHANGED" if absent else "NOT_COMPARABLE", direction="lateral" if absent else None,
                   reason="first recorded in the compared releases" if absent else
-                  "baseline projection cannot establish release-wide absence", variation_id=vid)
+                  "baseline projection cannot establish release-wide absence", variation_id=vid,
+                  **coverage_change(absent, True))
     if not a["rows"] and not b["rows"]:
         same_scope = a.get("complete_release") and b.get("complete_release")
         pair.emit("clinvar.record.membership", "clinvar.records", 0, 0, status=None if same_scope else "NOT_COMPARABLE",
-                  reason=None if same_scope else "empty selections with incomplete release coverage")
+                  reason=None if same_scope else "empty selections with incomplete release coverage",
+                  **coverage_change(a.get("complete_release"), b.get("complete_release")))
 
 
 def _mane(record):
@@ -115,6 +126,41 @@ def _counts(record):
                                                     for k, v in labels.items()}
 
 
+def _compare_counts(pair):
+    x, y = pair.left, pair.right
+    method_a, a = _counts(x)
+    method_b, b = _counts(y)
+    name = "clinvar.gene_counts"
+    context = {}
+    if a is not None and b is not None:
+        if method_a != method_b:
+            pair.emit(name, name, a, b, status="NOT_COMPARABLE", reason="counting methods or assembly scope differ")
+            return
+        if method_a == "variant_summary_assembly_exact_class":
+            left, right = x.clinical or {}, y.clinical or {}
+            full_a, full_b = bool(left.get("complete_release")), bool(right.get("complete_release"))
+            context["scope"] = "release" if full_a and full_b else "selection"
+            if not (full_a and full_b):
+                # A partial count is comparable only within the same known, nonempty cohort.
+                old = {r["variation_id"] for r in left.get("rows", [])}
+                new = {r["variation_id"] for r in right.get("rows", [])}
+                if full_a != full_b or not old or old != new:
+                    if full_a != full_b:
+                        context.update(coverage_change(full_a, full_b))
+                    elif old - new:
+                        context["coverage"] = "lost"
+                    else:
+                        context["coverage"] = "gained" if new else "missing_both"
+                    pair.emit(name, name, a, b, status="NOT_COMPARABLE",
+                              reason="ClinVar count selections are incomplete and cannot be aligned", **context)
+                    return
+        delta = {k: b[k] - a[k] for k in sorted(a.keys() & b.keys())
+                 if isinstance(a[k], int) and isinstance(b[k], int) and a[k] != b[k]}
+        if delta:
+            context["delta"] = delta
+    field(pair, name, name, a, b, **context)
+
+
 def gene(pair):
     x, y = pair.left, pair.right
     field(pair, "hgnc.symbol", "gene.symbol", x.identity.get("symbol"), y.identity.get("symbol"), status="IDENTITY_CHANGED")
@@ -125,17 +171,7 @@ def gene(pair):
         field(pair, "mane.select.transcript", "mane.select", a, b, status="IDENTITY_CHANGED")
     else:
         field(pair, "mane.select.version", "mane.select", a, b)
-    method_a, counts_a = _counts(x)
-    method_b, counts_b = _counts(y)
-    if counts_a is not None and counts_b is not None and method_a != method_b:
-        pair.emit("clinvar.gene_counts", "clinvar.gene_counts", counts_a, counts_b, status="NOT_COMPARABLE",
-                  reason="counting methods or assembly scope differ")
-    else:
-        deltas = {}
-        if counts_a is not None and counts_b is not None:
-            deltas = {k: counts_b[k] - counts_a[k] for k in sorted(counts_a.keys() & counts_b.keys())
-                      if isinstance(counts_a[k], int) and isinstance(counts_b[k], int) and counts_a[k] != counts_b[k]}
-        field(pair, "clinvar.gene_counts", "clinvar.gene_counts", counts_a, counts_b, **({"delta": deltas} if deltas else {}))
+    _compare_counts(pair)
     clinvar(pair)
     a, b = x.data.get("gnomad_constraint") or {}, y.data.get("gnomad_constraint") or {}
     if not a or not b:
@@ -195,17 +231,65 @@ def _meets(value, condition):
     return value >= limit if operator == "at_or_above" else value < limit
 
 
+def _frequency_genes(record):
+    genes = {t["gene_symbol"] for row in record.data.get("results", [])
+             for t in row.get("transcripts", []) if t.get("gene_symbol")}
+    genes.update(g for row in (record.clinical or {}).get("rows", []) for g in row.get("genes", []))
+    return genes
+
+
+def _frequency_rules(record):
+    table = record.side.spec.get("frequency_thresholds", {})
+    genes = _frequency_genes(record)
+    if not genes and set(table) - {"default"}:
+        return None
+    rules = {}
+    for gene in sorted(genes) or ["default"]:
+        effective = {**table.get("default", {}), **table.get(gene, {})}
+        rules[gene] = {k: v for k, v in effective.items() if v is not None}
+    return rules
+
+
+def _decisions(rules, value):
+    return {gene: {k: _meets(value, v) for k, v in conditions.items()}
+            for gene, conditions in rules.items() if conditions}
+
+
+def _frequency_context(record, data, stratum, value, rules):
+    """Inputs to a frequency decision, independent of the raw AF and release labels."""
+    if rules is None:
+        return None
+    overrides = {k: v for k, v in record.side.spec.get("drift_rules", {}).items() if k.startswith("gnomad.af.")}
+    coverage = data["coverage"][stratum]
+    normalized = {gene: {k: threshold(v) for k, v in conditions.items()} for gene, conditions in rules.items()}
+    context = {"coverage": coverage, "rules_sha256": execution.digest([normalized, overrides])}
+    if value == "absent":
+        detail = data["coverage_details"][stratum]
+        context["callability"] = {k: detail.get(k) for k in ("min_an", "minimum_observed_an", "an_intervals")}
+    else:
+        counts = data.get("combined" if stratum == "joint" else stratum) or {}
+        if counts.get("ac") is None or not counts.get("an"):
+            return None
+        context.update({k: counts.get(k) for k in ("ac", "an", "method")})
+        sources = coverage.removeprefix("reported_in_").split("_and_") if coverage.startswith("reported_in_") else [stratum]
+        for source in sources:
+            pop = data.get(source) or {}
+            if pop.get("filters") is None:
+                return None
+            context[source] = {"filters": sorted(pop["filters"]), "faf95": pop.get("faf95"),
+                               "homozygote_count": pop.get("homozygote_count")}
+    return execution.digest(context) if record.side.private else context
+
+
 def frequency(pair):
     a, b = pair.left.data.get("population_frequency") or {}, pair.right.data.get("population_frequency") or {}
     if (not a or not b or not a.get("dataset") or a.get("dataset") != b.get("dataset")
             or a.get("reference_assembly") != pair.left.side.assembly or b.get("reference_assembly") != pair.right.side.assembly):
         pair.emit("gnomad.af.value", "gnomad.af", a.get("dataset"), b.get("dataset"), status="NOT_COMPARABLE",
-                  reason="missing coverage or incompatible gnomAD datasets/assemblies")
+                  reason="missing coverage or incompatible gnomAD datasets/assemblies",
+                  **coverage_change(a.get("dataset"), b.get("dataset")))
         return
-    symbols = {t["gene_symbol"] for record in (pair.left, pair.right) for row in record.data.get("results", [])
-               for t in row.get("transcripts", []) if t.get("gene_symbol")}
-    symbols.update(g for record in (pair.left, pair.right) for row in (record.clinical or {}).get("rows", [])
-                   for g in row.get("genes", []))
+    symbols = _frequency_genes(pair.left) | _frequency_genes(pair.right)
     declarations = {}
     if not symbols and set(pair.options.get("frequency_thresholds", {})) - {"default"}:
         pair.emit("gnomad.af.threshold", "gnomad.af.gene_threshold", None, None, status="NOT_COMPARABLE",
@@ -217,7 +301,9 @@ def frequency(pair):
     strata = sorted({k for data in (a, b) for k, coverage in data.get("coverage", {}).items()
                      if coverage not in (None, "not_local", "not_requested")})
     if not strata:
-        pair.emit("gnomad.af.value", "gnomad.af", None, None, status="NOT_COMPARABLE", reason="missing stratum coverage")
+        pair.emit("gnomad.af.value", "gnomad.af", None, None, status="NOT_COMPARABLE",
+                  reason="missing stratum coverage", coverage="missing_both")
+    old_rules, new_rules = _frequency_rules(pair.left), _frequency_rules(pair.right)
     for stratum in strata:
         old, new = _af(a, stratum, pair.left.identity), _af(b, stratum, pair.right.identity)
         crossings = []
@@ -229,14 +315,28 @@ def frequency(pair):
         rule = "gnomad.af.threshold" if crossings else "gnomad.af.value"
         field(pair, rule, "gnomad.af", old, new, stratum=stratum, ordered=isinstance(old, (int, float)) and
               isinstance(new, (int, float)), **({"thresholds_crossed": crossings} if crossings else {}))
+        if old is not None and new is not None:
+            decisions = {}
+            if not pair.left.side.private and old_rules is not None and new_rules is not None:
+                if any(old_rules.values()) or any(new_rules.values()):
+                    decisions["threshold_evaluations"] = {
+                        "baseline": _decisions(old_rules, old),
+                        "current_under_baseline_rules": _decisions(old_rules, new),
+                        "current": _decisions(new_rules, new)}
+            field(pair, "gnomad.af.context", "gnomad.af.context",
+                  _frequency_context(pair.left, a, stratum, old, old_rules),
+                  _frequency_context(pair.right, b, stratum, new, new_rules),
+                  stratum=stratum, **decisions)
 
 
 def variant(pair):
     clinvar(pair)
     frequency(pair)
     a, b = pair.left.data.get("results", []), pair.right.data.get("results", [])
-    if len(a) != 1 or len(b) != 1 or any(row.get("annotation_status") != "annotated" for row in (a[0], b[0])):
-        pair.emit("vep.consequence", "vep.annotation", None, None, status="NOT_COMPARABLE", reason="no comparable VEP annotation")
+    available = [len(rows) == 1 and rows[0].get("annotation_status") == "annotated" for rows in (a, b)]
+    if not all(available):
+        pair.emit("vep.consequence", "vep.annotation", None, None, status="NOT_COMPARABLE",
+                  reason="no comparable VEP annotation", **coverage_change(*available))
         return
     a, b = a[0], b[0]
     versions = pair.versions("vep")
@@ -246,12 +346,12 @@ def variant(pair):
     field(pair, "vep.consequence", "vep.consequence", a.get("most_severe_consequence"), b.get("most_severe_consequence"))
     def transcripts(row):
         result = {}
-        for t in row.get("transcripts", []):
+        for index, t in enumerate(row.get("transcripts", [])):
             if t.get("transcript_id"):
                 key = stable_id(t["transcript_id"])
-                if key in result and result[key] != t:
+                if key in result:
                     return None
-                result[key] = t
+                result[key] = t, f"/results/0/transcripts/{index}"
         return result
     x, y = transcripts(a), transcripts(b)
     if x is None or y is None:
@@ -259,18 +359,19 @@ def variant(pair):
                   reason="ambiguous transcript projection")
         return
     def mane(rows):
-        return sorted((key, stable_id(str(t["mane_select"]))) for key, t in rows.items() if t.get("mane_select"))
+        return sorted((key, stable_id(str(t["mane_select"]))) for key, (t, _) in rows.items() if t.get("mane_select"))
     field(pair, "vep.mane.transcript", "vep.mane.transcript", mane(x) or None, mane(y) or None, status="IDENTITY_CHANGED")
     for tx in sorted(x.keys() & y.keys()):
-        old, new = x[tx], y[tx]
+        (old, before_ptr), (new, after_ptr) = x[tx], y[tx]
+        context = {"transcript": tx, "pointers": (before_ptr, after_ptr)}
         if old["transcript_id"] != new["transcript_id"] and (old.get("mane_select") or new.get("mane_select")):
-            field(pair, "vep.mane.version", "vep.transcript_version", old["transcript_id"], new["transcript_id"], transcript=tx)
+            field(pair, "vep.mane.version", "vep.transcript_version", old["transcript_id"], new["transcript_id"], **context)
         for key in ("sift", "polyphen"):
-            field(pair, "vep.prediction", "vep." + key, old.get(key), new.get(key), transcript=tx)
+            field(pair, "vep.prediction", "vep." + key, old.get(key), new.get(key), **context)
         if old.get("mane_select") and new.get("mane_select"):
             if stable_id(str(old["mane_select"])) != stable_id(str(new["mane_select"])):
                 pair.emit("vep.mane.hgvs", "vep.hgvs", None, None, status="NOT_COMPARABLE",
-                          reason="different MANE reference transcripts", transcript=tx)
+                          reason="different MANE reference transcripts", **context)
                 continue
             for key in ("hgvsc", "hgvsp"):
                 before, after = old.get(key), new.get(key)
@@ -280,7 +381,7 @@ def variant(pair):
                     ref_b, sep_b, desc_b = after.partition(":")
                     if sep_a and sep_b and stable_id(ref_a) == stable_id(ref_b) and desc_a == desc_b:
                         rule = "vep.mane.version"
-                field(pair, rule, "vep." + key, before, after, transcript=tx)
+                field(pair, rule, "vep." + key, before, after, **context)
 
 
 def literature(pair):
@@ -293,10 +394,12 @@ def literature(pair):
     def keys(p):
         return tuple(paper_key(str(p[k])) if p.get(k) else None for k in ("pmid", "openalex_id", "doi"))
     matched, lost, added = unique_matches(a, b, keys)
+    locations = {id(p): f"/papers/{i}" for rows in (a, b) for i, p in enumerate(rows)}
     for old, new in matched:
         old_flag, new_flag = old.get("is_retracted"), new.get("is_retracted")
         field(pair, "literature.retraction", "literature.retraction", old_flag, new_flag,
-              status="CONTRADICTED" if new_flag is True else "CHANGED", paper=next(filter(None, keys(new))))
+              status="CONTRADICTED" if new_flag is True else "CHANGED", paper=next(filter(None, keys(new))),
+              pointers=(locations[id(old)], locations[id(new)]))
     for old, new in [(p, {}) for p in lost] + [({}, p) for p in added]:
         field(pair, "literature.retraction", "literature.retraction", old.get("is_retracted"), new.get("is_retracted"),
               paper=next(filter(None, keys(old or new)), "unidentified"), unmatched_side="baseline" if old else "current")
@@ -343,10 +446,10 @@ def spatial(pair):
         compare(name, a[key], b[key], blocked=blocked or ("different scale-factor coverage" if missing_scale else None),
                 lost=missing_scale and bool(a[key].keys() - b[key].keys()))
     x, y = a["regions"], b["regions"]
+    region_context = None
     if x is not None or y is not None:
         va, vb = (r["vocabulary"] if r else None for r in (x, y))
         compare("region_vocabulary", va, vb, identity=True)
-        region_context = None
         unobserved = any(r is not None and r["annotated_spots"] == 0 for r in (x, y))
         if unobserved:
             region_context = "region annotation has no observed spots"
@@ -356,3 +459,58 @@ def spatial(pair):
             region_context = "region assignments use different spot geometry"
         compare("regions", x, y, blocked=blocked or region_context,
                 lost=bool(x and y and x["annotated_spots"] and not y["annotated_spots"]))
+
+    left, right = a.get("expression"), b.get("expression")
+    if not left and not right:
+        return
+    problem, lost = None, False
+    if left and right:
+        if a["geometry_sha256"] != b["geometry_sha256"]:
+            problem = "different spot geometry for spatial expression"
+        elif left["features_sha256"] != right["features_sha256"] or left["features"] != right["features"]:
+            problem = "different expression panels or RNA feature sets"
+        elif left["measured_barcodes_sha256"] != right["measured_barcodes_sha256"]:
+            problem = "matrix coverage differs between sections"
+            lost = left["matrix_spots"] > right["matrix_spots"]
+        elif not (left["tissue_qc"]["positive_depth"] and right["tissue_qc"]["positive_depth"]):
+            problem = "no positive-depth tissue spots for normalization"
+            lost = bool(left["tissue_qc"]["positive_depth"])
+    compare("expression", left, right, blocked=blocked or problem, lost=lost)
+    old, new = a.get("regional_expression"), b.get("regional_expression")
+    if old or new:
+        if old and new and not (old["annotated_positive_depth"] and new["annotated_positive_depth"]):
+            problem = problem or "no positive-depth annotated spots"
+            lost |= bool(old["annotated_positive_depth"])
+        compare("regional_expression", old, new, blocked=blocked or problem or region_context, lost=lost)
+
+
+def transcriptome(pair):
+    """Keep incompatible measurement contexts separate from changed pathway inputs."""
+    from .drift_schema import RNA_FIELDS
+    a, b = pair.left.data, pair.right.data
+    different = {k for k in RNA_FIELDS if a.get(k) != b.get(k)}
+    for name in RNA_FIELDS:
+        rule = "rna." + name
+        old, new = a.get(name), b.get(name)
+        if old is None and new is None:
+            continue
+        blocked = None
+        if name in ("qc", "expression", "differential", "enrichment", "gsea"):
+            if different & {"assay", "reference", "pipeline_version"}:
+                blocked = "different RNA assay, annotation reference or processing pipeline"
+            elif name != "qc" and different & {"cell_types"}:
+                blocked = "different cell vocabulary or assignments"
+        if name in ("differential", "enrichment", "gsea"):
+            if "design" in different:
+                blocked = "different RNA contrast or test design"
+            elif any(not (r.get(name) or {}).get("tested") for r in (a, b)):
+                blocked = "no testable observations in one or both studies"
+            elif a["differential"]["groups"].keys() != b["differential"]["groups"].keys() or any(
+                    a["differential"]["groups"][k]["status"] != b["differential"]["groups"][k]["status"]
+                    for k in a["differential"]["groups"]):
+                blocked = "RNA comparison coverage differs between groups"
+        if blocked and old is not None and new is not None:
+            coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in ("differential", "enrichment", "gsea") else {}
+            pair.emit(rule, rule, old, new, status="NOT_COMPARABLE", reason=blocked, **coverage)
+        else:
+            field(pair, rule, rule, old, new, status="IDENTITY_CHANGED" if name in ("assay", "reference") else "CHANGED")

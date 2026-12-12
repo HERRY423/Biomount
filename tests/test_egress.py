@@ -46,6 +46,12 @@ def test_no_network_or_cache_through_any_tool(isolated, monkeypatch, mode):
             "gnomad_variant": {"variant": secret}, "gnomad_constraint": {"gene": "HBB"},
             "structure_search": {"protein": "P68871"}, "pathways": {"protein": "P68871"},
             "compound_lookup": {"name": secret}, "pubmed_search": {"query": secret},
+            **{k: {"study": "absent"} for k in ("rna_qc", "rna_expression", "scrna_cells", "scrna_composition",
+                                               "rna_differential", "pathway_enrichment")},
+            "spatial_qc": {"section": "absent"}, "spatial_spots": {"section": "absent"},
+            "spatial_neighbors": {"section": "absent", "barcode": secret},
+            "spatial_expression": {"section": "absent", "gene": secret},
+            "spatial_autocorrelation": {"section": "absent", "gene": secret},
             "literature_network": {"network": "public-methods"}, "literature_paper": {"network": "public-methods", "paper": "W1"},
             "literature_path": {"network": "public-methods", "from_paper": "W1", "to_paper": "W2"},
             "literature_export": {"network": "public-methods", "papers": "W1"}}

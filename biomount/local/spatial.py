@@ -1,52 +1,19 @@
 """Offline evidence from a single classic 10x Visium capture area in a declared reference frame."""
 
 import csv
-import gzip
-import hashlib
 import json
 import math
 import re
-import tempfile
 from collections import Counter
 from contextlib import closing
 from itertools import chain
-from pathlib import Path
-import sqlite3
 
-from ..fetch import LocalMiss
-from ..projects import WINDOWS_DEVICES, json_bytes
-from . import _hash, _install, _release, _stamp, _url, selected
+from . import _hash, _stamp, projections
+from .projections import _digest, _label, _source, _text, identifier
 
 DATASET = "spatial-references"
 FORMAT = "biomount.visium.v1"
 COLUMNS = ["barcode", "in_tissue", "array_row", "array_col", "pxl_row_in_fullres", "pxl_col_in_fullres"]
-
-
-def identifier(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", value) or value.upper() in WINDOWS_DEVICES:
-        raise ValueError("invalid spatial section identifier")
-    return value
-
-
-def _label(value):
-    if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > 200:
-        raise ValueError("expected a nonempty spatial reference label")
-    return value
-
-
-def _source(root, name):
-    if not isinstance(name, str) or Path(name).is_absolute():
-        raise ValueError("spatial inputs require paths relative to the descriptor")
-    path = (root / name).resolve()
-    if root not in path.parents or not path.is_file():
-        raise ValueError("spatial input is missing or outside the descriptor directory")
-    return path
-
-
-def _text(path):
-    with path.open("rb") as f:
-        packed = f.read(2) == b"\x1f\x8b"
-    return (gzip.open if packed else open)(path, "rt", encoding="utf-8-sig", newline="")
 
 
 def _positions(path):
@@ -67,14 +34,9 @@ def _positions(path):
             grid.add((r, c))
     if not spots:
         raise ValueError("empty Visium capture area")
+    if len({(r + c) % 2 for r, c in grid}) != 1:
+        raise ValueError("expected a classic Visium staggered hexagonal array")
     return spots
-
-
-def _digest(rows):
-    h = hashlib.sha256()
-    for row in rows:
-        h.update(json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode() + b"\n")
-    return h.hexdigest()
 
 
 def _regions(path, spots):
@@ -90,12 +52,15 @@ def _regions(path, spots):
             assignments[barcode] = label
             counts[label] += 1
     return {"spots_per_region": dict(sorted(counts.items())), "annotated_spots": len(assignments),
-            "assignments_sha256": _digest(sorted(assignments.items()))}
+            "assignments_sha256": _digest(sorted(assignments.items()))}, assignments
 
 
 def project(spec, root):
+    from ..spatial_analysis import materialize
+    from . import spatial_counts
     required = {"format", "id", "section_identity", "assembly", "reference", "frame", "pipeline_version", "files"}
-    if not isinstance(spec, dict) or not required <= spec.keys() or spec.keys() - required - {"region_vocabulary"} or spec["format"] != FORMAT:
+    optional = {"region_vocabulary", "expression_genes"}
+    if not isinstance(spec, dict) or not required <= spec.keys() or spec.keys() - required - optional or spec["format"] != FORMAT:
         raise ValueError(f"expected {FORMAT} descriptor")
     name = identifier(spec["id"])
     section = spec["section_identity"]
@@ -110,7 +75,7 @@ def project(spec, root):
     reference = {"assembly": ref["assembly"], "name": _label(ref["name"]),
                  "release": _label(ref["release"]) if ref["release"] is not None else None}
     files = spec["files"]
-    if not isinstance(files, dict) or not {"positions", "scalefactors"} <= files.keys() or files.keys() - {
+    if not isinstance(files, dict) or not {"positions", "scalefactors"} <= files.keys() or files.keys() - spatial_counts.ROLES - {
             "positions", "scalefactors", "reference_fasta", "reference_gtf", "fullres_image", "regions"}:
         raise ValueError("unknown or missing Visium file roles")
     paths = {k: _source(root, v) for k, v in files.items()}
@@ -143,48 +108,55 @@ def project(spec, root):
               "regions": None, "input_sha256": hashes}
     if ("regions" in paths) != ("region_vocabulary" in spec):
         raise ValueError("region assignments and their versioned vocabulary must be supplied together")
+    assignments = {}
     if "regions" in paths:
         vocabulary = spec["region_vocabulary"]
         if not isinstance(vocabulary, dict) or set(vocabulary) != {"name", "release"}:
             raise ValueError("expected a region vocabulary name and release")
-        result["regions"] = {"vocabulary": {k: _label(v) for k, v in vocabulary.items()}, **_regions(paths["regions"], spots)}
+        regions, assignments = _regions(paths["regions"], spots)
+        result["regions"] = {"vocabulary": {k: _label(v) for k, v in vocabulary.items()}, **regions}
+    meta, observations = spatial_counts.read(paths, spec, spots)
+    result["_tables"] = materialize(result, spots, assignments, meta, observations)
     if stamps != {k: _stamp(p) for k, p in paths.items()}:
         raise ValueError("spatial inputs changed during import")
     return result
 
 
 def install(descriptors, release, url):
-    rows = []
-    for path in descriptors:
-        path = path.resolve()
-        rows.append(project(json.loads(path.read_text(encoding="utf-8-sig")), path.parent))
-    if (len({r["id"] for r in rows}) != len(rows) or
-            len({(r["section_identity"]["namespace"], r["section_identity"]["accession"]) for r in rows}) != len(rows)):
-        raise ValueError("duplicate spatial section in release")
-    with tempfile.TemporaryDirectory() as directory:
-        source = Path(directory) / "source.json"
-        source.write_bytes(json_bytes(sorted(rows, key=lambda row: row["id"])))
-        return _install(DATASET, _release(release), source, _url(DATASET, release, url), None, False)
+    return projections.install(DATASET, project, "section_identity", descriptors, release, url)
 
 
-def build(source, index):
-    with closing(sqlite3.connect(index)) as db:
-        db.execute("CREATE TABLE records(id TEXT PRIMARY KEY, data TEXT NOT NULL) WITHOUT ROWID")
-        db.executemany("INSERT INTO records VALUES (?, ?)", ((r["id"], json.dumps(r, sort_keys=True))
-                       for r in json.loads(source.read_bytes())))
-        db.commit()
+def section(key, assembly):
+    return projections.read(DATASET, key, assembly, "spatial")
 
 
 def record(key, assembly):
-    ds = selected(DATASET, local_only=True)
-    if ds:
+    return section(key, assembly)[0]
+
+
+def readiness(project, assembly):
+    from . import load, release_selection
+    available = Counter()
+    release = release_selection().get(DATASET)
+    if release:
+        ds = load(DATASET, release)
         with closing(ds.connect()) as db:
-            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
-        if row:
-            value = json.loads(row[0])
-            if value["reference"]["assembly"] != assembly:
-                raise ValueError("spatial reference differs from project assembly")
-            ds.record(value)
-            return value
-        ds.track()
-    raise LocalMiss("No local spatial reference covers this section.")
+            for key, raw in db.execute("SELECT id, data FROM records"):
+                if project and key not in project.spatial:
+                    continue
+                value = json.loads(raw)
+                if value["reference"]["assembly"] == assembly:
+                    available["sections"] += 1
+                    available["spot tables"] += int("spots.tsv" in value.get("_tables", {}))
+                    available["expression panels"] += int("expression" in value)
+
+    def status(kind):
+        count = available[kind]
+        if not count:
+            return "BLOCKED", f"no matching {kind}, use data import-spatial"
+        total = len(project.spatial) if project else available["sections"]
+        return ("LOCAL" if count == total else "PARTIAL"), f"{count}/{total} {kind} for {assembly}"
+
+    return {"spatial_qc": status("sections"), "spatial_spots": status("spot tables"),
+            "spatial_neighbors": status("spot tables"), "spatial_expression": status("expression panels"),
+            "spatial_autocorrelation": status("expression panels")}

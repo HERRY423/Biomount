@@ -1,0 +1,27 @@
+{
+  "format": "biomount.dependencies.v1",
+  "steps": [
+    {"id": "bulk-results", "depends": [
+      {"entity": {"study_id": "bulk-demo"}, "field": "rna.differential"},
+      {"entity": {"study_id": "bulk-demo"}, "field": "rna.enrichment"}
+    ]},
+    {"id": "cell-coverage", "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.qc"},
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.cell_types"}
+    ]},
+    {"id": "pseudobulk", "after": ["cell-coverage"], "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.expression"}
+    ]},
+    {"id": "cell-differential", "after": ["pseudobulk"], "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.differential"}
+    ]},
+    {"id": "cell-pathways", "after": ["cell-differential"], "depends": [
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.gene_sets", "pointer": "/gene_sets/members_sha256"},
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.background"},
+      {"entity": {"study_id": "cells-demo"}, "field": "rna.enrichment"}
+    ]},
+    {"id": "pathway-plot", "after": ["cell-pathways"], "depends": [
+      {"record": "transcriptome/cells-demo/record.json", "field": "rna.enrichment"}
+    ]}
+  ]
+}

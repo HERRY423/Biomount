@@ -67,8 +67,34 @@ SUMMARY_FIELDS = {
     "literature_network": object_schema(network=STRING, analysis=STRING, returned_count=INTEGER),
     "literature_paper": object_schema(network=STRING, metadata_resolved=NULLABLE_BOOL, gaps=NULLABLE_OBJECT),
     "literature_path": object_schema(network=STRING, from_paper=STRING, to_paper=STRING),
+    "rna_qc": object_schema(study=STRING, assay=STRING, qc=NULLABLE_OBJECT, design=NULLABLE_OBJECT),
+    **{k: object_schema(study=STRING, count=INTEGER, total_matches=INTEGER, next_offset=NULLABLE_NUMBER)
+       for k in ("rna_expression", "scrna_cells", "scrna_composition", "rna_differential", "pathway_enrichment")},
+    "spatial_qc": object_schema(section=STRING, total_spots=INTEGER, tissue_spots=INTEGER, spot_table_available=NULLABLE_BOOL),
+    "spatial_autocorrelation": object_schema(section=STRING, feature_id=STRING, moran_i=NULLABLE_NUMBER,
+                                             status=STRING, n=INTEGER, edges=INTEGER, isolates=INTEGER),
+    **{k: object_schema(section=STRING, count=INTEGER, total_matches=INTEGER, next_offset=NULLABLE_NUMBER)
+       for k in ("spatial_spots", "spatial_neighbors", "spatial_expression")},
 }
 ROW_FIELDS = {
+    "rna_expression": ("results", object_schema(feature_id=STRING, symbol=STRING, donor_id=STRING, condition=STRING,
+                                                cell_type=STRING, raw_count=NULLABLE_NUMBER, cpm=NULLABLE_NUMBER, status=STRING)),
+    "scrna_cells": ("results", object_schema(barcode=STRING, sample_id=STRING, cell_type=STRING, status=STRING,
+                                            total_counts=INTEGER, detected_genes=INTEGER, mt_fraction=NULLABLE_NUMBER)),
+    "scrna_composition": ("results", object_schema(donor_id=STRING, condition=STRING, cell_type=STRING, status=STRING,
+                                                  retained_units=INTEGER, cell_fraction=NULLABLE_NUMBER)),
+    "rna_differential": ("results", object_schema(feature_id=STRING, symbol=STRING, cell_type=STRING, status=STRING,
+                                                 delta_log2_cpm=NULLABLE_NUMBER, log2_fold_change=NULLABLE_NUMBER,
+                                                 statistic=NULLABLE_NUMBER, p_value=NULLABLE_NUMBER, q_value=NULLABLE_NUMBER)),
+    "pathway_enrichment": ("results", object_schema(pathway=STRING, cell_type=STRING, direction=NULLABLE_STRING, status=STRING,
+                                                   es=NULLABLE_NUMBER, nes=NULLABLE_NUMBER, leading_edge=NULLABLE_STRING,
+                                                   hits=INTEGER, universe_size=INTEGER, q_value=NULLABLE_NUMBER)),
+    **{k: ("results", object_schema(barcode=STRING, region_id=NULLABLE_STRING, x=INTEGER, y=INTEGER,
+                                   umi=NULLABLE_NUMBER, feature_id=STRING, gene_umi=NULLABLE_NUMBER, cp10k=NULLABLE_NUMBER))
+       for k in ("spatial_spots", "spatial_neighbors")},
+    "spatial_expression": ("results", object_schema(feature_id=STRING, symbol=STRING, region_id=NULLABLE_STRING,
+                                                  measured=INTEGER, missing=INTEGER, gene_umi=NULLABLE_NUMBER,
+                                                  pooled_cp10k=NULLABLE_NUMBER)),
     "gene_search": (
         "results",
         object_schema(symbol=NULLABLE_STRING, name=NULLABLE_STRING, ensembl_gene_id=NULLABLE_STRING),
@@ -185,6 +211,18 @@ def _select(value, fields):
 def compact(name, value, provenance, project):
     summary = _select(value, SUMMARY_FIELDS[name])
     steps = [{"tool": name, "reuse_arguments": True, "arguments": {"view": "full"}}]
+    if name in ("rna_differential", "pathway_enrichment"):
+        summary["contrast"] = {k: value["design"][k] for k in ("numerator", "denominator", "paired", "scope")}
+        summary["contrast"]["engine"] = value["design"].get("engine", "permutation")
+        if name == "pathway_enrichment":
+            summary["method"] = value["method"]
+    if name == "rna_qc" and project and value["study"] in project.transcriptomes:
+        steps.append({"uri": project.prefix + "transcriptome/" + value["study"] + "/summary.md"})
+    if name == "spatial_qc":
+        expr = value.get("expression") or {}
+        summary.update(tissue_qc=expr.get("tissue_qc"), panel_size=len(expr.get("features", [])))
+        if project and value["section"] in project.spatial and value["spot_table_available"]:
+            steps.append({"uri": project.prefix + "spatial/" + value["section"] + "/summary.md"})
     if name in ROW_FIELDS:
         key, fields = ROW_FIELDS[name]
         rows = value[key]

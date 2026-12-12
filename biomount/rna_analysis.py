@@ -1,0 +1,304 @@
+"""Canonical, human-readable views of one RNA study. Tables also serve the read-only MCP tools."""
+
+from collections import Counter, defaultdict
+from contextlib import closing
+import hashlib
+import io
+from importlib import resources
+import json
+
+from . import execution, rna_gsea, rna_stats, rna_plots
+from .local.projections import _digest
+
+TSV = "text/tab-separated-values"
+LEGACY_VIEWS = {"summary.md": "text/markdown", **{k + ".svg": "image/svg+xml" for k in ("qc", "differential", "enrichment")},
+         **{k + ".tsv": TSV for k in ("samples", "cells", "libraries", "features", "counts", "differential",
+                                       "background", "gene_sets", "enrichment")}}
+VIEWS = {**LEGACY_VIEWS, "gsea.tsv": TSV, "ranks.tsv": TSV, "gsea.svg": "image/svg+xml"}
+CELL = ["barcode", "sample_id", "donor_id", "condition", "cell_type", "total_counts", "detected_genes", "mt_fraction", "status"]
+LIBRARY = ["library_id", "donor_id", "condition", "cell_type", "input_units", "retained_units", "cell_fraction",
+           "total_counts", "detected_genes", "status"]
+DIFF = ["cell_type", "feature_id", "symbol", "gene_id", "n_numerator", "n_denominator", "status", "delta_log2_cpm",
+        "se", "p_value", "q_value", "log2_fold_change", "statistic"]
+ORA = ["cell_type", "pathway", "direction", "status", "universe_size", "set_size", "in_background", "selected",
+       "hits", "hit_ids", "p_value", "q_value"]
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _table(fields, rows):
+    # All labels have already been checked for tabs, controls and line breaks.
+    out = io.StringIO()
+    out.write("\t".join(fields) + "\n")
+    for row in rows:
+        out.write("\t".join("" if v is None else str(v) for v in row) + "\n")
+    return out.getvalue()
+
+
+def _records(fields, rows):
+    return _table(fields, ([row.get(k) for k in fields] for row in rows))
+
+
+class Reuse:
+    """A verified release is a read-only cache. Receipts stay outside scientific records."""
+    def __init__(self, dataset):
+        self.dataset = dataset
+        self.reused = Counter()
+
+    def select(self, key):
+        with closing(self.dataset.connect()) as db:
+            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
+        self.old = json.loads(row[0]) if row else {}
+        self.tables = self.old.pop("_tables", {})
+        if self.old.get("tables_sha256", {}) != {k: _sha(v) for k, v in self.tables.items()}:
+            raise ValueError("invalid cached RNA tables")
+
+    def get(self, kind, cell, fingerprint):
+        from .rna_tools import _rows, _typed
+        summary = self.old.get(kind, {}).get("groups", {}).get(cell)
+        if not summary or summary.get("inputs_sha256") != fingerprint:
+            return None
+        rows = [_typed(r) for r in _rows(self.tables[kind + ".tsv"]) if r["cell_type"] == cell]
+        fields = DIFF if kind == "differential" else rna_gsea.FIELDS
+        if _sha(_records(fields, rows)) != summary["results_sha256"]:
+            raise ValueError("cached group disagrees with the analysis record")
+        self.reused[kind] += 1
+        if kind == "gsea":
+            ranks = [tuple(r.values()) for r in _rows(self.tables["ranks.tsv"]) if r["cell_type"] == cell]
+            if _sha(_table(rna_gsea.RANKS, ranks)) != summary["ranks_sha256"]:
+                raise ValueError("cached rank table differs from the group record")
+            return summary, ranks, rows
+        return summary, rows
+
+
+def _model_context(record, qc, features):
+    source = resources.files("biomount")
+    code = [_sha(source.joinpath(name).read_text(encoding="utf-8")) for name in ("rna_stats.py", "rna_native.py")]
+    vocabulary = {k: v for k, v in record.get("cell_types", {}).items() if k != "assignments_sha256"}
+    return execution.digest([code, record["study_identity"], record["reference"], record["pipeline_version"],
+                             record["assay"], vocabulary, qc, record["design"], _digest(f for f, _, _ in features)])
+
+
+def _group_input(context, group):
+    # Fractions use cells from other groups. They never enter a pseudobulk fit.
+    return execution.digest([context, [{k: v for k, v in r.items() if k != "cell_fraction"} for r in group]])
+
+
+def _libraries(record, samples, cells, qc, counts, tables):
+    single = record["assay"] == "single-cell"
+    observed, retained, totals = Counter(), Counter(), Counter()
+    by_sample, batches = defaultdict(list), defaultdict(set)
+    for r in cells.values():
+        key = r["key"]
+        by_sample[r["sample_id"]].append(r)
+        observed[key] += 1
+        if r["status"] == "ok":
+            batches[key].add(samples[r["sample_id"]].get("batch"))
+            retained[key] += 1
+            totals[key[1:]] += 1
+    rows = []
+    for k, sample in sorted(samples.items()):
+        units = by_sample[k]
+        kept = [r for r in units if r["status"] == "ok"]
+        rows.append([k, sample["donor_id"], sample["condition"], sample.get("batch"), len(units), len(kept),
+                     sum(r["total_counts"] for r in units), sum(r["total_counts"] for r in kept),
+                     units[0]["detected_genes"] if not single else None, units[0]["mt_fraction"] if not single else None])
+    tables["samples.tsv"] = _table(["sample_id", "donor_id", "condition", "batch", "input_units", "retained_units",
+                                    "input_counts", "retained_counts", "detected_genes", "mt_fraction"], rows)
+    cell_rows = ({"barcode": b, **samples[r["sample_id"]], **r} for b, r in sorted(cells.items()) if single)
+    tables["cells.tsv"] = _records(CELL, cell_rows)
+    if single:
+        record["cell_types"]["assignments_sha256"] = _digest((b, r["cell_type"]) for b, r in sorted(cells.items()))
+    groups = defaultdict(list)
+    libraries = []
+    strata = sorted({key[0] for key in observed})
+    donors = sorted({key[1:] for key in observed})
+    for cell_type in strata:
+        for arm, donor in donors:
+            key = cell_type, arm, donor
+            n = retained[key]
+            denom = totals[arm, donor]
+            pooled = counts[key]
+            status = ("absent" if not observed[key] else "zero_retained" if not n else
+                      "too_few_cells" if n < qc.get("min_cells", 1) else "ok")
+            row = {"library_id": f"L{len(libraries)+1:05d}", "donor_id": donor, "condition": arm, "cell_type": cell_type,
+                   "input_units": observed[key], "retained_units": n, "cell_fraction": n / denom if single and denom else None,
+                   "total_counts": sum(pooled.values()) if n else None, "detected_genes": len(pooled) if n else None,
+                   "status": status, "counts": pooled, "batch": tuple(sorted(batches[key]))}
+            groups[cell_type].append(row)
+            libraries.append(row)
+    tables["libraries.tsv"] = _records(LIBRARY, libraries)
+    record["qc"] = {"samples": len(samples), "donors": len({r["donor_id"] for r in samples.values()}),
+                    "input_units": len(cells), "retained_units": sum(retained.values()), "thresholds": qc,
+                    "unit": "cell" if single else "sample", "status_counts": dict(Counter(r["status"] for r in cells.values())),
+                    "samples_sha256": _sha(tables["samples.tsv"]), "cells_sha256": _sha(tables["cells.tsv"])}
+    return groups, libraries
+
+
+def _pathways(record, allowed, gene_sets, backgrounds, results, tables):
+    tables["gene_sets.tsv"] = _table(["pathway", "member_ids"],
+                                    ((k, ";".join(sorted(v))) for k, v in sorted(gene_sets.items())))
+    tables["background.tsv"] = _table(["cell_type", "gene_id", "eligible", "selected_direction"],
+                                      ((k, gene, int(gene in members), members.get(gene)) for k, members in sorted(backgrounds.items())
+                                       for gene in sorted(allowed)))
+    results.sort(key=lambda r: (r["cell_type"], r["q_value"] if r["q_value"] is not None else 2, r["pathway"], r["direction"]))
+    tables["enrichment.tsv"] = _records(ORA, results)
+    tables["enrichment.svg"] = rna_plots.enrichment(results)
+    if not gene_sets:
+        return
+    record["gene_sets"].update(count=len(gene_sets), members_sha256=_sha(tables["gene_sets.tsv"]))
+    record["background"] = {"source": "explicit" if "background" in record["input_sha256"] else "all_mapped",
+                            "candidates": len(allowed), "members_sha256": _digest([sorted(allowed), *[(k, sorted(v)) for k, v in backgrounds.items()]]),
+                            "eligible": {k: len(v) for k, v in backgrounds.items()}}
+    tested = sum(row["status"] == "tested" for row in results)
+    record["selection"]["selected_sha256"] = _digest((k, g, v[g]) for k, v in backgrounds.items()
+                                                      for g in sorted(v) if v[g])
+    record["enrichment"] = {"test": "hypergeometric upper tail", "correction": "BH across both directions within cell type",
+                            "tested": tested, "status": "tested" if tested else "no_testable_sets",
+                            "results_sha256": _sha(tables["enrichment.tsv"]),
+                            "inputs_sha256": _digest([record[k] for k in ("mapping", "gene_sets", "background", "selection")])}
+
+
+def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse=None):
+    tables = {}
+    groups, libraries = _libraries(record, samples, cells, qc, counts, tables)
+    tables["qc.svg"] = rna_plots.qc(cells, qc)
+    tables["features.tsv"] = _table(["feature_id", "symbol", "gene_id"], features)
+    tables["counts.tsv"] = _table(["feature_id", *(r["library_id"] for r in libraries)],
+                                  ([f, *(r["counts"][f] if r["retained_units"] else None for r in libraries)]
+                                   for f, _, _ in features))
+    record["expression"] = {"features": len(features), "mt_features": mt_genes, "libraries": len(libraries),
+                            "usable": sum(r["status"] == "ok" for r in libraries),
+                            "features_sha256": _digest((f, symbol) for f, symbol, _ in features),
+                            "libraries_sha256": _sha(tables["libraries.tsv"]), "counts_sha256": _sha(tables["counts.tsv"])}
+    summaries, backgrounds, results, plots = {}, {}, [], []
+    ora_groups, rank_groups = {}, {}
+    rank_rows, rank_results = [], []
+    diff = io.StringIO()
+    diff.write("\t".join(DIFF) + "\n")
+    if record["design"]:
+        context = _model_context(record, qc, features)
+        if reuse:
+            reuse.select(record["id"])
+        sets = execution.digest([record.get("gene_sets"), record["mapping"],
+                                 {k: sorted(v) for k, v in gene_sets.items()}, sorted(allowed)])
+        gsea = record.get("gsea")
+        if gsea:
+            implementation = _sha(resources.files("biomount").joinpath("rna_gsea.py").read_text(encoding="utf-8"))
+        for cell_type, group in groups.items():
+            key = _group_input(context, group)
+            cached = reuse and reuse.get("differential", cell_type, key)
+            summary, rows = cached or rna_stats.differential(group, features, record["design"])
+            if cached:
+                labels = {f: (symbol, gene) for f, symbol, gene in features}
+                for row in rows:
+                    row["symbol"], row["gene_id"] = labels[row["feature_id"]]
+            rows.sort(key=lambda r: (r["q_value"] if r["q_value"] is not None else 2, r["feature_id"]))
+            text = _records(DIFF, rows)
+            diff.write(text.partition("\n")[2])
+            summary.update(inputs_sha256=key, results_sha256=_sha(text))
+            summaries[cell_type] = summary
+            if summary["tested"] and len(plots) < 6:
+                plots.append(rna_plots.effects(cell_type, rows, record["design"]))
+            if gene_sets:
+                universe, hits = rna_stats.enrichment(rows, gene_sets, allowed, record["selection"])
+                backgrounds[cell_type] = universe
+                results.extend(hits)
+                tested = sum(r["status"] == "tested" for r in hits)
+                ora_groups[cell_type] = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
+                                         "inputs_sha256": execution.digest([sets, summary, record["selection"]]),
+                                         "results_sha256": _sha(_records(ORA, hits))}
+            if gsea:
+                key = execution.digest([implementation, sets, summary, gsea["settings"]])
+                cached = reuse and reuse.get("gsea", cell_type, key)
+                info, ranks, tests = cached or rna_gsea.analyze(rows, allowed, gene_sets, gsea["settings"])
+                info.update(inputs_sha256=key, ranks_sha256=_sha(_table(rna_gsea.RANKS, ranks)),
+                            results_sha256=_sha(_records(rna_gsea.FIELDS, tests)))
+                rank_groups[cell_type] = info
+                rank_rows.extend(ranks)
+                rank_results.extend(tests)
+        record["differential"] = {"groups": summaries, "results_sha256": _sha(diff.getvalue()),
+                                  "tested": sum(r["tested"] for r in summaries.values())}
+    tables["ranks.tsv"] = _table(rna_gsea.RANKS, rank_rows)
+    tables["gsea.tsv"] = _records(rna_gsea.FIELDS, rank_results)
+    tables["gsea.svg"] = rna_plots.gsea(rank_results)
+    if "gsea" in record:
+        record["gsea"].update(groups=rank_groups, tested=sum(g["tested"] for g in rank_groups.values()),
+                              results_sha256=_sha(tables["gsea.tsv"]), ranks_sha256=_sha(tables["ranks.tsv"]))
+    tables["differential.tsv"] = diff.getvalue()
+    tables["differential.svg"] = rna_plots.differential(plots, summaries)
+    _pathways(record, allowed, gene_sets, backgrounds, results, tables)
+    if gene_sets:
+        record["enrichment"]["groups"] = ora_groups
+    tables["summary.md"] = _summary(record)
+    record["tables_sha256"] = {k: _sha(v) for k, v in tables.items()}
+    return tables
+
+
+def _md(label):
+    return "`" + str(label).replace("`", "ˋ").replace("|", "｜") + "`"
+
+
+def _summary(r):
+    qc, expr, ref = r["qc"], r["expression"], r["reference"]
+    lines = [f'# {_md(r["id"])} · RNA', "", f'{_md(r["assay"])} · {_md(ref["assembly"])} · {_md(ref["name"])} '
+             f'{_md(ref["release"])} · {_md(r["pipeline_version"])}', "",
+             f'{qc["samples"]} 个样本，{qc["donors"]} 名供体，保留 {qc["retained_units"]}/{qc["input_units"]} '
+             f'个计数列。{expr["usable"]}/{expr["libraries"]} 个供体分组达到覆盖要求。', "",
+             "[样本质控](samples.tsv) · [供体与分组](libraries.tsv) · [原始汇总计数](counts.tsv) · "
+             "[基因映射](features.tsv) · [参数与来源](record.json)", ""]
+    if r["assay"] == "single-cell":
+        lines += ["[逐细胞质控](cells.tsv)保留未通过的条码。通过质控的细胞按供体、条件、细胞类型汇总。"
+                  "缺少细胞的组在计数矩阵中留空。细胞注释、双细胞与环境 RNA 处理由输入方提供。", ""]
+    lines += ["![计数深度、检出基因与线粒体占比](qc.svg)", ""]
+    if r["mapping"]["unmapped"]:
+        lines += [f'有 {r["mapping"]["unmapped"]} 个特征缺少一对一映射，已从通路背景中排除。', ""]
+    design = r["design"]
+    if not design:
+        return "\n".join(lines + ["未指定比较，仅提供描述性汇总。", ""])
+    test = (f'{design["engine"]} {design["test"]} 检验，采用 {design["normalization"]} 归一化。效应为模型估计的 log₂ 倍数变化。'
+            if "runtime" in design else "双侧置换检验。效应为两组 log₂(1 + CPM) 均值之差。")
+    lines += [f'## {_md(design["numerator"])} 减 {_md(design["denominator"])}', "",
+              f'以供体为单位做{"配对" if design["paired"] else "独立组"}{test}按细胞类型对全部受检基因做 BH 校正。'
+              "结果仅供探索，需复查分组、批次与组成偏差。", "",
+              "| 分组 | 分子组供体 | 分母组供体 | 受检基因 | 置换次数 | 状态 |", "|---|---:|---:|---:|---:|---|"]
+    for key, g in r["differential"]["groups"].items():
+        lines.append(f'| {_md(key)} | {g["n_numerator"]} | {g["n_denominator"]} | {g["tested"]} | '
+                     f'{g["permutations"]} | {_md(g["status"])} |')
+    lines += ["", "[差异表与未检验原因](differential.tsv)", ""]
+    for key, g in r["differential"]["groups"].items():
+        if "formula" in g:
+            lines += [f'- {_md(key)} 使用 {_md(g["formula"])}，拟合方式为 {_md(g["fit"])}。']
+        if g.get("method") == "sampled":
+            lines += [f'- {_md(key)} 使用固定种子的抽样置换，采用加一校正。']
+        elif g.get("method") == "exact":
+            numerator = 2 if g["n_numerator"] == g["n_denominator"] else 1
+            floor = numerator / g["permutations"]
+            if floor > 0.05:
+                lines += [f'- {_md(key)} 的供体数限制了检验分辨率，双侧 p 值下限为 {floor:.4g}。']
+        if g.get("incomplete_pairs"):
+            lines += [f'- {_md(key)} 有 {g["incomplete_pairs"]} 名供体仅一侧达到覆盖要求，未纳入配对检验。']
+    lines += ["", "![效应量与校正后的显著性](differential.svg)", ""]
+    if "gene_sets" in r:
+        params = r["selection"]
+        lines += [f'## {_md(r["gene_sets"]["name"])} · {_md(r["gene_sets"]["release"])}', "",
+                  f'选取 q ≤ {params["max_q"]} 且绝对效应 ≥ {params["min_delta"]} 的非零效应基因。'
+                  "背景限于成功映射并实际检验的基因。每个细胞类型内对上下调通路联合做 BH 校正。"
+                  "富集反映集合重叠，不能据此判定通路活性。", "",
+                  "[通路成员](gene_sets.tsv) · [实际背景](background.tsv) · [富集和命中基因](enrichment.tsv)", "",
+                  "![富集概览](enrichment.svg)", ""]
+    if "gsea" in r:
+        options = r["gsea"]["settings"]
+        lines += ["## 按细胞类型做预排序 GSEA", "",
+                  f'以 {_md(options["metric"])} 排序，纳入背景内所有受检基因。集合大小限 '
+                  f'{options["min_size"]} 到 {options["max_size"]}。每种大小最多 {options["permutations"]} '
+                  f'次基因集置换，种子 {options["seed"]}。按同方向零分布计算 NES 和 p，组内 BH 校正。'
+                  "并列分数按基因 ID 排序，较多并列可能影响方向。不能从组内富集推断组间差异。", "",
+                  "[基因排名](ranks.tsv) · [ES、NES、核心基因与未检验原因](gsea.tsv)", "",
+                  "| 分组 | 排序基因 | 额外并列 | 受检通路 |", "|---|---:|---:|---:|"]
+        for key, g in r["gsea"]["groups"].items():
+            lines.append(f'| {_md(key)} | {g["ranked"]} | {g["tied_excess"]} | {g["tested"]} |')
+        lines += ["", "![各分组的通路富集方向与组内 BH q](gsea.svg)", ""]
+    return "\n".join(lines)

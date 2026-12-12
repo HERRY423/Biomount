@@ -1,0 +1,405 @@
+"""Offline project subscriptions to the immutable local release activation journal."""
+
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+import tempfile
+
+from . import drift, execution, impact_report, policy, snapshots, workflow, workspace
+from .config import CONFIG
+from .local import _hash, _stamp, updates
+from .projects import Project, json_bytes
+from .resources import ResourceNotFound
+from .readset import ReadSet
+from .snapshots import Snapshot, digest, safe_path
+from .storage import atomic_json, locked
+
+
+def _root():
+    return CONFIG.data_dir.resolve() / "impact"
+
+
+def _tracker(name):
+    return safe_path(_root(), workflow._step_id(name))
+
+
+def _json(path):
+    return json.loads(path.read_bytes())
+
+
+def _seal(value):
+    return {**value, "id": execution.digest(value)}
+
+
+def _open(path, kind):
+    record = _json(path)
+    if record.get("format") != kind or record != _seal({k: v for k, v in record.items() if k != "id"}):
+        raise ValueError("impact record format or digest mismatch")
+    return record
+
+
+class ImpactView(workspace.Workspace):
+    """Serve only the sealed report and its two-snapshot workspace, never the registry."""
+
+    def __init__(self, directory):
+        self.root = Path(directory).resolve()
+        path = safe_path(self.root, "impact.json")
+        report = _open(path, "biomount.impact.v1")
+        self.raw_manifest = path.read_bytes()
+        if json.loads(self.raw_manifest) != report:
+            raise ValueError("impact manifest changed while reading")
+        self.id = report["id"]
+        self.prefix = f"bio://impact/{self.id}/"
+        self.entrypoint = "README.md"
+        self.manifest = {"skills": [], **report["summary"]}
+        self.inner = workspace.Workspace(safe_path(self.root, "workspace"), self.manifest["workspace_id"])
+        self.inner.verify()
+        if self.inner.manifest["contains_sample_data"] != self.manifest["contains_sample_data"]:
+            raise ValueError("impact and workspace privacy markers differ")
+        self.resources = {"workspace/" + name: meta for name, meta in self.inner.resources.items()}
+        self.resources["impact.json"] = workspace.JSON, len(self.raw_manifest)
+        self.views = report["files"]
+        required = {"README.md", "steps.tsv", "claims.tsv", "artifacts.tsv", "tables.tsv", "event-drift.json"}
+        if set(self.views) not in (required, required | {"plan.json"}):
+            raise ValueError("unexpected impact files")
+        for name in self.views:
+            mime, data = self.read(name)
+            self.resources[name] = mime, len(data)
+        self._names = sorted(self.resources, key=lambda p: (p != self.entrypoint, p))
+
+    def read(self, path):
+        if path.startswith("workspace/"):
+            return self.inner.read(path[len("workspace/"):])
+        if path == "impact.json":
+            return workspace.JSON, self.raw_manifest
+        if path not in self.views:
+            raise ResourceNotFound(path)
+        data = safe_path(self.root, path).read_bytes()
+        if digest(data) != self.views[path]:
+            raise ValueError("impact file digest mismatch")
+        return {".md": "text/markdown", ".tsv": "text/tab-separated-values", ".json": workspace.JSON}[Path(path).suffix], data
+
+    def verify(self, *, replay=False):
+        for name in self.views:
+            self.read(name)
+        return self.inner.verify(replay=replay)
+
+
+def _freeze(tmp, project, state):
+    with policy.mount("offline", project), updates.exact(state):
+        result = snapshots.freeze(tmp, project=project, allow_local_miss=True, data_origin="local-knowledge")
+    snap = Snapshot(result["directory"])
+    snap.verify()
+    if snap.manifest["release_lock"]["datasets"] != state:
+        raise ValueError("snapshot differs from activation lock")
+    return snap
+
+
+def _file(root, relative):
+    if not isinstance(relative, str):
+        raise ValueError("expected relative output path")
+    path = safe_path(root, relative)
+    if not path.is_file():
+        raise ValueError("missing registered file")
+    before = _stamp(path)
+    sha = _hash(path).removeprefix("sha256:")
+    if before != _stamp(path):
+        raise ValueError("output changed while hashing")
+    return sha
+
+
+def _bind(spec, baseline, external):
+    if spec is None:
+        return None, {}
+    table = workflow._table(spec)
+    aliases = {name: f"step-{i}" if baseline.contains_sample_data else name for i, name in enumerate(table, 1)}
+    graph, bindings, seen = [], {}, set()
+    for step in spec["steps"]:
+        name = aliases[step["id"]]
+        deps, parents = table[step["id"]]
+        graph.append({"id": name, "depends": deps, "after": [aliases[p] for p in parents]})
+        claims = list(step.get("claims", []))
+        claims.extend(d["claim"] for d in deps if isinstance(d, dict) and "claim" in d)
+        outputs = {}
+        for path in step.get("outputs", []):
+            if path in seen:
+                raise ValueError("workflow output has multiple producers")
+            seen.add(path)
+            if external:
+                outputs[path] = _file(external, path)
+            elif path in baseline.files:
+                outputs[path] = baseline.files[path]["sha256"]
+            else:
+                raise ValueError("output absent from the snapshot. Use --artifacts-root for local files")
+        bindings[name] = {"claims": sorted(set(claims)), "outputs": outputs}
+    return {"format": workflow.DEPENDENCIES, "steps": graph}, bindings
+
+
+def _observed(reg, current):
+    for binding in reg["bindings"].values():
+        for path in binding["outputs"]:
+            if not reg["external"]:
+                yield path, current.files.get(path, {}).get("sha256")
+            else:
+                try:
+                    sha = _file(Path(reg["external"]), path)
+                except (OSError, ValueError):
+                    sha = None
+                yield path, sha
+
+
+def _plan(view, root, reg):
+    if reg["graph"] is None:
+        return None
+    reads = root / "reads.json" if reg["readset_sha256"] else None
+    return workflow.plan(view, reg["graph"], reads)
+
+
+def _copy(source, target):
+    source.verify()
+    for path in ("manifest.json", *source.files):
+        dest = safe_path(target, path)
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dest.write_bytes(source.read(path)[1])
+    return Snapshot(target, source.id)
+
+
+def register(name, *, project=None, snapshot=None, dependencies=None, read_set=None, artifacts_root=None, since=None):
+    if (project is None) == (snapshot is None):
+        raise ValueError("choose one project or existing snapshot")
+    root = _tracker(name)
+    external = Path(artifacts_root).resolve() if artifacts_root else None
+    spec = _json(Path(dependencies)) if dependencies else None
+    with locked(root.parent / ("." + root.name + ".lock")), tempfile.TemporaryDirectory(dir=root.parent) as directory:
+        if root.exists():
+            raise ValueError("impact name already registered. Use a new name for a new baseline")
+        tmp = Path(directory)
+        stage = tmp / "tracker"
+        stage.mkdir(mode=0o700)
+        head, state = updates.current()
+        if since:
+            head = next((r for r in updates.history() if r["event_id"] == since), None)
+            if not head:
+                raise ValueError("unknown starting activation")
+            state = head["state"]
+        if snapshot:
+            source = Snapshot(snapshot)
+            if source.manifest.get("release_lock", {}).get("datasets") != state:
+                raise ValueError("baseline releases differ. Use --since with the matching activation ID from impact history")
+        else:
+            source = _freeze(tmp / "store", Project.load(project), state)
+        baseline = _copy(source, stage / "baseline")
+        baseline.verify()
+        Project.parse(_json(baseline.root / "project.json"), source_root=baseline.root)
+        graph, bindings = _bind(spec, baseline, external)
+        reads = None
+        if read_set:
+            data = ReadSet(baseline, read_set).verified()
+            reads = digest(json_bytes(data))
+            (stage / "reads.json").write_bytes(json_bytes(data))
+        registration = {"format": "biomount.subscription.v1", "baseline": baseline.id, "graph": graph,
+                        "bindings": bindings, "external": str(external) if external else None, "readset_sha256": reads,
+                        "start": head["event_id"] if head else None, "contains_sample_data": baseline.contains_sample_data}
+        if graph:
+            view = workspace.Workspace(tmp / "check", workspace.build(baseline.root, baseline.root, tmp / "check"))
+            plan = _plan(view, stage, registration)
+            report = view.verify()
+            observed = dict(_observed(registration, baseline))
+            initial, _, _ = impact_report.lineage(plan, report, bindings, observed, {})
+        else:
+            initial = {}
+        reg = _seal({**registration, "initial": initial})
+        atomic_json(stage / "registration.json", reg)
+        (stage / "events").mkdir(mode=0o700)
+        stage.rename(root)
+    return process(name, sync=True)
+
+
+def _files(root, reg, view, previous, steps, event, observed):
+    plan = _plan(view, root, reg)
+    current = view.snapshots["current"]
+    delta = drift.compare_verified(previous, current)
+    summary, rows, files = impact_report.derive(view, previous, steps, plan, reg["bindings"], observed, event, delta)
+    files["event-drift.json"] = json_bytes(delta)
+    if plan:
+        # A stale or deleted external result must block extraction for its descendants.
+        for key, row in rows.items():
+            if row["action"] != plan["steps"][key]["action"]:
+                plan["steps"][key].update(action=row["action"], artifact_review=True)
+        plan["execution_groups"] = workflow.execution_groups(plan["steps"])
+        plan.pop("plan_id")
+        plan["plan_id"] = digest(json_bytes(plan))
+        files["plan.json"] = json_bytes(plan)
+    return summary, rows, files
+
+
+def _build(root, reg, baseline, previous, steps, event, parent, dest):
+    project = Project.parse(_json(baseline.root / "project.json"), source_root=baseline.root)
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        tmp = Path(directory)
+        stage = tmp / "report"
+        stage.mkdir(mode=0o700)
+        current = _freeze(tmp / "store", project, event["state"])
+        for key in ("vep", "clinvar_counts_source_sha256", "fallback_gene_table_sha256"):
+            if (key == "vep" and not project.variants) or (key != "vep" and not project.genes):
+                continue
+            if current.manifest["release_lock"].get(key) != baseline.manifest["release_lock"].get(key):
+                raise ValueError(f"unregistered {key} changed. Restore baseline inputs before replay")
+        view = workspace.Workspace(stage / "workspace", workspace.build(baseline.root, current.root, stage / "workspace"))
+        (stage / ".biomount-workspace.lock").unlink(missing_ok=True)
+        # Compare external files to their registered bytes. A regenerated snapshot
+        # table is already a new computation and its hash belongs in tables.tsv.
+        observed = dict(_observed(reg, baseline))
+        summary, rows, files = _files(root, reg, view, previous, steps, event, observed)
+        for path, data in files.items():
+            (stage / path).write_bytes(data)
+        receipt = _seal({"format": "biomount.impact.v1", "parent": parent, "subscription": reg["id"],
+                         "summary": summary, "steps": rows, "observed": {
+                             impact_report._label(k, reg["contains_sample_data"]): v for k, v in observed.items()},
+                         "files": {k: digest(v) for k, v in files.items()}})
+        atomic_json(stage / "impact.json", receipt)
+        stage.rename(dest)
+        return receipt
+
+
+def _check(root, reg, baseline, previous, steps, event, parent, dest, replay):
+    receipt = _open(dest / "impact.json", "biomount.impact.v1")
+    summary = receipt["summary"]
+    if (receipt["parent"] != parent or receipt["subscription"] != reg["id"]
+            or summary["event_id"] != event["event_id"] or summary["previous_snapshot"] != previous.id
+            or summary["baseline_snapshot"] != baseline.id):
+        raise ValueError("impact chain or activation mismatch")
+    for path, expected in receipt["files"].items():
+        if _file(dest, path) != expected:
+            raise ValueError("impact view digest mismatch")
+    view = workspace.Workspace(dest / "workspace", summary["workspace_id"])
+    now = view.snapshots["current"]
+    if (now.id != summary["current_snapshot"] or view.snapshots["baseline"].id != baseline.id
+            or now.manifest["release_lock"]["datasets"] != event["state"]):
+        raise ValueError("impact workspace lock mismatch")
+    if replay:
+        view.verify(replay=True)
+        observed = {k: receipt["observed"][impact_report._label(k, reg["contains_sample_data"])]
+                    for b in reg["bindings"].values() for k in b["outputs"]}
+        fresh, rows, files = _files(root, reg, view, previous, steps, event, observed)
+        if (fresh != summary or rows != receipt["steps"] or {k: digest(v) for k, v in files.items()} != receipt["files"]):
+            raise ValueError("impact differs from replayed evidence")
+    return receipt
+
+
+def _trace(dest, baseline, claim, output):
+    field, key, file = ("claim", claim, "claims.tsv") if claim else ("output", output, "artifacts.tsv")
+    private = baseline.contains_sample_data
+    labels = {impact_report._label(key, private)}
+    if claim and private:
+        for i, c in enumerate(_json(baseline.root / "project.json").get("claims", []), 1):
+            if c["id"] == claim:
+                labels.add(f"claim-{i}")
+    table = csv.DictReader(io.StringIO((dest / file).read_text(encoding="utf-8")), delimiter="\t")
+    return [r for r in table if r[field] in labels]
+
+
+def process(name, *, sync=False, replay=False, expect=None, claim=None, output=None):
+    root = _tracker(name)
+    with locked(root.parent / ("." + root.name + ".lock")):
+        reg = _open(root / "registration.json", "biomount.subscription.v1")
+        baseline = Snapshot(root / "baseline", reg["baseline"])
+        baseline.verify()
+        if reg["readset_sha256"] and _file(root, "reads.json") != reg["readset_sha256"]:
+            raise ValueError("baseline citation digest mismatch")
+        events = updates.history()
+        if reg["start"]:
+            index = next((i for i, e in enumerate(events) if e["event_id"] == reg["start"]), None)
+            if index is None:
+                raise ValueError("registration activation missing from history")
+            events = events[index+1:]
+        history = []
+        parent, previous, steps = reg["id"], baseline, reg["initial"]
+        events_dir = root / "events"
+        pending = 0
+        existing = {p.name for p in events_dir.iterdir()}
+        for event in events:
+            key = f'{event["sequence"]:08d}-{event["event_id"]}'
+            dest = safe_path(events_dir, key)
+            if key in existing:
+                existing.remove(key)
+                if pending:
+                    raise ValueError("missing intermediate impact record")
+                receipt = _check(root, reg, baseline, previous, steps, event, parent, dest, replay)
+            elif sync:
+                receipt = _build(root, reg, baseline, previous, steps, event, parent, dest)
+            else:
+                pending += 1
+                continue
+            summary = receipt["summary"]
+            steps, parent = receipt["steps"], receipt["id"]
+            previous = Snapshot(dest / "workspace/snapshots/current", summary["current_snapshot"])
+            result = {**summary, "impact_id": parent, "directory": str(dest)}
+            if claim or output:
+                result["matches"] = _trace(dest, baseline, claim, output)
+            history.append(result)
+        if existing:
+            raise ValueError("unlinked impact events or activation rollback")
+        if expect and parent != expect:
+            raise ValueError("unexpected impact head")
+        if replay and pending:
+            raise ValueError("unprocessed activations. Run impact sync")
+        return {"subscription": reg["id"], "head": parent, "baseline": baseline.id,
+                "pending": pending, "events": history, "contains_sample_data": reg["contains_sample_data"]}
+
+
+def sync_all():
+    if not _root().exists():
+        return []
+    receipts = []
+    for root in sorted(_root().iterdir()):
+        if root.name.startswith(".") or not (root / "registration.json").is_file():
+            continue
+        try:
+            result = process(root.name, sync=True)
+            last = result["events"][-1] if result["events"] else None
+            receipts.append({"subscription": result["subscription"], "head": result["head"], "latest": last})
+        except Exception as error:
+            # An activation is already committed. Never lose it or block other projects.
+            receipts.append({"status": "pending", "tracker": digest(root.name.encode()),
+                             "error": type(error).__name__, "retry": "biomount impact sync"})
+    return receipts
+
+
+def command(argv):
+    parser = argparse.ArgumentParser(prog="biomount impact")
+    sub = parser.add_subparsers(dest="verb", required=True)
+    sub.add_parser("history", help="verify and list committed local release activations")
+    register_cmd = sub.add_parser("register", help="bind a project or frozen baseline to the activation journal")
+    register_cmd.add_argument("--name", required=True)
+    select = register_cmd.add_mutually_exclusive_group(required=True)
+    select.add_argument("--project", type=Path)
+    select.add_argument("--snapshot", type=Path)
+    register_cmd.add_argument("--dependencies", type=Path)
+    register_cmd.add_argument("--read-set", type=Path)
+    register_cmd.add_argument("--artifacts-root", type=Path)
+    register_cmd.add_argument("--since", help="activation ID for a historical starting point")
+    sync = sub.add_parser("sync")
+    sync.add_argument("--name")
+    check = sub.add_parser("verify")
+    check.add_argument("--expect")
+    check.add_argument("--name", required=True)
+    trace = sub.add_parser("trace")
+    trace.add_argument("--name", required=True)
+    filt = trace.add_mutually_exclusive_group()
+    filt.add_argument("--claim")
+    filt.add_argument("--output")
+    args = vars(parser.parse_args(argv))
+    verb = args.pop("verb")
+    if verb == "history":
+        result = updates.history()
+    elif verb == "register":
+        result = register(**args)
+    elif verb == "sync" and not args["name"]:
+        result = sync_all()
+    else:
+        result = process(**args, sync=verb == "sync", replay=verb == "verify")
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return int(isinstance(result, list) and any(r.get("status") == "pending" for r in result))

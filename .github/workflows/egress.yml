@@ -12,19 +12,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pytest jsonschema
+      - run: python -m pip install pytest jsonschema 'h5py>=3.8'
       - name: Check MCP discovery size in o200k_base tokens
         run: |
           npm install --prefix "$RUNNER_TEMP/biomount-token-check" --no-audit --ignore-scripts --no-fund js-tiktoken@1.0.21
-          BIOMOUNT_MODE=offline python -c 'import json; from biomount import server; print(json.dumps({"jsonrpc":"2.0","id":1,"result":server.handle("tools/list", {}, [None])}, ensure_ascii=False, separators=(",", ":")))' > "$RUNNER_TEMP/biomount-tools.json"
+          BIOMOUNT_MODE=offline python - <<'PY' > "$RUNNER_TEMP/biomount-tools.jsonl"
+          import json
+          from biomount import server
+          params = {}
+          while True:
+              page = server.handle("tools/list", params, [None])
+              print(json.dumps({"jsonrpc":"2.0","id":1,"result":page}, ensure_ascii=False, separators=(",", ":")))
+              if "nextCursor" not in page:
+                  break
+              params = {"cursor":page["nextCursor"]}
+          PY
           cd "$RUNNER_TEMP/biomount-token-check"
           node <<'JS'
           const fs = require("node:fs");
           const { getEncoding } = require("js-tiktoken");
-          const schema = fs.readFileSync(process.env.RUNNER_TEMP + "/biomount-tools.json", "utf8").trimEnd();
-          const count = getEncoding("o200k_base").encode(schema).length;
-          console.log(Buffer.byteLength(schema) + " discovery bytes, " + count + " tokens");
-          if (Buffer.byteLength(schema) >= 22000 || count >= 5000) process.exit(1);
+          const enc = getEncoding("o200k_base");
+          const schemas = fs.readFileSync(process.env.RUNNER_TEMP + "/biomount-tools.jsonl", "utf8").trimEnd();
+          for (const schema of schemas.split("\n")) {
+            const count = enc.encode(schema).length;
+            console.log(Buffer.byteLength(schema) + " discovery bytes, " + count + " tokens");
+            if (Buffer.byteLength(schema) >= 22000 || count >= 5000) process.exit(1);
+          }
           JS
       - name: Run all adapters and mount policy tests without a network interface
         run: sudo unshare --net -- "$(command -v python)" -m pytest -q

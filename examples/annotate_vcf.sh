@@ -19,21 +19,58 @@ elif (( $# != 1 )); then
   exit 2
 fi
 
-reader=cat; [[ $VCF == *.gz ]] && reader="gzip -dc"
-# chrom-pos-ref-alt, splitting multi-allelic ALT; strip "chr".
-mapfile -t VARIANTS < <($reader "$VCF" | awk -F'\t' '!/^#/ {
-  sub(/^chr/, "", $1); n = split($5, alts, ",");
-  for (i = 1; i <= n; i++) if (alts[i] != "*") print $1 "-" $2 "-" $4 "-" alts[i] }')
+# Check the pipeline itself before annotating. A failed process substitution
+# would otherwise look exactly like an empty list to mapfile.
+reader=(cat)
+if [[ $VCF == *.gz ]]; then reader=(gzip -dc); fi
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+"${reader[@]}" -- "$VCF" | awk -F'\t' '
+  function fail(reason) {
+    print "Invalid VCF at line " NR ": " reason > "/dev/stderr"
+    failed=1
+    exit 2
+  }
+  { sub(/\r$/, "") }
+  /^##/ && !header { next }
+  /^#CHROM\t/ {
+    if (header || NF<8 || $2!="POS" || $3!="ID" || $4!="REF" || $5!="ALT" ||
+        $6!="QUAL" || $7!="FILTER" || $8!="INFO" || (NF>8 && $9!="FORMAT")) fail("invalid column header")
+    for (i=10; i<=NF; i++) if ($i=="") fail("missing sample name")
+    header=NF
+    next
+  }
+  {
+    if (!header || NF!=header || $1~/^#|[[:space:]]/ || $2!~/^[1-9][0-9]*$/ || $4!~/^[ACGTNacgtn]+$/)
+      fail("missing header, malformed record or unsupported reference allele")
+    for (i=1; i<=NF; i++) if ($i=="") fail("empty field")
+    sub(/^chr/, "", $1)
+    if ($1=="") fail("missing chromosome")
+    n=split($5, alts, ",")
+    if (!n) fail("missing ALT")
+    for (i=1; i<=n; i++) {
+      if (alts[i]=="*" || alts[i]==".") { skipped++; continue }
+      if (alts[i]!~/^[ACGTNacgtn]+$/) fail("unsupported ALT")
+      print $1 "-" $2 "-" toupper($4) "-" toupper(alts[i])
+    }
+  }
+  END {
+    if (!failed && !header) fail("missing column header")
+    if (skipped) print "skipped " skipped " placeholder alleles" > "/dev/stderr"
+  }' > "$work/variants"
+mapfile -t VARIANTS < "$work/variants"
 echo "annotating ${#VARIANTS[@]} variants with $BIO" >&2
 
-header_done=false
+# Commit stdout only after all batches succeed, including decompression above.
 for (( i = 0; i < ${#VARIANTS[@]}; i += 200 )); do
   batch=$(IFS=,; echo "${VARIANTS[*]:i:200}")
-  out=$("$RETRY" "$BIO/tools/variant_annotate" --variant "$batch" "${output_args[@]}")
-  if [[ ${2:-} == --with_provenance || $header_done == false ]]; then
+  out=$("$RETRY" "$BIO/tools/variant_annotate" --variant "$batch" "${output_args[@]}" </dev/null)
+  if [[ -z $out ]]; then echo "empty annotation response" >&2; exit 1; fi
+  if [[ ${2:-} == --with_provenance || $i == 0 ]]; then
     printf '%s\n' "$out"
-    header_done=true
   else
     tail -n +2 <<<"$out"
   fi
-done
+done > "$work/output"
+cat "$work/output"

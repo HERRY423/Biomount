@@ -47,11 +47,16 @@ def content_ids(spec, index, read):
         key = entry["identifier"]
         value = json.loads(read(path))
         value.pop("provenance", None)
+        if kind == "transcriptome" and "study_identity" in value:
+            key = "study:" + _encode(value["study_identity"]).decode("utf-8")
+            for k in ("id", "input_sha256", "input_adapter", "tables_sha256"):
+                value.pop(k, None)  # Canonical study observations are independent of packing and presentation.
         if kind == "spatial" and "section_identity" in value:
             ident = value["section_identity"]
             key = "section:" + _encode([ident["namespace"], ident["accession"]]).decode("utf-8")
             value.pop("id", None)  # project path aliases are independent of physical sections
             value.pop("input_sha256", None)  # normalized observations bind the geometry, mask and references
+            value.pop("tables_sha256", None)  # presentation files are bound separately to the frozen record
         if kind == "variant":
             key = entry.get("vrs_id") or key
             for row in value.get("results", []):

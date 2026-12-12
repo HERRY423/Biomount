@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Visium · Biomount</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d37;background:#f4f6f5;font:15px/1.6 system-ui,sans-serif}
+main{max-width:1250px;margin:auto;padding:26px 4vw}header,nav,.line,#legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #cddbd9;padding-bottom:14px}
+small{font:600 12px/1.5 monospace;letter-spacing:1px;color:#14655e}h1,h2{margin:0;overflow-wrap:anywhere}
+h1{font-size:24px}h2{font-size:18px}nav{margin:20px 0}label{display:flex;gap:8px;align-items:center}
+select,input{border:1px solid #b7c9ca;border-radius:6px;padding:8px;font:inherit;color:inherit;background:white;max-width:60vw}
+section{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}figure,aside{margin:0;border:1px solid #d3dfdd;border-radius:12px;padding:18px;background:white}
+svg{width:100%;height:clamp(320px,57vh,720px);background:#f7f9fa;display:block;border-radius:6px}circle{cursor:pointer}
+circle:hover,circle.active{stroke:#0e2430;stroke-width:2;vector-effect:non-scaling-stroke}
+#legend{font-size:13px;margin-top:14px}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+aside input{width:100%;margin:12px 0 4px}p,footer,figcaption{font-size:13px;color:#50666e;overflow-wrap:anywhere}
+figcaption{margin-top:12px}.line{justify-content:space-between;border-bottom:1px solid #edf0f2;padding:8px 0;overflow-wrap:anywhere}
+.line span{color:#526671}footer{margin-top:16px}#metric{font-weight:650;color:#12655f;font-size:22px}
+@media(max-width:820px){section{grid-template-columns:1fr}main{padding:16px}figure{padding:10px}}
+</style>
+<main>
+<header><div><small>BIOMOUNT　/　VISIUM</small><h1 id="section"></h1></div><div id="total"></div></header>
+<nav><label>图层<select id="layer"></select></label><label>区域<select id="region"><option>全部区域</option></select></label>
+<label><input id="outside" type="checkbox">显示组织外点</label></nav>
+<section>
+<figure>
+<svg id="plot" role="img" aria-label="切片点位图"></svg>
+<div id="legend"></div>
+<figcaption id="caption"></figcaption>
+</figure>
+<aside><h2>点位详情</h2><input type="search" list="codes" id="barcode" aria-label="按完整条码查找" placeholder="输入完整条码"><datalist id="codes"></datalist>
+<div id="metric"></div><div id="detail"></div>
+<p>点选图中圆点或输入完整条码。数值色阶按整张组织内点的最大值设置。切换区域时色阶保持不变。</p>
+</aside>
+</section>
+<footer id="source"></footer>
+</main>
+<script id="data" type="application/json">__VISIUM_DATA__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("data").textContent);
+const {spots,panel,diameter} = data;
+const layer=el("layer"), region=el("region"), outside=el("outside"), lookup=el("barcode");
+const tissue=spots.filter(s=>s[1]), labels=[...new Set(tissue.map(s=>s[6]))].sort();
+const fieldNames=["区域标注","RNA UMI","检出基因数","线粒体占比 (%)",...panel.map(g=>g.symbol+" · "+g.id+" (CP10K)")];
+const colors=["#146b69","#e19138","#6957ad","#cf647e","#3782bc","#94a43b","#995833","#5cb6b2"];
+const ramp=["#dfebf7","#9fcad7","#4ca9ae","#178486","#135c66","#173450"];
+const hidden="#c5ccd1", zero="#faad52", bg="#e4e8e9";
+const minX=Math.min(...spots.map(s=>s[4])),maxX=Math.max(...spots.map(s=>s[4]));
+const minY=Math.min(...spots.map(s=>s[5])),maxY=Math.max(...spots.map(s=>s[5]));
+el("plot").setAttribute("viewBox",[minX-diameter,minY-diameter,maxX-minX+2*diameter,maxY-minY+2*diameter].join(" "));
+el("section").textContent=data.id;
+el("total").textContent="组织内 "+tissue.length+" / "+spots.length+" 点　·　面板 "+panel.length+" 个基因";
+el("source").textContent="坐标系 "+data.frame+"　·　spots.tsv SHA-256　"+data.table;
+function option(node,label,value) {
+  const o=document.createElement("option"); o.textContent=label;o.value=value;node.append(o);
+}
+fieldNames.slice(0,panel.length?fieldNames.length:1).forEach((k,i)=>option(layer,k,i));
+labels.forEach((v,i)=>option(region,v??"未标注",i));
+let idx=0,max=0,active=null;
+function value(s) {
+  if(idx===0)return s[6];
+  if(idx<3)return s[6+idx];
+  if(!s[7])return null;
+  if(idx===3)return s[9]===null?null:100*s[9]/s[7];
+  return 10000*s[10][idx-4]/s[7];
+}
+const fmt=x=>x==null?"—":typeof x==="number"?Number(x.toFixed(3)).toLocaleString("zh-CN"):x;
+function color(i){return labels[i]==null?hidden:colors[i]||"hsl("+((i*137)%360)+" 54% 45%)";}
+function display(s){
+  const v=value(s);
+  if(!s[1])return bg;
+  if(!idx)return color(labels.indexOf(v));
+  if(s[7]===0 && idx>=3)return zero;
+  if(v===null)return hidden;
+  return ramp[max?Math.min(5,Math.floor(6*v/max)):0];
+}
+const marks=new Map();
+function choose(s) {
+  if(active) marks.get(active).classList.remove("active");
+  active=s; el("detail").replaceChildren();
+  if(!s){el("metric").textContent="没有匹配点";return;}
+  lookup.value=s[0];
+  marks.get(s).classList.add("active");
+  el("metric").textContent=idx===0?(s[6]??"未标注"):fmt(value(s));
+  const info=[["组织内",s[1]?"是":"否"],["区域",s[6]],["像素 (x, y)",s[4]+", "+s[5]],["阵列 (行, 列)",s[2]+", "+s[3]],
+    ["RNA UMI",s[7]??"未测"],["检出基因",s[8]],["线粒体 UMI",s[9]]];
+  if(idx>=4)info.push([panel[idx-4].symbol+" UMI",s[10][idx-4]]);
+  for(const [k,v] of info){
+    const row=document.createElement("div"),key=document.createElement("span"),val=document.createElement("b");
+    row.className="line";key.textContent=k;val.textContent=fmt(v);row.append(key,val);el("detail").append(row);
+  }
+}
+for(const s of spots){
+  const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
+  for(const [k,v] of [["cx",s[4]],["cy",s[5]],["r",diameter/2]])c.setAttribute(k,v);
+  c.addEventListener("click",()=>choose(s));marks.set(s,c);el("plot").append(c);
+}
+function legend(label,fill){
+  const key=document.createElement("span"),dot=document.createElement("span");
+  dot.className="dot";dot.style.backgroundColor=fill;key.append(dot,String(label));el("legend").append(key);
+}
+function draw(){
+  idx=layer.selectedIndex;
+  if(idx)max=Math.max(0,...tissue.map(s=>value(s)??0));
+  const points=spots.filter(s=>(s[1]||outside.checked)&&(!region.selectedIndex||s[6]===labels[region.selectedIndex-1]));
+  const visible=new Set(points);
+  for(const [s,c] of marks){
+    c.style.display=visible.has(s)?"":"none";c.setAttribute("fill",display(s));
+  }
+  el("legend").replaceChildren();el("codes").replaceChildren();
+  points.forEach(s=>option(el("codes"),s[0],s[0]));
+  if(!idx)labels.forEach((v,i)=>legend(v??"未标注",color(i)));
+  else{
+    if(tissue.some(s=>value(s)!==null)){
+      if(max)ramp.forEach((v,i)=>legend(fmt(max*i/6)+"–"+fmt(max*(i+1)/6),v));
+      else legend("0",ramp[0]);
+    }
+    if(tissue.some(s=>value(s)===null && s[7]!==0))legend("未测或不可用",hidden);
+    if(idx>=3&&tissue.some(s=>s[7]===0))legend("零深度",zero);
+  }
+  if(outside.checked)legend("组织外",bg);
+  el("caption").textContent="显示 "+points.length+" 个点　·　全分辨率像素　·　左上角为原点，x 向右，y 向下";
+  choose(visible.has(active)?active:points.find(s=>s[1]&&value(s)!=null)||points[0]);
+}
+lookup.addEventListener("change",()=>choose(spots.find(s=>s[0]===lookup.value&&marks.get(s).style.display!=="none")));
+for(const input of [layer,region,outside])input.addEventListener("change",draw);
+if(panel.length)layer.selectedIndex=4;
+draw();
+</script>
+</html>

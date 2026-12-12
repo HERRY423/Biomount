@@ -46,7 +46,7 @@ jobs:
           rc=0
           sudo unshare --net -- env BIOMOUNT_DATA_DIR="$work/data" BIOMOUNT_CACHE_DIR="$work/cache" \
             BIOMOUNT_EGRESS_LEDGER="$work/egress.jsonl" "$py" -m biomount --mode offline recheck "$RUNNER_TEMP/$base" \
-            --against current --out "$work/monitor" --fail-on changed,contradicted,identity,withdrawn || rc=$?
+            --against current --out "$work/monitor" --fail-on changed,contradicted,identity,withdrawn,coverage_lost || rc=$?
           if [ "$rc" -le 1 ]; then
             sudo cp -R "$work/monitor" "$RUNNER_TEMP/public-report"
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report"
