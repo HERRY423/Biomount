@@ -23,11 +23,19 @@ def _read(key):
     if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key):
         raise ValueError("invalid activation ID")
     value = json.loads((CONFIG.data_dir / "updates" / (key + ".json")).read_bytes())
+    return checked({**value, "event_id": key})
+
+
+def checked(event):
+    """Verify one activation without consulting the local registry."""
+    value = dict(event)
+    key = value.pop("event_id")
     if (digest(value) != key or value.get("format") != FORMAT or value["dataset"] not in DATASETS
+            or type(value["sequence"]) is not int or value["sequence"] < 1
             or value["state"].get(value["dataset"]) != value["to"] or value["from"] == value["to"]):
         raise ValueError("invalid activation or digest mismatch")
     _tags(value["state"])
-    return {**value, "event_id": key}
+    return event
 
 
 def current():

@@ -237,3 +237,21 @@ def test_receipts_never_splice_ranges_across_rows_or_columns(study):
         reads.verified(json_bytes(value))
     with pytest.raises(ValueError, match="column"):
         row_evidence.selection_for({"field": "rna.gsea", "column": "nes"}, first["selector"])
+
+
+def test_unrelated_event_preserves_pending_candidate_identical_to_fresh_freeze(study, monkeypatch):
+    root, spec = study
+    register(study)
+    install(root)
+    first = event()
+    assert first.manifest["tracking"] == {"cells-demo": "candidate"}
+    (root / "genes.tsv").write_text("symbol\tname\thgnc_id\tentrez_id\tensembl_gene_id\tprev_symbol\tuniprot_ids\n"
+                                    "HBB\tHemoglobin beta\tHGNC:4827\t3043\tENSG00000244734\tOLDHB\tP68871\n")
+    install(root, "hgnc", "a", "genes.tsv", complete=False)
+    with monkeypatch.context() as m:
+        m.setattr(pathways, "refresh", lambda *a, **kw: pytest.fail("unrelated event rebuilt a candidate"))
+        second = event()
+    fresh = impact._freeze(root.parent / "check", Project.load(root / "project.json"),
+                           local.updates.current()[1], candidate=True)
+    assert fresh.id == second.inner.snapshots["current"].id
+    assert second.manifest["event_material"] == 0 and second.manifest["tracking"] == first.manifest["tracking"]

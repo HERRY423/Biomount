@@ -166,7 +166,7 @@ def open_view(directory):
     return Workspace(directory)
 
 
-def build(baseline, current, out):
+def build(baseline, current, out, *, _payloads=None):
     sources = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
     out = Path(out).resolve()
     _safe_output(out.parent if (out / "workspace.json").is_file() else out)
@@ -183,7 +183,11 @@ def build(baseline, current, out):
             for path in ("manifest.json", *source.files):
                 dest = safe_path(directory, path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(source.read(path)[1])
+                data = source.read(path)[1]
+                if _payloads is None:
+                    dest.write_bytes(data)
+                else:
+                    _payloads.write(dest, data)
             copied.append(Snapshot(directory, expected=source.id))
         report = drift.compare(*copied)
         files = {}
