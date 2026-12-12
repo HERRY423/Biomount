@@ -68,13 +68,10 @@ class Sensitivity:
         if not old or old.get("inputs_sha256") != key:
             return False
         for k, columns in TABLES.items():
-            field = columns.index("cell_type")
-            stream = io.StringIO(self.reuse.tables[k])
-            if next(stream).rstrip("\n").split("\t") != columns:
-                raise ValueError("invalid cached sensitivity table schema")
-            for line in stream:
-                if line.split("\t", field + 1)[field] == cell:
-                    self.tables[k].write(line)
+            for row in self.reuse.rows(k, "cell_type", cell):
+                if list(row) != columns:
+                    raise ValueError("invalid cached sensitivity table schema")
+                self.tables[k].write("\t".join(row.values()) + "\n")
         self.info["groups"][cell] = old
         self.reuse.reused["sensitivity"] += 1
         return True
@@ -96,7 +93,7 @@ class Sensitivity:
                 if donor is None and method == methods[0]:
                     summary, results = primary, rows
                 else:
-                    summary, results = rna_stats.differential(libraries, self.features, designs[method])
+                    summary, results = rna_stats.differential(libraries, self.features, designs[method], cell_type=cell)
                 scale = "delta_log2_cpm" if method == "permutation" else "log2_fold_change"
                 destination = "methods.tsv" if donor is None else "leave-one-out.tsv"
                 columns = TABLES[destination]

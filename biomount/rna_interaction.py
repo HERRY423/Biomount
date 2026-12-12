@@ -116,7 +116,7 @@ def _write(info, rows, fields, tables, filename):
 
 
 def analyze(record, groups, features, tables, reuse):
-    from .rna_tools import _rows, _typed
+    from .rna_tools import _typed
     info = record["interactions"]
     tests, diff = {}, record["differential"]["groups"]
     code = _code()
@@ -125,7 +125,7 @@ def analyze(record, groups, features, tables, reuse):
         old = reuse and reuse.old.get("interactions", {}).get("groups", {}).get(key)
         if old and old["inputs_sha256"] == inputs:
             summary = dict(old)
-            rows = [_typed(r) for r in _rows(reuse.tables["interactions.tsv"]) if r["comparison"] == key]
+            rows = [_typed(r) for r in reuse.rows("interactions.tsv", "comparison", key)]
             if _sha(_records(FIELDS, rows)) != old["results_sha256"]:
                 raise ValueError("invalid cached interaction results")
             reuse.reused["interactions"] += 1

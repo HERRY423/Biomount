@@ -51,6 +51,8 @@ class Reuse:
         self.dataset = dataset
         self.reused = Counter()
         self.unadjusted = Counter()
+        self._members = None
+        self._ranges = {}
 
     @classmethod
     def from_record(cls, record, tables):
@@ -65,12 +67,12 @@ class Reuse:
         old = self.old.get(kind, {}).get("groups", {}).get(cell, {})
         if old.get("context_sha256") != context:
             return {}
-        unchanged = {r["pathway"] for r in _rows(self.tables["gene_sets.tsv"])
-                     if r["pathway"] in gene_sets and set(r["member_ids"].split(";")) == gene_sets[r["pathway"]]}
+        if self._members is None:
+            self._members = {r["pathway"]: set(r["member_ids"].split(";")) for r in _rows(self.tables["gene_sets.tsv"])}
         cache = {}
         group_key = "comparison" if kind == "interaction_gsea" else "cell_type"
-        for r in _rows(self.tables[kind.replace("_", "-") + ".tsv"]):
-            if r[group_key] == cell and r["pathway"] in unchanged:
+        for r in self.rows(kind.replace("_", "-") + ".tsv", group_key, cell):
+            if r["pathway"] in gene_sets and self._members.get(r["pathway"]) == gene_sets[r["pathway"]]:
                 key = r["pathway"] if kind != "enrichment" else (r["pathway"], r["direction"])
                 if key in cache:
                     raise ValueError("ambiguous cached pathway hypothesis")
@@ -81,19 +83,49 @@ class Reuse:
     def select(self, key):
         from .local.projections import lookup
         self.old, self.tables = lookup(self.dataset, key, "RNA") or ({}, {})
+        self._members = None
+        self._ranges.clear()
+
+    def rows(self, name, column, value):
+        from .local.rna_index import Tables
+        if isinstance(self.tables, Tables):
+            yield from self.tables.group_rows(name, column, value)
+            return
+        # Legacy and newly derived tables are plain TSVs. Index ranges, not copies of all rows.
+        text = self.tables[name]
+        header = text[:text.index("\n")].split("\t")
+        key = name, column
+        if key not in self._ranges:
+            i, start = header.index(column), text.index("\n") + 1
+            offsets = defaultdict(list)
+            while start < len(text):
+                end = text.index("\n", start) + 1
+                group = text[start:end-1].split("\t", i + 1)[i]
+                ranges = offsets[group]
+                if ranges and ranges[-1][1] == start:
+                    ranges[-1][1] = end
+                else:
+                    ranges.append([start, end])
+                start = end
+            self._ranges[key] = offsets
+        for start, end in self._ranges[key].get(value, ()):
+            while start < end:
+                stop = text.index("\n", start)
+                yield dict(zip(header, text[start:stop].split("\t")))
+                start = stop + 1
 
     def get(self, kind, cell, fingerprint):
-        from .rna_tools import _rows, _typed
+        from .rna_tools import _typed
         summary = self.old.get(kind, {}).get("groups", {}).get(cell)
         if not summary or summary.get("inputs_sha256") != fingerprint:
             return None
-        rows = [_typed(r) for r in _rows(self.tables[kind + ".tsv"]) if r["cell_type"] == cell]
+        rows = [_typed(r) for r in self.rows(kind + ".tsv", "cell_type", cell)]
         fields = DIFF if kind == "differential" else rna_gsea.FIELDS
         if _sha(_records(fields, rows)) != summary["results_sha256"]:
             raise ValueError("cached group disagrees with the analysis record")
         self.reused[kind] += 1
         if kind == "gsea":
-            ranks = [tuple(r.values()) for r in _rows(self.tables["ranks.tsv"]) if r["cell_type"] == cell]
+            ranks = [tuple(r.values()) for r in self.rows("ranks.tsv", "cell_type", cell)]
             if _sha(_table(rna_gsea.RANKS, ranks)) != summary["ranks_sha256"]:
                 raise ValueError("cached rank table differs from the group record")
             return summary, ranks, rows

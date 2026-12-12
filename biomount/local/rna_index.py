@@ -77,6 +77,7 @@ def build(source, index):
 class Tables(Mapping):
     def __init__(self, ds, value):
         self.dataset, self.key = ds, value["id"]
+        self._groups = {}
         self.hashes = value["tables_sha256"]
         with closing(ds.connect()) as db:
             meta = db.execute("SELECT name, header, n, view_id FROM views WHERE id=? ORDER BY name", (self.key,)).fetchall()
@@ -162,6 +163,25 @@ class Tables(Mapping):
             ordinals = (r[0] for r in db.execute(sql, (self.ids[name], *sorted(selected))))
         for segment, rows in groupby(ordinals, key=lambda i: i // BLOCK):
             yield segment, [i % BLOCK for i in rows]
+
+    def group_rows(self, name, column, group):
+        """Stream one fit's rows. Build a block map from just the grouping column once per view."""
+        header, n = self.views[name]
+        field = header.index(column)
+        with closing(self.dataset.connect()) as db:
+            key = name, column
+            if key not in self._groups:
+                positions = {}
+                for segment in range((n + BLOCK - 1) // BLOCK):
+                    cells = self._columns(db, name, segment, {field})[field]
+                    for value in set(cells):
+                        positions.setdefault(value, []).append(segment)
+                self._groups[key] = positions
+            for segment in self._groups[key].get(group, ()):
+                cols = self._columns(db, name, segment)
+                for j, value in enumerate(cols[field]):
+                    if value == group:
+                        yield {k: cols[i][j] for i, k in enumerate(header)}
 
     def page(self, name, filters, selected, start, end, columns=None):
         """Read filter columns first. Project payload columns only for blocks intersecting this page."""

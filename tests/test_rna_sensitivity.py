@@ -234,3 +234,36 @@ def test_sparse_blocks_validate_before_aggregation(tmp_path):
                 matrix["indices"][1] = 0
                 with pytest.raises(ValueError, match="duplicate"):
                     list(arrays.entries(matrix, 2, 3))
+
+
+def test_omitting_the_only_paired_donor_preserves_unavailable_results(cohort):
+    root, spec = cohort
+    spec["contrast"]["paired"] = True
+    path = root / "samples.tsv"
+    header, *lines = path.read_text().splitlines()
+    path.write_text(header + "\n" + "".join(row.split("\t")[0] + "\tonly\t" + row[-1] + "\n" for row in lines))
+    result = rna.project(spec, root)
+    assert result["differential"]["tested"] == result["interactions"]["tested"] == 0
+    for group in result["sensitivity"]["groups"].values():
+        assert group["status"] == "no_common_coverage"
+        assert [fit["summary"]["n_denominator"] for fit in group["fits"]] == [1, 0]
+    omitted = rows(result["_tables"], "leave-one-out")
+    assert len(omitted) == 24
+    assert all(r["status"] == "insufficient_donors" and not r["q_value"] for r in omitted)
+
+
+def test_reuse_does_not_materialize_whole_result_tables(cohort, monkeypatch):
+    root, spec = cohort
+    install(root, spec)
+    baseline = rna.project(spec, root)
+    get = rna_index.Tables.__getitem__
+
+    def guard(self, name):
+        assert name == "gene_sets.tsv", f"unexpected full read: {name}"
+        return get(self, name)
+
+    with monkeypatch.context() as m:
+        m.setattr(rna_index.Tables, "__getitem__", guard)
+        status = install(root, spec, "two", "one")["reuse"]
+    assert status["reused_groups"] == {"differential": 2, "gsea": 2, "sensitivity": 2, "interactions": 1}
+    assert json.loads((CONFIG.data_dir / "rna-studies/two/source.json").read_bytes()) == [baseline]
