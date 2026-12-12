@@ -164,22 +164,22 @@ class Tables(Mapping):
         for segment, rows in groupby(ordinals, key=lambda i: i // BLOCK):
             yield segment, [i % BLOCK for i in rows]
 
-    def group_rows(self, name, column, group):
+    def group_rows(self, name, columns, group):
         """Stream one fit's rows. Build a block map from just the grouping column once per view."""
         header, n = self.views[name]
-        field = header.index(column)
+        fields = tuple(header.index(column) for column in columns)
         with closing(self.dataset.connect()) as db:
-            key = name, column
+            key = name, columns
             if key not in self._groups:
                 positions = {}
                 for segment in range((n + BLOCK - 1) // BLOCK):
-                    cells = self._columns(db, name, segment, {field})[field]
-                    for value in set(cells):
+                    labels = self._columns(db, name, segment, set(fields))
+                    for value in set(zip(*(labels[k] for k in fields))):
                         positions.setdefault(value, []).append(segment)
                 self._groups[key] = positions
             for segment in self._groups[key].get(group, ()):
                 cols = self._columns(db, name, segment)
-                for j, value in enumerate(cols[field]):
+                for j, value in enumerate(zip(*(cols[k] for k in fields))):
                     if value == group:
                         yield {k: cols[i][j] for i, k in enumerate(header)}
 

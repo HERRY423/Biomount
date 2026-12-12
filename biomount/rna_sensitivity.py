@@ -53,10 +53,13 @@ class Sensitivity:
     """Retain O(features) counters between fits. Never pool p values or average unlike effects."""
 
     def __init__(self, record, features, reuse):
+        from .rna_analysis import _model_context
         self.info = record["sensitivity"]
         self.features, self.reuse = features, reuse
         self.options = self.info["settings"]
         self.code = resources.files("biomount").joinpath("rna_sensitivity.py").read_text(encoding="utf-8")
+        context = _model_context(record, record["qc"]["thresholds"], features)
+        self.fit_context = execution.digest([self.code, context, features])
         self.tables = {k: io.StringIO() for k in TABLES}
         for k, columns in TABLES.items():
             self.tables[k].write("\t".join(columns) + "\n")
@@ -76,6 +79,32 @@ class Sensitivity:
         self.reuse.reused["sensitivity"] += 1
         return True
 
+    def _previous_fit(self, cell, donor, engine, fingerprint):
+        """An omitted donor's data and the reporting threshold are not inputs of the retained fit."""
+        if not self.reuse:
+            return None
+        from .rna_tools import _typed
+        group = self.reuse.old.get("sensitivity", {}).get("groups", {}).get(cell, {})
+        prior = [fit for fit in group.get("fits", []) if fit.get("inputs_sha256") == fingerprint]
+        if not prior:
+            return None
+        if len(prior) != 1 or (prior[0]["engine"], prior[0]["omitted_donor"]) != (engine, donor):
+            raise ValueError("ambiguous cached sensitivity fit")
+        table = "methods.tsv" if donor is None else "leave-one-out.tsv"
+        columns, values = ("cell_type", "engine"), (cell, engine)
+        if donor is not None:
+            columns, values = (*columns, "omitted_donor"), (*values, donor)
+        results = []
+        scale = "delta_log2_cpm" if engine == "permutation" else "log2_fold_change"
+        for raw in self.reuse.rows(table, columns, values):
+            row = _typed(raw)
+            if row["effect_scale"] != scale:
+                raise ValueError("incorrect cached effect scale")
+            row[scale] = row["effect"]
+            results.append(row)
+        self.reuse.reused_fits[engine] += 1
+        return prior[0], results
+
     def add(self, cell, group, primary, rows):
         key = execution.digest([self.code, primary, self.options, self.info["designs"]])
         if self._reuse(cell, key):
@@ -87,13 +116,23 @@ class Sensitivity:
         main = {r["feature_id"]: r for r in rows}
         tested, same, passes, full_tested, full_passes = (Counter() for _ in range(5))
         fits = []
+        stamps = [(r["donor_id"], execution.digest({k: v for k, v in r.items() if k != "cell_fraction"}))
+                  for r in group]
         for donor in [None, *omit]:
             libraries = [r for r in group if r["donor_id"] != donor]
             for method in methods:
+                fingerprint = execution.digest([self.fit_context, cell, method, donor, designs[method],
+                                                [sha for k, sha in stamps if k != donor]])
+                previous = None
                 if donor is None and method == methods[0]:
                     summary, results = primary, rows
                 else:
-                    summary, results = rna_stats.differential(libraries, self.features, designs[method], cell_type=cell)
+                    previous = self._previous_fit(cell, donor, method, fingerprint)
+                    if previous:
+                        fit, results = previous
+                        summary = fit["summary"]
+                    else:
+                        summary, results = rna_stats.differential(libraries, self.features, designs[method], cell_type=cell)
                 scale = "delta_log2_cpm" if method == "permutation" else "log2_fold_change"
                 destination = "methods.tsv" if donor is None else "leave-one-out.tsv"
                 columns = TABLES[destination]
@@ -118,7 +157,10 @@ class Sensitivity:
                     output.write("\t".join("" if values.get(k) is None else str(values[k]) for k in columns) + "\n")
                 fit_hash = _sha(_records(DIFF, sorted(results, key=lambda r: (
                     r["q_value"] if r["q_value"] is not None else 2, r["feature_id"]))))
-                fits.append({"engine": method, "omitted_donor": donor, "summary": summary, "results_sha256": fit_hash})
+                if previous and fit_hash != fit["results_sha256"]:
+                    raise ValueError("cached sensitivity fit differs from its verified summary")
+                fits.append({"engine": method, "omitted_donor": donor, "summary": summary,
+                             "inputs_sha256": fingerprint, "results_sha256": fit_hash})
 
         n, m = len(fits), len(methods)
         stats = Counter(common_tested=0, union_significant=0, shared_significant=0, shared_all_tested=0,

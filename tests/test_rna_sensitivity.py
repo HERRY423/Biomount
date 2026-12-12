@@ -50,6 +50,16 @@ def freeze(root):
     return snap
 
 
+def test_controlled_changes_match_fresh_imports(cohort, tmp_path, monkeypatch):
+    from examples.rna import reuse_audit
+    monkeypatch.setattr(CONFIG, "cache_dir", tmp_path / "cache")
+    result = reuse_audit.run(tmp_path / "controlled")
+    assert result["mismatched_imports"] == []
+    assert result["cases"] == len(reuse_audit.CASES) >= 30
+    assert result["reused_sensitivity_fits"]["permutation"] > 0
+    assert 0 < result["untestable_groups"]["interactions"] < result["total_groups"]["interactions"]
+
+
 def call(name="rna_differential", **args):
     response = server.call_tool(name, {"study": "cells-demo", **args}, None)
     assert not response.get("isError"), response
@@ -267,3 +277,22 @@ def test_reuse_does_not_materialize_whole_result_tables(cohort, monkeypatch):
         status = install(root, spec, "two", "one")["reuse"]
     assert status["reused_groups"] == {"differential": 2, "gsea": 2, "sensitivity": 2, "interactions": 1}
     assert json.loads((CONFIG.data_dir / "rna-studies/two/source.json").read_bytes()) == [baseline]
+
+
+def test_fit_inputs_exclude_reporting_threshold_and_omitted_donor(cohort, monkeypatch):
+    root, spec = cohort
+    install(root, spec)
+    spec["sensitivity"]["max_q"] = 0.3
+    full = rna.project(spec, root)
+    with monkeypatch.context() as m:
+        m.setattr(rna_stats, "differential", lambda *args, **kw: pytest.fail("threshold change refitted a donor model"))
+        receipt = install(root, spec, "threshold", "one")["reuse"]
+        assert receipt["reused_sensitivity_fits"] == {"permutation": 19}
+    assert json.loads((CONFIG.data_dir / "rna-studies/threshold/source.json").read_bytes()) == [full]
+    matrix = root / "cells-counts.tsv"
+    matrix.write_text(matrix.read_text().replace("f01\tSYN01\t6\t6", "f01\tSYN01\t80\t6"))
+    reference = rna.project(spec, root)
+    receipt = install(root, spec, "changed", "threshold")["reuse"]
+    assert receipt["reused_sensitivity_fits"] == {"permutation": 1}
+    assert receipt["reused_groups"]["sensitivity"] == 1
+    assert json.loads((CONFIG.data_dir / "rna-studies/changed/source.json").read_bytes()) == [reference]

@@ -153,7 +153,38 @@ def _panel(path, work):
             "min_cells": 10, "within_types": by_type, "interactions": comparisons, "max_abs_error": errors}
 
 
-def _airway(path, work):
+def _threshold(result, spec, work):
+    """Re-evaluate a second reporting cutoff without refitting a single primary or omitted model."""
+    from collections import Counter
+    from unittest.mock import patch
+    from biomount import policy, rna_stats
+    from biomount.config import CONFIG
+    from biomount.local import load, projections
+    url = "https://bioconductor.org/packages/airway/"
+    tables = {name: (work / name).read_text() for name in result["tables_sha256"]}
+    with policy.mount("offline"), patch.object(CONFIG, "data_dir", work / "registry"):
+        projections.save(rna.DATASET, [{**result, "_tables": tables}], "base", url)
+        params = {**spec, "sensitivity": {**spec["sensitivity"], "max_q": 0.01}}
+        changed = work / "threshold.json"
+        changed.write_bytes(json_bytes(params))
+        with patch.object(rna_stats, "differential", side_effect=AssertionError("a threshold change refitted an RNA model")):
+            counts = rna.install([changed], "threshold", url, reuse="base")["reuse"]
+        assert counts["reused_groups"] == {"differential": 1}
+        assert counts["reused_sensitivity_fits"] == {"edgeR": 5, "DESeq2": 4}
+        view, revised = projections.lookup(load(rna.DATASET, "threshold"), "airway", "RNA")
+        assert result["sensitivity"]["groups"]["bulk"]["fits"] == view["sensitivity"]["groups"]["bulk"]["fits"]
+    hits = Counter()
+    for name in ("methods.tsv", "leave-one-out.tsv"):
+        for row in public_check.rows(work / name):
+            if row["q_value"]:
+                hits[row["feature_id"]] += float(row["q_value"]) <= 0.01
+    for row in _rows(revised, "stability"):
+        assert int(row["passes"]) == hits[row["feature_id"]]
+    return {**counts, "checked_rows": result["expression"]["features"], "alternative_max_q": 0.01,
+            "all_ten_pass": sum(v == 10 for v in hits.values())}
+
+
+def _airway(path, work, check_reuse=False):
     public_check.airway(path, work)
     spec = json.loads((work / "study.json").read_bytes())
     spec["contrast"]["engine"] = "DESeq2"
@@ -166,7 +197,8 @@ def _airway(path, work):
                        for m in ("DESeq2", "edgeR"))
     if same_runtime:
         assert hashes == reference["fit_sha256"], "different native bytes, check R and runtime libraries"
-    return {**{k: v for k, v in group.items() if k != "fits"}, "fit_sha256": hashes,
+    reuse = {"threshold_check": _threshold(result, spec, work)} if check_reuse else {}
+    return {**{k: v for k, v in group.items() if k != "fits"}, "fit_sha256": hashes, **reuse,
             "matches_pinned_fits": hashes == reference["fit_sha256"], "same_engine_versions": same_runtime,
             "engines": {m: design["runtime"]["packages"] for m, design in result["sensitivity"]["designs"].items()}}
 
@@ -176,11 +208,14 @@ if __name__ == "__main__":
     parser.add_argument("--panel", type=Path, required=True)
     parser.add_argument("--small", type=Path, required=True)
     parser.add_argument("--airway", type=Path)
+    parser.add_argument("--check-reuse", action="store_true", help="verify all airway sensitivity fits at another cutoff")
     parser.add_argument("--work", type=Path, required=True)
     args = parser.parse_args()
+    if args.check_reuse and not args.airway:
+        parser.error("--check-reuse requires --airway")
     args.work.mkdir(mode=0o700, parents=True, exist_ok=False)
     checks = {"muscat": _small(args.small, args.work / "muscat"), "panel": _panel(args.panel, args.work / "panel")}
     if args.airway:
-        checks["airway"] = _airway(args.airway, args.work / "airway")
+        checks["airway"] = _airway(args.airway, args.work / "airway", args.check_reuse)
     (args.work / "results.json").write_bytes(json_bytes(checks))
     print(json.dumps(checks, indent=2))

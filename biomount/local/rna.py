@@ -329,6 +329,7 @@ def install(descriptors, release, url, reuse=None):
     meta = projections.install(DATASET, partial(project, reuse=cache), "study_identity", descriptors, release, url)
     if cache is not None:
         return {**meta, "reuse": {"release": reuse, "reused_groups": dict(cache.reused),
+                                  **({"reused_sensitivity_fits": dict(cache.reused_fits)} if cache.reused_fits else {}),
                                   "unadjusted_rows": dict(cache.unadjusted)}}
     return meta
 

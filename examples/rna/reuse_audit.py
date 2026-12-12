@@ -127,7 +127,7 @@ def run(work):
     descriptor = baseline / "study.json"
     descriptor.write_bytes(json_bytes(spec))
     reports = {}
-    groups, raw = Counter(), Counter()
+    groups, raw, fits, untested, attempted = Counter(), Counter(), Counter(), Counter(), Counter()
     with policy.mount("offline"):
         rna.install([descriptor], "base", URL)
         for name in CASES:
@@ -145,6 +145,7 @@ def run(work):
                 actual = {**record, "_tables": dict(tables)}
             groups.update(receipt["reused_groups"])
             raw.update(receipt["unadjusted_rows"])
+            fits.update(receipt.get("reused_sensitivity_fits", {}))
             views = full["_tables"].keys() | actual["_tables"].keys()
             reports[name] = {**receipt, "tables": len(views),
                              "different_tables": sorted(k for k in views if full["_tables"].get(k) != actual["_tables"].get(k)),
@@ -152,10 +153,14 @@ def run(work):
                              "untestable_groups": {k: sum(not g["tested"] for g in full[k]["groups"].values())
                                                    for k in ("differential", "sensitivity", "interactions", "enrichment",
                                                              "gsea", "interaction_gsea")}}
+            untested.update(reports[name]["untestable_groups"])
+            attempted.update({k: len(full[k]["groups"]) for k in reports[name]["untestable_groups"]})
     failed = [k for k, v in reports.items() if v["fresh_sha256"] != v["selective_sha256"]]
     result = {"format": "biomount.reuse-check.v1", "synthetic": True, "cases": len(reports),
               "tables": sum(r["tables"] for r in reports.values()), "reused_groups": dict(groups),
-              "unadjusted_rows": dict(raw), "mismatched_imports": failed, "results": reports}
+              "unadjusted_rows": dict(raw), "reused_sensitivity_fits": dict(fits),
+              "untestable_groups": dict(untested), "total_groups": dict(attempted),
+              "mismatched_imports": failed, "results": reports}
     (work / "results.json").write_bytes(json_bytes(result))
     if failed:
         raise ValueError(f"fresh and selective imports disagree in {failed}")

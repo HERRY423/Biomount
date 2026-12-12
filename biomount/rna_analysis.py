@@ -50,6 +50,7 @@ class Reuse:
     def __init__(self, dataset):
         self.dataset = dataset
         self.reused = Counter()
+        self.reused_fits = Counter()
         self.unadjusted = Counter()
         self._members = None
         self._ranges = {}
@@ -88,6 +89,8 @@ class Reuse:
 
     def rows(self, name, column, value):
         from .local.rna_index import Tables
+        if isinstance(column, str):
+            column, value = (column,), (value,)
         if isinstance(self.tables, Tables):
             yield from self.tables.group_rows(name, column, value)
             return
@@ -96,11 +99,12 @@ class Reuse:
         header = text[:text.index("\n")].split("\t")
         key = name, column
         if key not in self._ranges:
-            i, start = header.index(column), text.index("\n") + 1
+            indices, start = [header.index(k) for k in column], text.index("\n") + 1
             offsets = defaultdict(list)
             while start < len(text):
                 end = text.index("\n", start) + 1
-                group = text[start:end-1].split("\t", i + 1)[i]
+                tokens = text[start:end-1].split("\t", max(indices) + 1)
+                group = tuple(tokens[i] for i in indices)
                 ranges = offsets[group]
                 if ranges and ranges[-1][1] == start:
                     ranges[-1][1] = end
