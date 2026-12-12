@@ -13,7 +13,7 @@ from .observations import ROW_COLUMNS, ROW_PREFIXES, SPATIAL_FIELDS, row_selecti
 from .projects import WINDOWS_DEVICES, json_bytes
 from .readset import ReadSet, claim_id
 from .recheck import _safe_output
-from .snapshots import digest
+from .snapshots import digest, safe_path
 from .storage import atomic_json
 from .workspace import Workspace
 
@@ -445,7 +445,7 @@ def _observations(current, report, chosen):
     return observations
 
 
-def extract(workspace, value, step, parents_dir=None):
+def expected_results(workspace, value, targets):
     ident = value.get("plan_id")
     if (value.get("format") != PLAN or value.get("workspace_id") != workspace.id
             or value.get("contains_sample_data") is not workspace.manifest["contains_sample_data"]
@@ -453,31 +453,52 @@ def extract(workspace, value, step, parents_dir=None):
             or value.get("planner_sha256") != execution.implementation().software_sha256
             or digest(json_bytes({k: v for k, v in value.items() if k != "plan_id"})) != ident):
         raise ValueError("plan does not match this workspace or implementation")
-    chosen = value["steps"][_step_id(step)]
-    if chosen["action"] != "rerun":
-        raise ValueError("only rerun steps may emit a new evidence result")
+    steps, required = value["steps"], set()
+    pending = list(targets)
+    while pending:
+        name = _step_id(pending.pop())
+        if name in required:
+            continue
+        if name not in steps or steps[name]["action"] != "rerun":
+            raise ValueError("only rerun steps may emit a new evidence result")
+        required.add(name)
+        for parent in steps[name]["after"]:
+            action = steps[parent]["action"]
+            if action == "rerun":
+                pending.append(parent)
+            elif action != "reuse":
+                raise ValueError("rerun step depends on a blocked step")
+    edges = {k: [p for p in steps[k]["after"] if p in required] for k in sorted(required)}
+    order = TopologicalSorter(edges).static_order()
     report = json.loads(workspace.read("diff/drift.json")[1])
     current = workspace.snapshots["current"]
-    parents = {}
-    for name in chosen["after"]:
-        if value["steps"][name]["action"] == "rerun":
-            if parents_dir is None:
-                raise ValueError("rerun dependencies require --parents-dir with their completed results")
-            parent = json.loads((parents_dir / (_step_id(name) + ".json")).read_bytes())
-            if (parent.get("observations") != _observations(current, report, value["steps"][name])
-                    or parent.get("format") != "biomount.workflow-result.v1" or parent.get("plan_id") != ident
-                    or parent.get("contains_sample_data") is not report["contains_sample_data"]
-                    or parent.get("step") != name or parent.get("snapshot_id") != current.id):
-                raise ValueError("parent result does not belong to this plan and step")
-            parents[name] = digest(json_bytes(parent))
-    return {"format": "biomount.workflow-result.v1", "snapshot_id": current.id, "plan_id": ident,
-            "contains_sample_data": report["contains_sample_data"],
-            "step": step, "parent_results_sha256": parents, "observations": _observations(current, report, chosen)}
+    results = {}
+    for name in order:
+        parents = {parent: digest(json_bytes(results[parent])) for parent in edges[name]}
+        results[name] = {"format": "biomount.workflow-result.v1", "snapshot_id": current.id, "plan_id": ident,
+                         "contains_sample_data": report["contains_sample_data"], "step": name,
+                         "parent_results_sha256": parents, "observations": _observations(current, report, steps[name])}
+    return results
+
+
+def extract(workspace, value, step, parents_dir=None):
+    # Check the entire rerun ancestry. A valid immediate result alone cannot certify its parent hashes.
+    results = expected_results(workspace, value, [step])
+    result = results.pop(step)
+    for name, expected in results.items():
+        if parents_dir is None:
+            raise ValueError("rerun dependencies require --parents-dir with their completed results")
+        path = safe_path(Path(parents_dir).resolve(), name + ".json")
+        if json_bytes(json.loads(path.read_bytes())) != json_bytes(expected):
+            raise ValueError("parent result does not belong to this plan and step")
+    return result
 
 
 def command(argv):
     parser = argparse.ArgumentParser(prog="biomount workflow")
     sub = parser.add_subparsers(dest="verb", required=True)
+    from . import workflow_runs
+    workflow_runs.options(sub)
     make = sub.add_parser("plan")
     make.add_argument("--dependencies", type=Path, required=True)
     make.add_argument("--read-set", type=Path)
@@ -492,6 +513,8 @@ def command(argv):
         if p is make:
             dest.add_argument("--outdir", type=Path, help="write <plan_id>/plan.json under this directory")
     args = parser.parse_args(argv)
+    if args.verb in ("capture", "verify-run"):
+        return workflow_runs.command(args)
     workspace = Workspace(args.workspace)
     if args.verb == "plan":
         value = plan(workspace, json.loads(args.dependencies.read_bytes()), args.read_set)

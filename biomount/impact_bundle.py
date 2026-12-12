@@ -19,7 +19,7 @@ def _outputs(reg):
     return {path: sha for step in reg["bindings"].values() for path, sha in step["outputs"].items()}
 
 
-def _index(result, artifacts):
+def _index(result, artifacts, runs):
     lines = ["# 研究证据移交包", "",
              "本包保存登记基线、选中证据、版本事件及每次比较的结果。请在本地复核后再使用。", "",
              "[起始快照](baseline/evidence.json) · [版本记录](journal.json) · [登记依赖](registration.json)", "",
@@ -32,6 +32,8 @@ def _index(result, artifacts):
         path = Path(item["directory"]).name
         lines.append(f'- [第 {item["sequence"]} 次切换](events/{path}/README.md) · {review._md(item["dataset"])}'
                      f' · {item["affected_claims"]} 条结论和 {item["affected_outputs"]} 个产物待处理')
+        for ident in sorted(k for k, v in runs.items() if v == item["impact_id"]):
+            lines.append(f'  - [执行步骤](runs/{ident}/steps.tsv) · [运行回执与退出码](runs/{ident}/run.json)')
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -49,7 +51,17 @@ def _resources(root, reg, result):
             yield f"events/{dest.name}/{name}", view.read(name)[1]
 
 
-def export(name, out, include_artifacts=False):
+def _run(path, result):
+    from . import workflow_runs
+    receipt = impact._open(safe_path(path, "run.json"), workflow_runs.FORMAT)
+    match = next((item for item in result["events"] if item["impact_id"] == receipt["impact_id"]), None)
+    if not match:
+        raise ValueError("run does not belong to an exported impact event")
+    view = impact.ImpactView(match["directory"])
+    return workflow_runs.verify(view.inner, path, expect=receipt["id"])
+
+
+def export(name, out, include_artifacts=False, run=()):
     root = impact._tracker(name)
     out = Path(out)
     if out.is_symlink() or out.exists():
@@ -87,17 +99,27 @@ def export(name, out, include_artifacts=False):
                 if impact._file(external, path) != expected:
                     raise ValueError("external artifact differs from the registered baseline")
                 write("artifacts/" + path, safe_path(external, path).read_bytes())
+        runs = {}
+        for source in run:
+            source = Path(source).resolve()
+            record = _run(source, result)
+            ident = record["id"]
+            if ident in runs:
+                raise ValueError("duplicate workflow run")
+            runs[ident] = record["impact_id"]
+            for path in ("run.json", *record["files"]):
+                write(f"runs/{ident}/{path}", safe_path(source, path).read_bytes())
         write("journal.json", json_bytes(history))
-        write("README.md", _index(result, outputs))
+        write("README.md", _index(result, outputs, runs))
         bundle = impact._seal({"format": FORMAT, "files": files, "subscription": reg["id"], "head": result["head"],
-                               "contains_sample_data": result["contains_sample_data"], "artifacts": outputs})
+                               "contains_sample_data": result["contains_sample_data"], "artifacts": outputs, "runs": runs})
         atomic_json(stage / "bundle.json", bundle)
         verify(stage, expect=bundle["id"])
         if out.exists() or out.is_symlink():
             raise ValueError("bundle destination already exists")
         stage.rename(out)
     return {"directory": str(out), "bundle_id": bundle["id"], "head": result["head"], "events": len(result["events"]),
-            "files": len(files), "artifacts": len(outputs), "contains_sample_data": result["contains_sample_data"]}
+            "files": len(files), "artifacts": len(outputs), "runs": runs, "contains_sample_data": result["contains_sample_data"]}
 
 
 def verify(directory, expect=None):
@@ -132,11 +154,17 @@ def verify(directory, expect=None):
     for path, sha in artifacts.items():
         if files.get("artifacts/" + path) != sha:
             raise ValueError("bundle artifact differs from the registered baseline")
+    runs = bundle.get("runs", {})
     if (bundle["contains_sample_data"] != result["contains_sample_data"]
-            or files["README.md"] != digest(_index(result, artifacts))):
+            or files["README.md"] != digest(_index(result, artifacts, runs))):
         raise ValueError("bundle index or privacy marker mismatch")
     allowed = {"README.md", "journal.json"} | {"artifacts/" + p for p in artifacts}
+    for ident, event_id in runs.items():
+        record = _run(safe_path(root, f"runs/{ident}"), result)
+        if record["id"] != ident or record["impact_id"] != event_id:
+            raise ValueError("run digest or linked event mismatch")
+        allowed.update(f"runs/{ident}/{p}" for p in ("run.json", *record["files"]))
     allowed.update(path for path, _ in _resources(root, reg, result))
     if files.keys() != allowed:
         raise ValueError("unexpected files in impact bundle")
-    return {**result, "bundle_id": bundle["id"], "artifacts": len(artifacts), "files": len(files)}
+    return {**result, "bundle_id": bundle["id"], "artifacts": len(artifacts), "files": len(files), "runs": runs}

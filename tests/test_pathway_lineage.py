@@ -255,3 +255,87 @@ def test_unrelated_event_preserves_pending_candidate_identical_to_fresh_freeze(s
                            local.updates.current()[1], candidate=True)
     assert fresh.id == second.inner.snapshots["current"].id
     assert second.manifest["event_material"] == 0 and second.manifest["tracking"] == first.manifest["tracking"]
+
+
+def test_returned_outputs_bound_to_exact_event_and_portable_receipt(study, tmp_path):
+    from biomount import impact_bundle, workflow_runs
+    root, _ = study
+    register(study)
+    install(root)
+    view = event()
+    value = plan(view)
+    proof = tmp_path / "return"
+    results = proof / "steps"
+    results.mkdir(parents=True)
+    for group in value["execution_groups"]:
+        for key in group:
+            save(results / (key + ".json"), workflow.extract(view.inner, value, key, results))
+    program = proof / "render.py"
+    program.write_text("# synthetic producer\n")
+    (proof / "figure-2a.svg").write_text("<svg/>")
+    args = dict(plan=view.root / "plan.json", steps_dir=results, engine="fixture", engine_version="1.0", program=program)
+    run = tmp_path / "receipt"
+    info = workflow_runs.capture(view.inner, out=run, **args, artifact=["figure=figure-2a.svg"], artifacts_root=proof)
+    assert info["impact_id"] == view.id
+    assert info["summary"] == {"reuse": 4, "outputs_checked": 1, "evidence_checked": 3}
+    assert info["steps"]["figure"]["outputs"]["figure-2a.svg"] == snapshots.digest(b"<svg/>")
+    assert workflow_runs.verify(view.inner, run, info["id"], program)["id"] == info["id"]
+    program.write_text("# another version\n")
+    with pytest.raises(ValueError, match="program_sha256"):
+        workflow_runs.verify(view.inner, run, program=program)
+    package = tmp_path / "offline"
+    exported = impact_bundle.export("demo", package, include_artifacts=True, run=[run])
+    assert exported["runs"] == {info["id"]: view.id}
+    (run / "outputs/figure/figure-2a.svg").write_bytes(b"altered")
+    with pytest.raises(ValueError, match="output digests"):
+        workflow_runs.verify(view.inner, run)
+    # The new output is independently copied, the registered artifact remains untouched.
+    assert (package / "artifacts/figure-2a.svg").read_text() == "registered graphic"
+    assert impact_bundle.verify(package, exported["bundle_id"])["runs"] == exported["runs"]
+    (package / "runs" / info["id"] / "steps/primary.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="digest"):
+        impact_bundle.verify(package)
+    with pytest.raises(ValueError, match="unbound artifact"):
+        workflow_runs.capture(view.inner, out=tmp_path / "unbound", **args, artifact=["primary=figure-2a.svg"], artifacts_root=proof)
+    (results / "primary.json").unlink()
+    with pytest.raises(ValueError, match="missing expected"):
+        workflow_runs.capture(view.inner, out=tmp_path / "incomplete", **args)
+    with pytest.raises(ValueError, match="log digest"):
+        workflow_runs.capture(view.inner, out=tmp_path / "broken", exit_code=1, **args)
+    log = proof / "engine.log"
+    log.write_text("interrupted")
+    failed = workflow_runs.capture(view.inner, out=tmp_path / "failed", exit_code=1, log=log, **args)
+    assert failed["summary"]["not_returned"] == 1 and failed["runtime"]["exit_code"] == 1
+    assert not (tmp_path / "failed" / "engine.log").exists()
+    assert workflow_runs.verify(view.inner, tmp_path / "failed", log=log) == failed
+
+
+def test_run_rejects_resealed_wrong_plan_and_forged_ancestors(study, tmp_path):
+    from biomount import workflow_runs
+    root, _ = study
+    register(study)
+    install(root)
+    view = event()
+    spec = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "source", "depends": [{"record": RECORD, "field": "rna.gsea"}]},
+        {"id": "child", "after": ["source"]}, {"id": "grandchild", "after": ["child"]}]}
+    result = workflow.plan(view.inner, spec)
+    save(tmp_path / "graph.json", spec)
+    output = tmp_path / "returned"
+    output.mkdir()
+    save(output / "source.json", workflow.extract(view.inner, result, "source"))
+    child = workflow.extract(view.inner, result, "child", output)
+    save(output / "child.json", {**child, "parent_results_sha256": {"source": "0" * 64}})
+    with pytest.raises(ValueError, match="parent result"):
+        workflow.extract(view.inner, result, "grandchild", output)
+    save(output / "child.json", child)
+    save(output / "grandchild.json", workflow.extract(view.inner, result, "grandchild", output))
+    result["steps"]["source"]["action"] = "reuse"
+    result.pop("plan_id")
+    result["plan_id"] = snapshots.digest(json_bytes(result))
+    save(tmp_path / "bad.json", result)
+    with pytest.raises(ValueError, match="submitted plan"):
+        workflow_runs.capture(view.inner, out=tmp_path / "not-written", steps_dir=output, engine="mock",
+                              engine_version="1.0", program=__file__, dependencies=tmp_path / "graph.json",
+                              plan=tmp_path / "bad.json")
+    assert not (tmp_path / "not-written").exists()

@@ -476,6 +476,7 @@ def command(argv):
     export.add_argument("--name", required=True)
     export.add_argument("--out", type=Path, required=True)
     export.add_argument("--include-artifacts", action="store_true", help="also copy verified external baseline output files")
+    export.add_argument("--run", action="append", type=Path, default=[], help="include this verified event run and its outputs")
     trace = sub.add_parser("trace")
     trace.add_argument("--name", required=True)
     filt = trace.add_mutually_exclusive_group()
