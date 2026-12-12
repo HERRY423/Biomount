@@ -1,5 +1,9 @@
 # biomount：把生物数据库挂成一个文件系统
 
+[English quickstart](README.en.md) · [从更新追到结论和图表](docs/research-updates.md) · [跨机构签名与离线验签](docs/verified-handoff.md)
+
+先看三件事。`freeze` 固定当时的证据，`evidence cite` 把已送达的字段关联到结论，`impact trace` 找出一次发布后哪些图表和结论需要复核。可以直接读取目录中的文件，也可以用 mcpfs 挂载。
+
 `biomount` 是一个 MCP server，专门为 [openai/mcpfs](https://github.com/openai/mcpfs) 设计。用 mcpfs 挂载以后：
 
 - 每个数据库查询都变成一条 shell 命令，例如 `~/bio/tools/gene_lookup --gene TP53`；
@@ -459,6 +463,8 @@ ls ~/mcp/wide/tools
 ```
 
 受限模式覆盖整个挂载点。项目隐私级别、`sample_derived`、环境和命令行中最严格的模式生效，快照按离线处理。默认拒绝添加未受治理的同伴，包括远程 HTTP 服务。使用 `--govern-peers` 或在本地 stdio 声明中设置 `managed = true` 时，代理要求主机实际支持 `unshare -Urn`，以清理后的环境启动可信本地程序。代理放行协议发现、同伴枚举的固定资源读取和已列出的无参工具。带自由参数的工具、模板 URI 和客户端回调会被拦截。允许与拒绝的请求决定进入同一份 HMAC 台账。网络命名空间隔离 IP，本地程序仍拥有运行账户的文件权限。
+
+若要在受限挂载中查询公开标识，参见[BioMCP 受控查询](docs/verified-handoff.md#managed-biomcp)。`--biomcp-public` 仅适用于显式启用治理的 `--with-biomcp` 和允许公开标识的活动项目。可按项目内的已核实基因符号执行 `get`、`search`，按项目内的标准 UniProt 编号执行 `get`。离线模式、样本衍生的基因或蛋白列表、自由文本和任意命令不会获得此权限。
 
 只有显式指定 `--unsafe-unmanaged-peers` 才允许受限挂载使用未治理的服务。此时同伴调用越过策略和审计，HTTP 同伴可以外发数据。离线模式仍会在主机支持时隔离这些 stdio 进程的 IP 网络，启动诊断显示每个例外的实际状态。
 

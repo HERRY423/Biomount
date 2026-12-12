@@ -192,5 +192,16 @@ python -m biomount impact verify --bundle "$work/portable" --expect "$bundle"
 
 - 独立的双快照工作区需提供 `--dependencies` 和所用的 `--read-set`。事件内的工作区直接核对已封存计划。`--run` 可重复指定，仅接受与包内某一事件绑定的回执。导出默认不复制外部文件。加 `--include-artifacts` 时，登记原件必须仍与基线一致。新图与旧图分别保存。
 - `evidence_checked` 表示已核对证据步骤，`outputs_checked` 表示还核对并收录了该步声明的全部产物。`--exit-code` 记录调用者报告的退出状态。失败时须提供 `--log`，可保留已完成的步骤，未返回步骤标注 `not_returned`。程序和日志仅存摘要，可另传 `--container-sha256`。回执无法独立证明程序确实按声明执行，研究者仍需判读结果。
-- 同一订阅或单个移交包内，支持硬链接的 POSIX 文件系统会共享至少 4096 字节且摘要一致的只读文件。不能建立硬链接时回退到独立副本。保留不同事件的完整路径。共享文件不提供独立备份，须另行保存受保护副本。
+- 同一订阅、单个独立工作区或单个移交包内，支持硬链接的 POSIX 文件系统会共享至少 4096 字节且摘要一致的只读文件。不能建立硬链接时回退到独立副本。保留不同事件的完整路径。共享文件不提供独立备份，须另行保存受保护副本。
 - 将 `bundle_id` 从可信的独立渠道交给接收方。接收方使用相同 Biomount 实现，运行 `biomount impact verify --bundle DIR --expect DIGEST`。核验不读取原登记库、不重新下载数据、不重跑 R 或工作流。包内有选中的证据、研究投影和历史比较，原始计数对象、数据库全量发布和运行环境仍须另行按许可归档。旧版含外部绝对路径的订阅应保留原件，按匹配的 `--snapshot` 和 `--since` 新建登记后再移交。
+
+## 移交前核对结论
+
+示例会分别为 `figure-2a` 和 `exploratory` 引用同一个 q 值，再检查两个阈值声明是否都有完整送达的引用。单独运行 `verify-reads` 只核对已有记录，加入 `--require-claims-from` 后也会检查步骤的 `claims` 和依赖的 `claim`。空声明文件、缺失引用、未完整送达或标为不受支持的必需模型引用均会返回非零状态。仅检查一项时可用 `--require-claim figure-2a`，可重复指定。
+
+~~~bash
+python -m biomount evidence verify-reads --snapshot "$run/handoff/baseline" \
+  --read-set "$run/reads.json" --require-claims-from "$run/inputs/dependencies.json"
+~~~
+
+该检查约束已登记结论的引用覆盖范围，无法发现未登记的文稿断言，也不能代替统计解释或人工复核。跨机构移交时，另见[发布者签名和可信时间戳](verified-handoff.md)。
