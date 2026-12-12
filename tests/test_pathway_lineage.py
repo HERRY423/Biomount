@@ -146,6 +146,30 @@ def test_blocked_release_never_justifies_reuse(study):
     assert event().manifest["actions"] == {"reuse": 8}
 
 
+def test_unresolved_annotation_does_not_invalidate_stability_or_interaction(study):
+    root, spec = study
+    spec["sensitivity"] = {"leave_one_donor_out": True}
+    spec["interactions"] = {"pairs": [{"id": "a-b", "left": "Alpha", "right": "Beta"}], "gsea": True}
+    register(study)
+    install(root, complete=False)
+    result = event()
+    deps = {
+        "stability": {"field": "rna.sensitivity", "cell_type": "Alpha"},
+        "passes": {"field": "rna.sensitivity", "row": {"cell_type": "Alpha", "feature_id": "f01"},
+                   "column": "passes"},
+        "gene": {"field": "rna.interactions", "row": {"comparison": "a-b", "feature_id": "f01"},
+                 "column": "q_value"},
+        "pathway": {"field": "rna.interaction_gsea", "row": {"comparison": "a-b", "pathway": TERM},
+                    "column": "q_value"},
+    }
+    graph = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": name, "depends": [{"record": RECORD, **dep}]} for name, dep in deps.items()
+    ]}
+    steps = workflow.plan(result.inner, graph)["steps"]
+    assert {k: v["action"] for k, v in steps.items()} == {
+        "stability": "reuse", "passes": "reuse", "gene": "reuse", "pathway": "review"}
+
+
 def test_register_with_older_tracked_sources_immediately_shows_pending(study):
     from biomount import workspace
     root, _ = study

@@ -109,6 +109,7 @@ def _pathway(snapshot, path, record, field, cell, name):
 
 
 RNA_GROUPS = ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity")
+PATHWAY_RESULTS = ("rna.gene_sets", "rna.gsea", "rna.enrichment", "rna.interaction_gsea")
 GROUP_GAPS = ("RNA comparison coverage differs between groups", "different cell vocabulary or assignments")
 
 
@@ -124,7 +125,7 @@ def _comparable(a, b, cell, field, left, right, path, now):
     """Never relax an assay, study, vocabulary, model or within-cell coverage guard."""
     if any(a.get(k) != b.get(k) for k in ("study_identity", "assay", "reference", "pipeline_version", "design")):
         return False
-    if field != "rna.differential" and any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+    if field in PATHWAY_RESULTS and any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
         return False
     for r in (a, b):
         for kind in {"differential", field[4:]}:
@@ -286,7 +287,7 @@ class Comparison:
         if now is None:
             return {**result, "reason": "current evidence unavailable"}
         result["current_record"] = ref
-        if dep["field"] in ("rna.gene_sets", "rna.gsea", "rna.enrichment", "rna.interaction_gsea"):
+        if dep["field"] in PATHWAY_RESULTS:
             from .local import PATHWAY_DATASETS
             versions = [s.manifest.get("release_lock", {}).get("datasets", {}) for s in (self.baseline, self.current)]
             if any(versions[0].get(k) != versions[1].get(k) for k in PATHWAY_DATASETS):

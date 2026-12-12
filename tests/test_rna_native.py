@@ -245,10 +245,7 @@ if (inherits(a[["RNA"]], "Assay5")) {
             rna.project(spec, root)
 
 
-@pytest.mark.parametrize("engine", ["edgeR", "DESeq2"])
-def test_native_donor_models_with_batch(study, engine):
-    native(engine)
-    root, spec = study
+def _batch_fixture(root, spec):
     rng = random.Random(72001)
     path = root / "cells-counts.tsv"
     with path.open("a") as out:
@@ -259,8 +256,17 @@ def test_native_donor_models_with_batch(study, engine):
     samples = root / "samples.tsv"
     samples.write_text("\n".join(r + "\t" + ("batch" if not i else str(i % 2))
                                  for i, r in enumerate(samples.read_text().splitlines())) + "\n")
-    spec["contrast"].update(engine=engine, adjust_batch=True)
+    spec["contrast"].update(adjust_batch=True)
     spec["qc"]["min_cells"] = 2
+    return samples
+
+
+@pytest.mark.parametrize("engine", ["edgeR", "DESeq2"])
+def test_native_donor_models_with_batch(study, engine):
+    native(engine)
+    root, spec = study
+    samples = _batch_fixture(root, spec)
+    spec["contrast"]["engine"] = engine
     result = rna.project(spec, root)
     alpha = result["differential"]["groups"]["Alpha"]
     assert alpha["tested"] >= 300 and alpha["formula"] == "~ batch + arm"
@@ -275,6 +281,35 @@ def test_native_donor_models_with_batch(study, engine):
         samples.write_text("\n".join(r.rsplit("\t", 1)[0] + "\t" + ("batch" if not i else str(int(i > 5)))
                                      for i, r in enumerate(samples.read_text().splitlines())) + "\n")
         assert rna.project(spec, root)["differential"]["groups"]["Alpha"]["status"] == "confounded_design"
+
+
+def test_native_engine_change_requires_new_fit_and_review_even_with_same_decision(study):
+    native("DESeq2")
+    native("edgeR")
+    root, spec = study
+    _batch_fixture(root, spec)
+    spec["contrast"]["engine"] = "DESeq2"
+    install(root, spec)
+    before = snapshot(root)
+    spec["contrast"]["engine"] = "edgeR"
+    reuse = install(root, spec, release="two", reuse="one")["reuse"]
+    assert not reuse["reused_groups"] and not reuse["unadjusted_rows"]
+    after = snapshot(root)
+    record = "transcriptome/cells-demo/record.json"
+    for side in (before, after):
+        table = side / record.replace("record.json", "differential.tsv")
+        rows = csv.DictReader(table.read_text().splitlines(), delimiter="\t")
+        row = next(r for r in rows if r["cell_type"] == "Alpha" and r["feature_id"] == "f01")
+        assert row["status"] == "tested" and float(row["log2_fold_change"]) > 0
+    view = workspace.Workspace(root / "view", workspace.build(before, after, root / "view"))
+    graph = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "direction", "depends": [{"record": record, "field": "rna.differential",
+            "row": {"cell_type": "Alpha", "feature_id": "f01"},
+            "predicate": {"op": "gt", "column": "log2_fold_change", "value": 0}}]},
+        {"id": "pathways", "depends": [{"record": record, "field": "rna.gsea", "cell_type": "Alpha"}]},
+        {"id": "figure", "after": ["direction"]},
+    ]}
+    assert {v["action"] for v in workflow.plan(view, graph)["steps"].values()} == {"review"}
 
 
 def test_specific_pathway_tracks_adjusted_probability_and_members(study):
