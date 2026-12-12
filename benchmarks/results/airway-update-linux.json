@@ -1,0 +1,232 @@
+{
+  "assignment": "72 x 128 feature IDs, seed 24613. Use 64 groups per release.",
+  "changes": {
+    "enrichment.tsv": {
+      "added": 8,
+      "common_modified_members": 8,
+      "removed": 8,
+      "total": 128,
+      "unchanged_members": 112,
+      "unchanged_members_different_q": 74,
+      "unchanged_members_same_p": 112
+    },
+    "gsea.tsv": {
+      "added": 4,
+      "common_modified_members": 4,
+      "removed": 4,
+      "total": 64,
+      "unchanged_members": 56,
+      "unchanged_members_different_q": 42,
+      "unchanged_members_same_p": 56
+    }
+  },
+  "fit_results_sha256": [
+    "c032296f333a5120c3eeec9905e00ecf3c66dbfaa4143153e6f7063f174d500b",
+    "17b8875b419f93111be55ed3acbbb018414318d161f4144932bf52c16c8af3d2",
+    "61515046eec1b7ed03e762d9877774939041987228589a763a52afcde93df1ba",
+    "3eeb98fb7d1f2698e15d109397523e5c397f25f775e75bb0d2503bec13407509",
+    "a7860e7b02f49b3cf0b162d36318547016bce7acb84bdfe66f670d3c95859cce",
+    "b3cb9842cfec478e136e5de9e8af611a7a72eef94389e5b781d23ac148b87786",
+    "9bca82998af7676882932755b6387ab19d84f81a4a94ab962d612463abef1454",
+    "d9194865267ad9d43b2d9e8f43f1fe5126c05d07b2e69382bc607ef94bff5093",
+    "b76e389480fa40f96dff7daf434c38d192028077252eeb1e41cc383da6ab1d99",
+    "57444b555a8a5b76ed0bcbf6b3ba1642930d48a357c3d5f7274d9538efa14a8b"
+  ],
+  "fits": 10,
+  "fresh_vs_adopted": {
+    "adopted_sha256": "3f6fb30ba525374c880a97ed898a64c8d21328c87c4215725f59f6965752dcfe",
+    "all_source_bytes_equal": true,
+    "bytes": 110748555,
+    "fresh_sha256": "3f6fb30ba525374c880a97ed898a64c8d21328c87c4215725f59f6965752dcfe",
+    "table_sha256": {
+      "background.tsv": "1c27ee456a9a2c3eeabef1cc4bea4ce1897588bbd555341a630411cd5a366b24",
+      "cells.tsv": "2b3ff69b67bec4d5c8473e787820508c115935f988bcf9b2182a6bd3d00966f8",
+      "counts.tsv": "c598b95a2f9d4bb987ad940f6bb39908b07861518c8f75c5c1b745fa9a377d45",
+      "differential.svg": "081117da57d7cba99d9edde1d849738aa5473e2a2daafa06e4cff6617c18c4c7",
+      "differential.tsv": "c032296f333a5120c3eeec9905e00ecf3c66dbfaa4143153e6f7063f174d500b",
+      "enrichment.svg": "045f7b296eb53e9d13bf37b1eb72a897c8d25add55e44f3d05480b405994bdd4",
+      "enrichment.tsv": "d6fd5bde43b54879773c4ce5b54b35d3cee3b36fddc9e72ebcba7eb0e4c4fb4c",
+      "features.tsv": "2b6866a164d843b7142a4ff19d8fcd3a92a29a4510e28656a3284cf7c136e9b4",
+      "gene_sets.tsv": "22c73e27b5cf8b328e1262c94e8279071c43a489549a1265ec183ca007ae14d5",
+      "gsea.svg": "a487200462bd36a5bf688f82d4bf016a526b3c829cad055990b2440ab51fd03a",
+      "gsea.tsv": "4a22d8d326bb75f120853cbe96ebee39191286ea6ba02cb0651a0bd536385df1",
+      "leave-one-out.tsv": "ce362dd9621b9316c127e133dac69ea1d938caaf1c874242704ae97d1bcf33b8",
+      "libraries.tsv": "f5af0d29aa23e2e796121349482fe89dff6d8e18be7934effdb4dcef7da1035a",
+      "members.tsv": "44fa21d1d05b79c52ced57ab5486b86844102d004a881dd9561501263a400f52",
+      "methods.tsv": "13a7950e44d11fcd053d03ed1564c12cc300012cdcc3abfd74385133a8944fb0",
+      "pathways.gmt": "28112d9e6f1a89dc7673553a9907fedf24322cd1c16792704263c290f32b89de",
+      "qc.svg": "b394889725acf3b6083c59d76a9eedc73ba60052c097588b2ad1886e4ac3d144",
+      "ranks.tsv": "0a0c722799265f0dc8247ba0da188fa4152985452a6e6f866739c0770aeaff06",
+      "recipe.json": "057387527f247c1d1488141fcbff57860b58ff1b1695d3eb2b76b9b491d5c3f2",
+      "samples.tsv": "8e8beae49d4e790c9285d30fb0c31d3af4af6030355caa4a009cb913598bafa7",
+      "stability.tsv": "15577aa6282adf0240c7eb5dfeccf77bc6b6d6b44e0692e0e5f90728142530d0",
+      "summary.md": "bfd1e66fb3606ec56a9d00cc1440b7e6006c022a6c1533bdc59d3031f9ba5954"
+    },
+    "view_count": 22
+  },
+  "input_sha256": "98d05e82867ae4bed92295eb8863ab6c1aa694876f2b29b455c30a559f801cd0",
+  "matches_pinned_fits": true,
+  "nulls": {
+    "distinct_sizes": 23,
+    "draws_per_size": 999,
+    "seed": 17
+  },
+  "original_to_adopted": {
+    "changed_views": [
+      "enrichment.svg",
+      "enrichment.tsv",
+      "gene_sets.tsv",
+      "gsea.svg",
+      "gsea.tsv",
+      "members.tsv",
+      "pathways.gmt",
+      "recipe.json",
+      "summary.md"
+    ],
+    "identical_views": [
+      "background.tsv",
+      "cells.tsv",
+      "counts.tsv",
+      "differential.svg",
+      "differential.tsv",
+      "features.tsv",
+      "leave-one-out.tsv",
+      "libraries.tsv",
+      "methods.tsv",
+      "qc.svg",
+      "ranks.tsv",
+      "samples.tsv",
+      "stability.tsv"
+    ]
+  },
+  "reference": {
+    "a": {
+      "enrichment.tsv": {
+        "max_absolute_error": {
+          "p_value": 3.3306690738754696e-16,
+          "q_value": 1.6653345369377348e-16
+        },
+        "tested": 128
+      },
+      "gsea.tsv": {
+        "max_absolute_error": {
+          "es": 1.0441647546599597e-13,
+          "nes": 2.395861287141088e-13,
+          "p_value": 0.0,
+          "q_value": 1.1102230246251565e-16
+        },
+        "tested": 64
+      }
+    },
+    "b": {
+      "enrichment.tsv": {
+        "max_absolute_error": {
+          "p_value": 3.885780586188048e-16,
+          "q_value": 1.6653345369377348e-16
+        },
+        "tested": 128
+      },
+      "gsea.tsv": {
+        "max_absolute_error": {
+          "es": 1.0441647546599597e-13,
+          "nes": 2.395861287141088e-13,
+          "p_value": 0.0,
+          "q_value": 0.0
+        },
+        "tested": 64
+      }
+    }
+  },
+  "registered_events": [
+    {
+      "actions": {
+        "differential": "reuse",
+        "enrichment": "rerun",
+        "gsea": "rerun",
+        "retained": "reuse",
+        "sensitivity": "reuse",
+        "updated": "rerun",
+        "withdrawn": "review"
+      },
+      "audit": {
+        "checked_vs_baseline": {
+          "members": 2048,
+          "statistics": 152
+        },
+        "checked_vs_previous": {
+          "members": 2048,
+          "statistics": 152
+        },
+        "claims": {
+          "retained-test": "reuse",
+          "updated-test": "reassess",
+          "withdrawn-test": "review"
+        }
+      },
+      "different_views_from_adopted": [
+        "summary.md"
+      ],
+      "status": "candidate"
+    },
+    {
+      "actions": {
+        "differential": "reuse",
+        "enrichment": "rerun",
+        "gsea": "rerun",
+        "retained": "reuse",
+        "sensitivity": "reuse",
+        "updated": "rerun",
+        "withdrawn": "review"
+      },
+      "audit": {
+        "checked_vs_baseline": {
+          "members": 2048,
+          "statistics": 152
+        },
+        "checked_vs_previous": {
+          "members": 0,
+          "statistics": 0
+        },
+        "claims": {
+          "retained-test": "reuse",
+          "updated-test": "reassess",
+          "withdrawn-test": "review"
+        }
+      },
+      "different_views_from_adopted": [],
+      "status": "accepted"
+    }
+  ],
+  "scope": "Controlled synthetic labels on public GSE52778 expression. No biological interpretation.",
+  "study": {
+    "contrasts": 1,
+    "donors": 4,
+    "features": 63677,
+    "paired": true
+  },
+  "version": {
+    "engines": {
+      "DESeq2": {
+        "BiocGenerics": "0.52.0",
+        "BiocParallel": "1.40.0",
+        "DESeq2": "1.46.0",
+        "Matrix": "1.7.3",
+        "R": "4.5.0",
+        "S4Vectors": "0.44.0",
+        "SummarizedExperiment": "1.36.0",
+        "locfit": "1.5.9.12",
+        "matrixStats": "1.5.0",
+        "platform": "x86_64-pc-linux-gnu"
+      },
+      "edgeR": {
+        "R": "4.5.0",
+        "edgeR": "4.4.2",
+        "limma": "3.62.2",
+        "locfit": "1.5.9.12",
+        "platform": "x86_64-pc-linux-gnu"
+      }
+    },
+    "numpy": "2.3.5",
+    "scipy": "1.17.0"
+  }
+}

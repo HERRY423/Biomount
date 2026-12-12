@@ -14,6 +14,25 @@ cat "$work/audit/results.json"
 
 这组对照共 30 种更改、660 张表，使用合成数据及置换方法。它能检查结果是否等于相同算法的完整运行。另见[来源变更和六次切换](../../docs/research-updates.md)及[原生模型对照](README.md#公开数据交叉核验)。
 
+## 用公开表达计数核对注释更新
+
+[联合测试](airway_update.py)只需下表中的 `airway.RData`。使用本地安装的 Biomount、NumPy、SciPy ≥ 1.11、`rdata==1.1.0`、pandas，以及带 DESeq2 和 edgeR 的 R 环境。两个独立登记库会保存计数、留一结果和事件快照。运行时间主要取决于两套各 10 次的原生拟合。
+
+~~~bash
+work=$(mktemp -d)
+export BIOMOUNT_MODE=offline
+python examples/rna/airway_update.py --airway /path/to/airway.RData --work "$work/update"
+cat "$work/update/results.json"
+~~~
+
+计数和供体关系来自公开研究。**通路、蛋白映射与版本变化全部为合成对照**，不得作为生物学注释使用。脚本仅按特征 ID 和固定种子分组。两版各 64 组，每组 128 个特征，第二版替换 4 组的成员、撤下 4 组并引入 4 个新组。
+
+1. 在 `selective/` 以版本 a 拟合完整模型及逐对留一模型。登记 3 条引用原始 p 的判断后，从子进程 PATH 移除 Rscript，激活 b，检查候选结果再显式采纳。直接查看 `selective/data/impact/airway/events/` 内的 `claims.tsv` 和 `derivations/airway/`。
+2. 在 `fresh/` 从计数和版本 b 重新拟合所有模型。核对两份 `source.json` 的 SHA-256，范围包括研究记录、统计表和图。另查采纳前后的事件，确认同一批变化只在相邻事件中出现一次。
+3. 独立从差异表重建排序和背景。用 NumPy 逐位置累计 GSEA 得分，按相同随机种子生成匹配大小的对照集合，核对方向、前缘基因、ES、NES、p 和 q。用 SciPy 的超几何上尾概率核对双向 ORA。每版分别校正 64 项 GSEA 和 128 项 ORA。
+
+[Linux 核验记录](../../benchmarks/results/airway-update-linux.json)中，采纳版的 22 个视图与完整重跑一致。56 个成员未变的基因集里有 42 个 GSEA 的 q 值随其他集合变化，原始 p 全部不变。被撤下的通路需要人工复核。此结果用来检验多重校正和复用逻辑，不能估计真实数据库的变化比例。
+
 ## 公开输入与运行环境
 
 按原项目的下载、引用和再分发要求，在新的目录中准备所需文件。源链接锁定特定修订，脚本还会验证原文件 SHA-256。只用来源可信的序列化对象。上游变化导致摘要不同应先确认版本和结构。
