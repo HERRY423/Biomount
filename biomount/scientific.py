@@ -56,6 +56,7 @@ def content_ids(spec, index, read):
             key = "section:" + _encode([ident["namespace"], ident["accession"]]).decode("utf-8")
             value.pop("id", None)  # project path aliases are independent of physical sections
             value.pop("input_sha256", None)  # normalized observations bind the geometry, mask and references
+            value.pop("input_adapter", None)  # container, decoding versions and instance linkage are provenance
             value.pop("tables_sha256", None)  # presentation files are bound separately to the frozen record
         if kind == "variant":
             key = entry.get("vrs_id") or key

@@ -7,6 +7,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from . import row_evidence
 from .discovery import at
 from .projects import json_bytes
 from .recheck import _safe_output
@@ -22,13 +23,19 @@ def claim_id(value):
     return value
 
 
-def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False):
+def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False, selector=None):
     path = snapshot.evidence_path(path)
     if path is None:
         raise ValueError("a read-set entry must select a frozen evidence record")
     raw = snapshot.read(path)[1]
     record = json.loads(raw)
-    data = raw if pointer is None else json_bytes(at(record, pointer))
+    extra = {}
+    if selector is not None:
+        if pointer is not None:
+            raise ValueError("a table row cannot also select a JSON pointer")
+        extra, data = row_evidence.read(snapshot, path, record, selector, private or snapshot.contains_sample_data)
+    else:
+        data = raw if pointer is None else json_bytes(at(record, pointer))
     end = len(data) if end is None else end
     if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(data):
         raise ValueError("range must be a nonempty half-open byte range within the selected representation")
@@ -39,7 +46,7 @@ def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False)
                 name: ds["release"] for name, ds in versions.get("datasets", {}).items()},
             "versions_sha256": digest(json_bytes(versions)), "record_sha256": digest(raw),
             "pointer": pointer, "byte_range": [start, end], "selection_size": len(data),
-            "payload_sha256": digest(block)}
+            "payload_sha256": digest(block), **extra}
     if private or snapshot.contains_sample_data:
         ref = "sha256:" + desc["record_sha256"]
         if snapshot.evidence_path(ref) != path:
@@ -73,11 +80,12 @@ class ReadSet:
             change(value)
             atomic_json(self.path, value)
 
-    def deliver(self, path, send, *, pointer=None, start=0, end=None, boundary="client-accepted"):
+    def deliver(self, path, send, *, pointer=None, start=0, end=None, boundary="client-accepted", row=None, column=None):
         """send(bytes) returns the exact accepted byte count after the consumer has acknowledged delivery."""
         if boundary not in ("stdout-flushed", "client-accepted"):
             raise ValueError("unknown delivery boundary")
-        desc, block = selection(self.snapshot, path, pointer, start, end, private=self.private)
+        path, selector = self._target(path, pointer, row, column)
+        desc, block = selection(self.snapshot, path, pointer, start, end, private=self.private, selector=selector)
         desc["boundary"] = boundary
         key = digest(json_bytes(desc))
 
@@ -104,7 +112,8 @@ class ReadSet:
             bounds = desc["byte_range"]
             if not isinstance(bounds, list) or len(bounds) != 2:
                 raise ValueError("invalid read-set range")
-            expected, _ = selection(self.snapshot, desc["path"], desc["pointer"], *bounds, private=self.private)
+            expected, _ = selection(self.snapshot, desc["path"], desc["pointer"], *bounds, private=self.private,
+                                    selector=desc.get("selector"))
             boundary = desc.get("boundary")
             if (boundary not in ("stdout-flushed", "client-accepted") or {**expected, "boundary": boundary} != desc
                     or key != digest(json_bytes(desc)) or type(entry["fetched"]) is not int
@@ -121,16 +130,23 @@ class ReadSet:
                 if not entry or not entry["delivered"]:
                     raise ValueError("citation requires a delivered selection")
                 desc = entry["selection"]
-                groups[desc["path"], desc["pointer"], desc["boundary"]].append(desc)
+                groups[desc["path"], desc["pointer"], desc["boundary"], json_bytes(desc.get("selector"))].append(desc)
             if not all(self.complete(group) for group in groups.values()):
                 raise ValueError("citation requires a complete delivered selection")
         return value
 
-    def verified(self, data=None):
+    def verified(self, data=None, *, require=()):
         raw = json.loads(self.path.read_bytes() if data is None else data)
+        required = {claim_id(key) for key in require}
         if isinstance(raw, dict) and raw.get("format") == "biomount.model-read-set.v1":
-            return model_citations(self.snapshot, raw, private=self.private)
-        return self.validate(self.load(raw))
+            value = model_citations(self.snapshot, raw, private=self.private, required=required)
+        else:
+            value = self.validate(self.load(raw))
+        missing = required - value["citations"].keys()
+        if missing:
+            # Do not print potentially sensitive claim labels to shared CI logs.
+            raise ValueError(f"{len(missing)} required claims lack complete delivered citations")
+        return value
 
     @staticmethod
     def complete(selections):
@@ -141,8 +157,18 @@ class ReadSet:
             covered = max(covered, end)
         return covered == selections[0]["selection_size"]
 
-    def cite(self, path, pointer, claim):
+    def _target(self, path, pointer, row, column):
+        if row is not None and pointer is None:
+            return row_evidence.from_path(path, row, column)
+        if row is not None or column is not None:
+            raise ValueError("use --row with a TSV path and optional --column, without --pointer")
+        return path, None
+
+    def cite(self, path, pointer, claim, *, row=None, column=None):
         claim_id(claim)
+        path, selector = self._target(path, pointer, row, column)
+        if selector:
+            selector = row_evidence.public_selector(selector, self.private)
         path = self.snapshot.evidence_path(path)
 
         def add(value):
@@ -150,7 +176,8 @@ class ReadSet:
             groups = defaultdict(list)
             for k, entry in value["reads"].items():
                 d = entry["selection"]
-                if entry["delivered"] and self.snapshot.evidence_path(d["path"]) == path and d["pointer"] == pointer:
+                if (entry["delivered"] and self.snapshot.evidence_path(d["path"]) == path and d["pointer"] == pointer
+                        and d.get("selector") == selector):
                     groups[d["boundary"]].append(k)
             keys = [k for group in groups.values() if self.complete([value["reads"][i]["selection"] for i in group])
                     for k in group]
@@ -161,7 +188,7 @@ class ReadSet:
         self.edit(add)
 
 
-def model_citations(snapshot, receipt, *, private=False):
+def model_citations(snapshot, receipt, *, private=False, required=()):
     """Bind benchmark client acknowledgements (Unicode spans) back to exact frozen bytes."""
     if receipt.get("snapshot_id") != snapshot.id or receipt.get("offset_unit") != "unicode_codepoint":
         raise ValueError("model receipt does not match snapshot or offset unit")
@@ -188,6 +215,8 @@ def model_citations(snapshot, receipt, *, private=False):
     for row in receipt["cited"]:
         path = row["path"]
         if row.get("supported") is not True or path not in snapshot.manifest["evidence"]:
+            if row.get("field") in required:
+                raise ValueError("required claim includes an unsupported model citation")
             continue
         raw = snapshot.read(path)[1]
         covered = 0
@@ -226,6 +255,12 @@ def _workspace_selection(args):
         path = snapshot.evidence_path(ref["record"]) if ref else None
         if path is None or snapshot.files[path]["sha256"] != ref["sha256"]:
             raise ValueError("no unique source record for this side of the comparison")
+        if args.row is not None:
+            field = item["evidence"]
+            if field not in row_evidence.TABLES:
+                raise ValueError("this comparison field has no selectable rows")
+            args.path = path.rpartition("/")[0] + "/" + row_evidence.TABLES[field][0]
+            return ReadSet(snapshot, args.read_set, private=report["contains_sample_data"])
         pointer = field_pointer(item, args.side, json.loads(snapshot.read(path)[1]))
         if pointer is None:
             raise ValueError("no directly recorded field on this side. Inspect the source record and comparison instead")
@@ -248,11 +283,18 @@ def command(argv):
             p.add_argument("path", nargs="?")
             p.add_argument("--item", type=int, help="zero-based item number in the workspace comparison")
             p.add_argument("--pointer", help="RFC 6901 pointer; ranges then address the rendered JSON value")
+            p.add_argument("--row", type=json.loads, help="exact biological key as a JSON object on a supported TSV")
+            p.add_argument("--column", help="select one typed column of --row")
         if verb == "read":
             p.add_argument("--start", type=int, default=0)
             p.add_argument("--end", type=int)
         if verb == "cite":
             p.add_argument("--claim", required=True)
+        if verb == "verify-reads":
+            p.add_argument("--require-claim", action="append", default=[], metavar="ID",
+                           help="require a complete delivered citation for this claim (repeatable)")
+            p.add_argument("--require-claims-from", type=Path, metavar="DEPENDENCIES",
+                           help="require all declared and referenced claims in a workflow specification")
     args = parser.parse_args(argv)
     if args.workspace:
         reads = _workspace_selection(args)
@@ -269,11 +311,22 @@ def command(argv):
             size = sys.stdout.buffer.write(block)
             sys.stdout.buffer.flush()
             return size
-        reads.deliver(args.path, output, pointer=args.pointer, start=args.start, end=args.end, boundary="stdout-flushed")
+        reads.deliver(args.path, output, pointer=args.pointer, start=args.start, end=args.end,
+                      boundary="stdout-flushed", row=args.row, column=args.column)
     elif args.verb == "cite":
-        reads.cite(args.path, args.pointer, args.claim)
+        reads.cite(args.path, args.pointer, args.claim, row=args.row, column=args.column)
     else:
         data = reads.path.read_bytes()
-        reads.verified(data)
+        required = set(args.require_claim)
+        if args.require_claims_from:
+            from .workflow import declared_claims
+            claims = declared_claims(json.loads(args.require_claims_from.read_bytes()))
+            if not claims:
+                raise ValueError("no claims in the supplied dependency file")
+            required.update(claims)
+        try:
+            reads.verified(data, require=required)
+        except (KeyError, TypeError, AttributeError, RecursionError) as exc:
+            raise ValueError("malformed delivery receipt") from exc
         print(digest(data))
     return 0

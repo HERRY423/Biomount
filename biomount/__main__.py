@@ -5,7 +5,12 @@
     biomount [--mode open|private|offline] serve [--project FILE] [--live]
     biomount mount MOUNTPOINT [--mode offline] [--live] [--govern-peers --with-biomcp] [--stack mount.toml]
     biomount check --mode private
+    biomount attest sign DIRECTORY --key FILE --identity NAME --out RECEIPT
+    biomount attest verify DIRECTORY --allowed-signers FILE --identity NAME --receipt RECEIPT
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
+    biomount advisory build | verify | install | list
+    biomount audit advisories --stream STREAM [--snapshot DIR | --project FILE | --name NAME | --all]
+    biomount audit FILE_OR_SNAPSHOT --stream STREAM
     biomount data list | install | pull | use | verify
     biomount tools               # list tools
     biomount call TOOL --key value ... | 'JSON'   # run a tool directly, no 5 s deadline
@@ -75,6 +80,8 @@ def _parse_tool_args(argv: list[str], schema: dict) -> dict:
                 value = argv[i]
         if kind == "integer":
             out[name] = int(value)
+        elif kind == "array":
+            out[name] = json.loads(value)
         elif kind == "boolean":
             out[name] = value.lower() in ("1", "true", "yes")
         else:
@@ -134,10 +141,16 @@ def main(argv: list[str] | None = None) -> int:
         return 77
     except (ValueError, OSError, KeyError) as exc:
         print(f"biomount: {exc}", file=sys.stderr)
-        return 2 if cmd == "recheck" else 1
+        return 2 if cmd == "recheck" or (cmd == "audit" and argv[:1] != ["egress"]) else 1
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "advisory":
+        from .advisory_cli import command
+        return command(argv)
+    if cmd == "attest":
+        from .attest import command
+        return command(argv)
     if cmd == "impact":
         from .impact import command
         return command(argv)
@@ -184,9 +197,12 @@ def _main(cmd, argv, selected_project, prefix):
         return command(argv)
 
     if cmd == "audit":
+        if argv and argv[0] != "egress" and not argv[0].startswith("-"):
+            from .advisory_cli import audit
+            return audit(argv)
         from .ledger import report
         parser = argparse.ArgumentParser(prog="biomount audit")
-        parser.add_argument("kind", choices=["egress"])
+        parser.add_argument("kind", choices=["egress", "advisories"])
         parser.add_argument("--since")
         parser.add_argument("--check-variant")
         parser.add_argument("--expect-head")

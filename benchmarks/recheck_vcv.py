@@ -75,11 +75,11 @@ def validate(pairs_path, out):
         tsv = out / ("projection-" + side + ".tsv")
         with tsv.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-            writer.writerow(COLUMNS)
+            writer.writerow((*COLUMNS, "VCV"))
             for pair in pairs:
                 r = pair[side]
                 writer.writerow([r["allele"], r["id"], ";".join(r["genes"]), r["assembly"], r["chrom"], r["pos"],
-                                 r["ref"], r["alt"], r["class"], r["review"], r["submitters"], r["date"]])
+                                 r["ref"], r["alt"], r["class"], r["review"], r["submitters"], r["date"], r["accession"]])
         releases[side] = "vcv-selection-" + side + "-" + hashlib.sha256(tsv.read_bytes()).hexdigest()[:12]
         offline_cli(out, "data", "install", "clinvar-variants", "--input", tsv, "--release", releases[side], "--source-url", SOURCE)
         if side == "a":

@@ -7,7 +7,8 @@ from .drift_schema import RNA_FIELDS
 SPATIAL_FIELDS = {"geometry_sha256": "geometry", "pixel_bounds_xy": "geometry", "tissue_mask_sha256": "tissue_mask",
                   "barcodes_sha256": "barcodes", "pipeline_version": "pipeline", "scale": "scale", "frame": "frame",
                   "reference": "reference", "regions": "regions", "total_spots": "total_spots", "tissue_spots": "tissue_spots",
-                  "expression": "expression", "regional_expression": "regional_expression"}
+                  "expression": "expression", "regional_expression": "regional_expression",
+                  **{k: k for k in ("registration", "mask_version", "region_version", "image_version", "neighborhood")}}
 CLINVAR_COLUMNS = {"clinvar.review_status": "stars", "clinvar.classification": "clnsig_class",
                    "clinvar.submitters": "submitters", "clinvar.last_evaluated": "last_evaluated",
                    "clinvar.variation_id": "variation_id"}

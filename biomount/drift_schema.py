@@ -7,7 +7,9 @@ VERSION = "drift-rules@1"
 RNA_FIELDS = {"assay": "identity", "reference": "identity", "pipeline_version": "version", "cell_types": "annotation",
               "mapping": "annotation", "qc": "count", "expression": "expression", "design": "identity",
               "differential": "expression", "gene_sets": "membership", "background": "membership",
-              "selection": "annotation", "enrichment": "enrichment", "gsea": "enrichment"}
+              "selection": "annotation", "enrichment": "enrichment", "gsea": "enrichment",
+              "derivation": "annotation", "sensitivity": "expression",
+              "interactions": "expression", "interaction_gsea": "enrichment"}
 
 # Rule ID -> evidence axis, source, and default materiality when the rule matches.
 RULES = {
@@ -15,6 +17,8 @@ RULES = {
     **{"spatial." + name: (axis, "spatial-references", True) for name, axis in (
         ("reference", "identity"), ("frame", "identity"), ("pipeline", "version"), ("barcodes", "membership"),
         ("geometry", "geometry"), ("scale", "geometry"), ("tissue_mask", "membership"),
+        ("registration", "geometry"), ("neighborhood", "geometry"), ("mask_version", "version"),
+        ("image_version", "version"), ("region_version", "version"),
         ("tissue_spots", "count"), ("total_spots", "count"), ("region_vocabulary", "identity"), ("regions", "annotation"),
         ("expression", "expression"), ("regional_expression", "regional_expression"))},
     "entity.coverage": ("identity", None, True),

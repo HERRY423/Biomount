@@ -41,13 +41,15 @@ class Peer:
     options: list[str]
     command: list[str] | None
     managed: bool
+    public_project: tuple = ()
 
     def arguments(self, mode, netns):
         args = self.options.copy()
         if self.managed:
             if not netns:
                 raise ValueError(f"{self.name}: managed stdio requires working Linux unshare -Urn; use core alone on this host")
-            return [*args, "--command", sys.executable, "-m", "biomount.peer_proxy", mode, self.name, netns, *self.command]
+            return [*args, "--command", sys.executable, "-m", "biomount.peer_proxy", mode, self.name,
+                    *self.public_project, netns, *self.command]
         isolate = self.command and mode == "offline" and netns
         if self.command:
             args.extend(("--command", "env"))
@@ -131,6 +133,8 @@ def run(argv, prefix):
     select.add_argument("--workspace", type=Path)
     parser.add_argument("--resource", action="append", default=[], help="extra core resource URI")
     parser.add_argument("--with-biomcp", action="store_true", help="add local 'biomcp serve' as wide")
+    parser.add_argument("--biomcp-public", action="store_true",
+                        help="allow typed BioMCP get/search for approved public project genes/proteins via Biomount")
     parser.add_argument("--extra-server", nargs=2, action="append", default=[], metavar=("NAME", "COMMAND"),
                         help="repeat to add stdio peers; COMMAND is a quoted argv string")
     parser.add_argument("--stack", type=Path, help="TOML or JSON file declaring named peers")
@@ -158,6 +162,13 @@ def run(argv, prefix):
     used = {"core"}
     peers = [_peer(spec, used, mode=mode, govern=opts.govern_peers, unsafe=opts.unsafe_unmanaged_peers)
              for spec in peers]
+    if opts.biomcp_public:
+        if not (opts.with_biomcp and opts.govern_peers):
+            raise ValueError("--biomcp-public requires --govern-peers --with-biomcp")
+        from .peer_public import Lookups, fingerprint
+        Lookups(mode, project)
+        wide = next(peer for peer in peers if peer.name == "wide")
+        wide.public_project = ("--biomcp-public", str(Path(project_path).resolve()), fingerprint(project))
     needs_ns = any(peer.command and (mode == "offline" or peer.managed) for peer in peers)
     netns = _network_namespace() if needs_ns else None
     root = Path(__file__).resolve().parent.parent

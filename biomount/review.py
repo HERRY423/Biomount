@@ -24,11 +24,15 @@ LABELS = {"rna.qc": "样本与细胞质控", "rna.expression": "供体表达计�
           "rna.mapping": "基因标识映射", "rna.design": "供体与比较设计", "rna.differential": "差异表达",
           "rna.gene_sets": "通路成员", "rna.background": "富集背景", "rna.enrichment": "通路富集", "rna.gsea": "预排序 GSEA",
           "rna.selection": "基因筛选条件", "rna.reference": "RNA 参考注释", "rna.pipeline_version": "定量流程版本",
+          "rna.derivation": "通路来源与派生规则", "rna.sensitivity": "方法与供体敏感性",
+          "rna.interactions": "条件和细胞类型交互", "rna.interaction_gsea": "交互效应通路富集",
           "clinvar.classification": "临床分类", "clinvar.review_status": "审核星级",
           "clinvar.membership": "收录状态", "clinvar.gene_counts": "基因计数",
           "gnomad.af": "等位基因频率", "gnomad.af.context": "频率判定依据", "literature.retraction": "撤稿标记",
           "spatial.tissue_spots": "组织内点数", "spatial.tissue_mask": "组织掩膜摘要", "spatial.frame": "坐标系",
-          "spatial.expression": "表达面板及质控", "spatial.regional_expression": "区域表达"}
+          "spatial.expression": "表达面板及质控", "spatial.regional_expression": "区域表达",
+          "spatial.neighborhood": "空间邻接图", "spatial.registration": "坐标配准", "spatial.mask_version": "掩膜版本",
+          "spatial.image_version": "图像版本", "spatial.region_version": "区域标注版本"}
 COVERAGE = ("lost", "incomparable", "gained", "missing_both")
 SIDES = {"baseline": "from", "current": "to"}
 HEAD = ["item", "status", "entity", "variation_id", "evidence", "before", "after", "task", "entity_id", "detail",
@@ -475,7 +479,7 @@ def _readme(report, snapshots, specs, queue, coverage, affected, groups, record)
               f"{counts['VERSION_ONLY']} 项仅版本变化，{counts['UNCHANGED']} 项未变。",
               f"- [覆盖清单](coverage.tsv) 共 {len(coverage)} 项不可比。新增缺失 {gaps['lost']}，两版均缺失 {gaps['missing_both']}，"
               f"新增覆盖 {gaps['gained']}，其他不可比 {gaps['incomparable']}。共同缺失仍会阻止自动复用。",
-              f"- [受影响声明](affected-claims.tsv) " + (f"列出 {claims} 条声明的依赖、动作和原因。" if total
+              "- [受影响声明](affected-claims.tsv) " + (f"列出 {claims} 条声明的依赖、动作和原因。" if total
                                                 else "缺少基线声明，无法判断对具体结论的影响。"),
               f"- [按实体查找](by-entity/index.tsv) 共 {len(groups)} 个实体页面。"
               f"[完整差异](../diff/drift.json) 共 {len(report['items'])} 项，含未变和仅版本变化的证据。", "",

@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from . import drift, review
+from .impact_storage import Payloads
 from .projects import JSON, json_bytes
 from .recheck import _safe_output, markdown
 from .resources import ResourceNotFound
@@ -166,7 +167,7 @@ def open_view(directory):
     return Workspace(directory)
 
 
-def build(baseline, current, out):
+def build(baseline, current, out, *, _payloads=None):
     sources = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
     out = Path(out).resolve()
     _safe_output(out.parent if (out / "workspace.json").is_file() else out)
@@ -176,6 +177,8 @@ def build(baseline, current, out):
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         stage = Path(tmp) / "view"
         stage.mkdir(mode=0o700)
+        # A standalone view owns its copies. Never link to a caller's snapshots.
+        payloads = _payloads or Payloads(stage)
         copied = []
         for side, source in sources.items():
             source.verify()
@@ -183,7 +186,8 @@ def build(baseline, current, out):
             for path in ("manifest.json", *source.files):
                 dest = safe_path(directory, path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(source.read(path)[1])
+                data = source.read(path)[1]
+                payloads.write(dest, data)
             copied.append(Snapshot(directory, expected=source.id))
         report = drift.compare(*copied)
         files = {}

@@ -5,7 +5,7 @@ import io
 import json
 from collections import Counter
 
-from . import execution, review, workflow
+from . import execution, impact_views, review, workflow
 from .snapshots import digest
 
 STEP = ["step", "action", "transition", "direct", "after", "roots", "fields", "items", "reasons", "state_sha256"]
@@ -80,13 +80,17 @@ def lineage(plan, report, bindings, observed, previous):
             artifacts.append({**row, "output": _label(output, private), "baseline_sha256": expected,
                               "observed_sha256": actual,
                               "integrity": "missing" if not actual else "modified" if actual != expected else "verified"})
-    outputs_by_step = {}
+    outputs_by_step, illustrations = {}, {}
     for key, step in steps.items():
         outputs_by_step[key] = {_label(p, private) for p in bindings[key]["outputs"]}
+        # Display relationships are navigable in both directions without propagating a numeric
+        # figure update into a claim whose predeclared decision still holds.
+        for claim in bindings[key].get("illustrates", []):
+            illustrations.setdefault(_label(claim, private), set()).update(outputs_by_step[key])
         for parent in step["after"]:
             outputs_by_step[key].update(outputs_by_step[parent])
     for row in claims:
-        row["outputs"] = sorted(outputs_by_step[row["step"]])
+        row["outputs"] = sorted(outputs_by_step[row["step"]] | illustrations.get(row["claim"], set()))
     for row in artifacts:
         row["claims"] = sorted({c["claim"] for c in claims if row["output"] in c["outputs"]})
     return steps, claims, artifacts
@@ -136,12 +140,16 @@ def derive(view, previous, prior_steps, plan, bindings, observed, event, delta):
                 "table_changes": sum(r["transition"] != "unchanged" for r in changed),
                 "event_material": sum(i["material"] for i in delta["items"])}
     change = event["dataset"]
+    pages, counts = impact_views.render(baseline, previous, current, plan, steps, bindings, claims, artifacts, report)
+    overview.update(counts)
     if not private:
         change += ' · ' + (event["from"] or {}).get("release", "∅") + " → " + event["to"]["release"]
     lines = [f'# 第 {event["sequence"]} 次版本切换 · {review._md(change)}', "",
              f'与上次相比，{overview["event_material"]} 项证据实质变化，{overview["table_changes"]} 个研究视图发生变化。'
              f'与登记基线相比，{len(affected)} 条结论、{outputs} 个已登记产物仍需处理。', "",
              "[研究结论](claims.tsv) · [计算产物](artifacts.tsv) · [步骤依赖](steps.tsv) · [研究视图](tables.tsv)", "",
+             "[按结论或产物查阅](review/index.tsv) · [通路发布追踪](review/tracking.tsv) · "
+             f'[缺失、不可比和未追踪项](review/unresolved.tsv)（{counts["unresolved"]} 项）', "",
              "[基线至当前的证据工作区](workspace/review/README.md) · [上次至本次的变化](event-drift.json)", "",
              "使用 items 中的编号在工作区查证据，event_items 指向上次至本次的变化。roots 给出起始步骤。"
              "transition 标明本次新变化、持续状态或恢复。"
@@ -159,4 +167,4 @@ def derive(view, previous, prior_steps, plan, bindings, observed, event, delta):
     files = {"README.md": "\n".join(lines).encode(), "claims.tsv": review._tsv(CLAIM, claims),
              "artifacts.tsv": review._tsv(ARTIFACT, artifacts), "steps.tsv": review._tsv(STEP, steps.values()),
              "tables.tsv": review._tsv(TABLE, changed)}
-    return overview, steps, files
+    return overview, steps, {**files, **pages}

@@ -26,6 +26,12 @@ def settings(opts, engine):
 
 def _score(r, metric):
     if metric == METRICS["edgeR"]:
+        # edgeR can report a slightly negative quasi-likelihood F with unit upper-tail
+        # probability. Preserve the fit verbatim and use the null boundary for ranking.
+        if r["statistic"] < 0:
+            if r.get("p_value") != 1.0:
+                raise ValueError("negative edgeR F requires a unit upper-tail probability")
+            return 0.0
         return math.copysign(math.sqrt(r["statistic"]), effect(r)) if effect(r) else 0.0
     return r["statistic"] if metric == METRICS["DESeq2"] else effect(r)
 
@@ -59,15 +65,19 @@ def _null(weights, size, params):
     return [_walk(weights, hit)[0] for hit in draws], exact
 
 
-def analyze(rows, allowed, sets, params):
+def analyze(rows, allowed, sets, params, *, reusable=None):
     cell = rows[0]["cell_type"]
-    ranks = sorted(((r["gene_id"], _score(r, params["metric"])) for r in rows
-                    if r["gene_id"] in allowed and r["status"] == "tested"), key=lambda x: (-x[1], x[0]))
+    eligible = [r for r in rows if r["gene_id"] in allowed and r["status"] == "tested"]
+    ranks = sorted(((r["gene_id"], _score(r, params["metric"])) for r in eligible), key=lambda x: (-x[1], x[0]))
     index = {g: i for i, (g, _) in enumerate(ranks)}
     weights = [abs(score) for _, score in ranks]
     distinct = len({score for _, score in ranks})
     results, nulls = [], {}
     for name, members in sorted(sets.items()):
+        if reusable and name in reusable:
+            # Only the unadjusted hypothesis is reusable across family changes.
+            results.append({**reusable[name], "q_value": None})
+            continue
         hits = sorted(index[g] for g in members if g in index)
         m = len(hits)
         row = dict(cell_type=cell, pathway=name, direction="", universe_size=len(ranks), set_size=len(members),
@@ -100,4 +110,6 @@ def analyze(rows, allowed, sets, params):
     tested = adjust(results)
     info = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
             "ranked": len(ranks), "tied_excess": len(ranks) - distinct}
+    if params["metric"] == METRICS["edgeR"]:
+        info["negative_f_zero_rank"] = sum(r["statistic"] < 0 for r in eligible)
     return info, [(cell, i, g, score) for i, (g, score) in enumerate(ranks, 1)], results

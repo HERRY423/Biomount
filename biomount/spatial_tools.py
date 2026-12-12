@@ -16,11 +16,11 @@ def _points(args, spots):
         spots = [anchor]
     if "bbox" in args:
         try:
-            x0, y0, x1, y1 = map(int, args["bbox"].split(","))
-            if x1 < x0 or y1 < y0:
+            x0, y0, x1, y1 = map(float, args["bbox"].split(","))
+            if not all(map(math.isfinite, (x0, y0, x1, y1))) or x1 < x0 or y1 < y0:
                 raise ValueError
         except ValueError:
-            raise ToolInputError("bbox requires xmin,ymin,xmax,ymax in full-resolution pixels") from None
+            raise ToolInputError("bbox requires finite xmin,ymin,xmax,ymax in the requested frame") from None
         spots = [s for s in spots if x0 <= s.x <= x1 and y0 <= s.y <= y1]
     return spots
 
@@ -37,8 +37,9 @@ def _point_rows(args, spots, selected, meta, center):
     columns = [*analysis.Spot._fields[:-1], "mt_fraction"]
     if selected:
         columns += ["feature_id", "gene_umi", "cp10k"]
+    distance = "distance" if args.get("coordinates") == "registered" else "distance_px"
     if center:
-        columns.append("distance_px")
+        columns.append(distance)
     rows = []
     for s in spots:
         row = s._asdict()
@@ -48,7 +49,7 @@ def _point_rows(args, spots, selected, meta, center):
             i, g = selected
             row.update(feature_id=g["id"], gene_umi=s.counts[i], cp10k=10000 * s.counts[i] / s.umi if s.umi else None)
         if center:
-            row["distance_px"] = math.hypot(center.x - s.x, center.y - s.y)
+            row[distance] = math.hypot(center.x - s.x, center.y - s.y)
         rows.append(row)
     return _page(args, rows, columns, meta)
 
@@ -74,6 +75,14 @@ def query(tool, args):
             raise LocalMiss("Region unavailable in the section vocabulary.")
         meta["region_id"] = region
     if tool.name in ("spatial_spots", "spatial_neighbors"):
+        meta["units"] = record["frame"]["units"]
+        if args.get("coordinates") == "registered":
+            from .spatial_frames import transform
+            mapping = record.get("registration")
+            if not mapping:
+                raise LocalMiss("No registered coordinate frame for this section.")
+            meta.update(frame=mapping["target"], units=mapping["units"], registration_version=mapping["version"])
+            spots = [s._replace(x=x, y=y) for s in spots for x, y in (transform(mapping, s.x, s.y),)]
         center = None
         if tool.name == "spatial_neighbors":
             center, = _points(args, spots)

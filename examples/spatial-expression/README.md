@@ -76,6 +76,38 @@ biomount --mode offline freeze --project "$project" --store snapshots --use "spa
 
 旧发布仅有汇总时，`spatial_qc` 仍可读取。生成点表和交互图需要用新发布标记重新导入。旧快照可校验完整性。若比较规则摘要发生变化，请从两份快照构建新工作区以按当前规则重放。
 
+## SpatialData 和配准坐标
+
+在独立环境安装 `python -m pip install '.[spatialdata]'`。此依赖仅用于导入本地 Zarr 和构造合成对照。以下命令会在新的临时目录生成同一切片的传统 MEX 和 SpatialData 表示。表的行序刻意倒置，`X` 为标准化值，`layers["counts"]` 才是所需计数。
+
+~~~bash
+work=$(mktemp -d)
+python examples/spatial-expression/spatialdata_demo.py --work "$work/input"
+export BIOMOUNT_MODE=offline BIOMOUNT_DATA_DIR="$work/data"
+python -m biomount data import-spatial --input "$work/input/spatialdata.json" --release sd1 \
+  --source-url https://example.org/synthetic-visium
+python -m biomount call spatial_spots --section demo-section --coordinates registered --barcode A --gene MBP --format tsv
+python -m biomount call spatial_neighbors --section demo-section --coordinates registered --barcode C --format tsv
+~~~
+
+条码 A 的原生像素为 (100, 50)，映射到 `atlas` 后为 (30.25, −12.875) 微米。`--bbox` 和邻点距离使用所选坐标系及其单位。`--coordinates` 默认用原生像素。邻接关系及 Moran’s I 始终基于原生 Visium 阵列，改变仿射矩阵不会改变六边形拓扑。
+
+以生成的 `spatialdata.json` 和 `classic.json` 为模板。两者都可记录 `versions.tissue_mask`、`versions.regions` 和 `versions.image`，指定区域或图像版本时需提供对应的输入。版本标识、内容摘要及区域词表分别保存。配准以齐次列向量 `(x, y, 1)` 表示，x 是图像列，y 是图像行。下列片段可加入传统 Visium 描述。SpatialData 描述应移除 `affine`，由选中圆形点位的命名变换读取。
+
+~~~json
+{
+  "versions": {"regions": "regions-1", "tissue_mask": "mask-1"},
+  "registration": {
+    "target": "atlas", "version": "align-1", "units": "micrometer",
+    "affine": [[0.3, 0, 0.25], [0, -0.5, 12.125], [0, 0, 1]]
+  }
+}
+~~~
+
+- **输入范围**　`biomount.spatialdata.v1` 支持可信、自包含的本地 Zarr 目录，单个经典 Visium 区域、一个 AnnData 表和一组半径一致的平面圆点。`spatialdata.table` 和 `shapes` 必须与表内链接一致。通过实例 ID 一对一对齐，条码取自观测索引。指定全分辨率原生坐标系的变换必须是恒等变换。若有 `obsm["spatial"]`，坐标必须与圆心一致。不会对图像执行配准，也不处理任意多边形、非线性形变或多切片拼接。
+- **测量范围**　`obs` 应有整数 `array_row`、`array_col` 和 `in_tissue`。`counts_layer` 与 `symbol_key` 必填。可通过 `feature_type_key` 区分 RNA、`region_key` 指定组织区域、`measured_key` 标明哪些点实测。省略测量列等同全部实测。未测量点不能有非零计数，实测为零的点保留零深度状态。
+- **证据和重算**　`registration.units` 允许 `pixel`、`micrometer` 或 `millimeter`。`coordinates.tsv` 将原生坐标和配准坐标并列。可按 `barcode` [引用单行](../../docs/research-updates.md#按行引用并预先声明规则)。只调整配准时可复用原生表达和拓扑分析，只变更区域成员时重算区域汇总。目标坐标系或单位不兼容时，相关依赖进入人工复核。按语义比较时，改变容器格式和行顺序可以保留一致的统计结果。
+
 ## 统计口径与引用
 
 - 未测量保留空值。零深度点计入测量覆盖与中位数。检测率分母仅含 RNA 总 UMI 大于零的点。`mt_fraction` 按 `MT-` 前缀识别线粒体特征，找不到标记或分母为零时留空。

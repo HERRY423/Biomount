@@ -1,4 +1,4 @@
-name: Weekly public APP evidence monitor
+name: Weekly public evidence monitors
 
 on:
   schedule:
@@ -13,6 +13,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  clinvar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the fixed public ClinVar panel
+        run: python examples/public-drift/monitor.py fetch --out "$RUNNER_TEMP/public-xml"
+      - name: Build and verify a ClinVar candidate with networking disabled
+        run: |
+          py=$(command -v python)
+          dest="$RUNNER_TEMP/clinvar-candidate"
+          sudo unshare --net -- "$py" examples/public-drift/monitor.py build \
+            --inputs "$RUNNER_TEMP/public-xml" --work "$RUNNER_TEMP/observatory" \
+            --observed "$(date -u +%F)" --out "$dest"
+          sudo chown -R "$(id -u):$(id -g)" "$dest"
+          python -m biomount advisory verify "$dest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-clinvar-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clinvar-candidate/feed.json
+          if-no-files-found: error
+          retention-days: 90
+
   monitor:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -22,6 +50,8 @@ jobs:
       IMAGE: ensemblorg/ensembl-vep@sha256:ff3c7e20d68e7e499c0bd79d398c7c121465db65f311ee87df425b2b600b853e
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -51,8 +81,21 @@ jobs:
             sudo cp -R "$work/monitor" "$RUNNER_TEMP/public-report"
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report"
             cat "$RUNNER_TEMP/public-report/DRIFT.md" >> "$GITHUB_STEP_SUMMARY"
+            now=$(jq -er '.current.snapshot_id' "$RUNNER_TEMP/public-report/drift.json")
+            sudo unshare --net -- "$py" -m biomount advisory build --public --stream app \
+              --baseline "$RUNNER_TEMP/$base" --current "$work/monitor/snapshots/$now" \
+              --observed "$(date -u +%F)" --out "$RUNNER_TEMP/app-candidate"
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/app-candidate"
+            python -m biomount advisory verify "$RUNNER_TEMP/app-candidate" >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: review-app-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-candidate/feed.json
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 from pathlib import Path
 import shutil
 
@@ -216,3 +217,110 @@ def test_clinvar_projection_updates_project_claim_and_external_result(root):
     restored = events(claim="graded")[-1]
     assert restored["matches"][0]["transition"] == "restored"
     assert restored["actions"] == {"reuse": 2}
+
+
+def test_shared_payloads_stay_inside_subscription_and_replay_after_handoff(root, monkeypatch, capsys):
+    from biomount import impact_bundle
+    install(root)
+    initial = snapshots.Snapshot(snapshots.freeze(root.parent / "store", project=Project.load(root / "project.json"))["directory"])
+    impact.register("other", snapshot=initial.root)
+    impact.register("test", snapshot=initial.root, dependencies=root / "dependencies.json")
+    install(root, "two", "cells-current")
+    install(root)
+    one, two = events(sync=True)
+    tracker = impact._tracker("test")
+    chart = "transcriptome/cells-demo/qc.svg"
+    original = tracker / "baseline" / chart
+    assert not original.samefile(initial.root / chart) and not original.samefile(impact._tracker("other") / "baseline" / chart)
+    assert original.stat().st_size >= 4096
+    if os.name == "posix":
+        assert original.stat().st_mode & 0o222 == 0
+        assert all(original.samefile(Path(event["directory"]) / "workspace/snapshots" / side / chart)
+                   for event in (one, two) for side in ("current", "baseline"))
+    copy = root.parent / "transfer"
+    assert main(["impact", "export", "--name", "test", "--out", str(copy)]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["events"] == 2 and info["artifacts"] == 0
+    assert not original.samefile(copy / "baseline" / chart)
+    with pytest.raises(ValueError, match="new bundle"):
+        impact_bundle.export("test", copy)
+    with pytest.raises(ValueError, match="outside"):
+        impact_bundle.export("test", tracker / "backup")
+    sent = copy.rename(root.parent / "received")
+    # A recipient has neither the installed releases nor a writable registry.
+    monkeypatch.setattr(updates, "history", lambda: pytest.fail("registry consulted"))
+    monkeypatch.setattr(CONFIG, "data_dir", root.parent / "empty")
+    assert main(["impact", "verify", "--bundle", str(sent), "--expect", info["bundle_id"]]) == 0
+    replay = json.loads(capsys.readouterr().out)
+    assert replay["head"] == two["impact_id"] and not replay["pending"]
+    assert not CONFIG.data_dir.exists()
+    with pytest.raises(ValueError, match="unexpected impact bundle"):
+        impact_bundle.verify(sent, expect="0" * 64)
+    (sent / "other").symlink_to(original)
+    with pytest.raises(ValueError, match="link"):
+        impact_bundle.verify(sent)
+    (sent / "other").unlink()
+    (sent / "rogue").write_bytes(b"")
+    with pytest.raises(ValueError, match="inventory"):
+        impact_bundle.verify(sent)
+    (sent / "rogue").unlink()
+    target = sent / "baseline" / chart
+    target.chmod(0o600)
+    target.write_bytes(b"damaged")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        impact_bundle.verify(sent)
+    assert original.read_bytes() == (initial.root / chart).read_bytes()
+
+
+def test_artifact_export_is_opt_in_and_requires_exact_bytes(root):
+    from biomount import impact_bundle
+    install(root)
+    baseline = snapshots.Snapshot(snapshots.freeze(root.parent / "store", project=Project.load(root / "project.json"))["directory"])
+    reads = ReadSet(baseline, root / "reads.json")
+    pointer = "/gene_sets/members_sha256"
+    reads.deliver(RECORD, len, pointer=pointer)
+    reads.cite(RECORD, pointer, "figure")
+    (root / "graph.json").write_text(json.dumps({"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "render", "depends": [{"claim": "figure", "field": "rna.gene_sets"}], "outputs": ["fig.svg"]}]}))
+    original = root / "fig.svg"
+    original.write_text("<svg/>")
+    impact.register("test", snapshot=baseline.root, dependencies=root / "graph.json", read_set=reads.path, artifacts_root=root)
+    empty = root.parent / "empty"
+    assert impact_bundle.export("test", empty)["events"] == 0
+    assert not (empty / "artifacts").exists() and (empty / "reads.json").exists()
+    assert not any(str(root).encode() in p.read_bytes() for p in empty.rglob("*") if p.is_file())
+    install(root, "two", "cells-current")
+    dest = root.parent / "transfer"
+    with pytest.raises(ValueError, match="unprocessed"):
+        impact_bundle.export("test", dest)
+    impact.process("test", sync=True)
+    info = impact_bundle.export("test", dest, include_artifacts=True)
+    assert info["artifacts"] == 1 and (dest / "artifacts/fig.svg").read_bytes() == original.read_bytes()
+    original.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="external artifact"):
+        impact_bundle.export("test", root.parent / "bad", include_artifacts=True)
+    assert not (root.parent / "bad").exists()
+    original.unlink()
+    assert impact_bundle.verify(dest)["artifacts"] == 1
+    (dest / "artifacts/fig.svg").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        impact_bundle.verify(dest)
+
+
+def test_shared_payload_link_fallback_and_damaged_source(tmp_path, monkeypatch):
+    import errno
+    from biomount.impact_storage import Payloads
+    def denied(*args, **kwargs):
+        raise OSError(errno.EXDEV, "cross-device")
+    payloads = Payloads(tmp_path)
+    monkeypatch.setattr(os, "link", denied)
+    data = b"evidence" * 1000
+    one, two = tmp_path / "one", tmp_path / "two"
+    payloads.write(one, data)
+    payloads.write(two, data)
+    assert not one.samefile(two) and one.read_bytes() == two.read_bytes() == data
+    if os.name == "posix":
+        two.chmod(0o600)
+        two.write_bytes(b"damaged")
+        with pytest.raises(ValueError, match="digest mismatch"):
+            payloads.write(tmp_path / "three", data)

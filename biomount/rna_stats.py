@@ -56,7 +56,7 @@ def effect(row):
     return row["log2_fold_change"] if row.get("log2_fold_change") is not None else row["delta_log2_cpm"]
 
 
-def differential(libraries, features, design):
+def differential(libraries, features, design, *, cell_type=None):
     """Work on one cell type or one bulk cohort. Missing arms never acquire zero counts."""
     positive, negative = design["numerator"], design["denominator"]
     paired = design["paired"]
@@ -76,9 +76,13 @@ def differential(libraries, features, design):
     if status == "ready" and not native:
         labels, exact = _labels(n, m, paired)
         summary.update(permutations=len(labels), method="exact" if exact else "sampled", seed=None if exact else 0)
+    if libraries:
+        cell_type = libraries[0]["cell_type"]
+    if not cell_type:
+        raise ValueError("a group label is required when no libraries remain")
     rows = []
     for f, symbol, gene in features:
-        row = {"cell_type": libraries[0]["cell_type"], "feature_id": f, "symbol": symbol, "gene_id": gene,
+        row = {"cell_type": cell_type, "feature_id": f, "symbol": symbol, "gene_id": gene,
                "n_numerator": n, "n_denominator": m, "status": status, "delta_log2_cpm": None, "se": None,
                "p_value": None, "q_value": None}
         rows.append(row)
@@ -116,7 +120,7 @@ def upper_tail(population, members, draws, hits):
     return tail / math.comb(population, draws)
 
 
-def enrichment(rows, gene_sets, allowed, params):
+def enrichment(rows, gene_sets, allowed, params, *, reusable=None):
     """One BH family covers both directions and all mapped pathways in this stratum."""
     genes = {r["gene_id"]: r for r in rows if r["gene_id"] in allowed and r["status"] == "tested"}
     results, directions = [], {}
@@ -125,6 +129,9 @@ def enrichment(rows, gene_sets, allowed, params):
                     and sign * effect(r) > 0 and sign * effect(r) >= params["min_delta"]}
         directions.update(dict.fromkeys(selected, direction))
         for key, members in sorted(gene_sets.items()):
+            if reusable and (key, direction) in reusable:
+                results.append({**reusable[key, direction], "q_value": None})
+                continue
             overlap = genes.keys() & members
             hits = sorted(selected & overlap)
             status = "tested" if overlap else ("no_overlap" if genes else "no_background")

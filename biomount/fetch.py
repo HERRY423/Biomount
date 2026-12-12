@@ -279,6 +279,7 @@ class Request:
     # Old extension adapters default to free text until explicitly classified.
     input_class: str = "S3"
     audit_inputs: tuple = field(default=(), repr=False)
+    allow_redirects: bool = True
 
     def __post_init__(self):
         if self.input_class not in policy.CLASSES:
@@ -408,7 +409,7 @@ def _open_request(req, wire):
             if redirected is not None:
                 target = replace(req, url=redirected.full_url, body=redirected.data, secrets={}, secret_headers={})
                 different_origin = urllib.parse.urlsplit(req.url)[:2] != urllib.parse.urlsplit(newurl)[:2]
-                policy.check(target, sending=True, redirected=CONFIG.restricted or
+                policy.check(target, sending=True, redirected=not req.allow_redirects or CONFIG.restricted or
                              (different_origin and bool(req.secrets or req.secret_headers)))
             return redirected
 

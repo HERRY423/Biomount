@@ -180,6 +180,15 @@ def test_retraction_from_independent_release_and_stable_baseline(tmp_path):
     item = next(i for i in report["items"] if i["rule"] == "literature.retraction")
     assert (item["from"], item["to"], item["status"], item["material"]) == (False, True, "CONTRADICTED", True)
     assert item["versions"]["from"]["release"] == "before" and item["versions"]["to"]["release"] == "after"
+    from biomount import advisory
+    from biomount.advisory_audit import Index
+    updated = Snapshot(out / "snapshots" / report["current"]["snapshot_id"])
+    feed = advisory.build(baseline, updated, "papers", "2026-12-02", public=True)
+    notice, = feed["advisories"]
+    assert notice["database_specific"]["severity"] == "RETRACTED"
+    assert notice["affected"][0]["package"]["name"] == "PMID:1671712"
+    assert Index(feed).scan(baseline)["summary"]["matches"] == 1
+    assert Index(feed).scan(updated)["summary"]["already_current"] == 1
     assert baseline.verify() == baseline.id
     assert len(list((out / "reports").iterdir())) == 1
     assert len(list((out / "receipts").glob("*.json"))) == 2

@@ -62,6 +62,9 @@ def build(source, output, *, complete_release=False):
             raise ValueError("invalid ClinVar variant_summary header; missing or duplicate columns: " + ", ".join(missing))
         cols = [header.index(name) for name in COLUMNS]
         vrs_col = header.index("VRS_ID") if "VRS_ID" in header else None
+        vcv_col = header.index("VCV") if "VCV" in header else None
+        if vcv_col is not None:
+            db.execute("CREATE TABLE accessions (variation_id INTEGER PRIMARY KEY, accession TEXT NOT NULL)")
         db.executescript("""
             CREATE TABLE variants (variation_id INTEGER, allele_id INTEGER, assembly TEXT, chrom TEXT,
                 pos_vcf INTEGER, ref_vcf TEXT, alt_vcf TEXT, clnsig_raw TEXT, review_status TEXT,
@@ -83,6 +86,15 @@ def build(source, output, *, complete_release=False):
             vid, allele, assembly, chrom, pos, ref, alt, raw, review, n, date, symbols = values
             if not _integer(vid) or int(vid) > 2**63-1:
                 raise ValueError(f"invalid VariationID on ClinVar line {rows + 1}")
+            if vcv_col is not None:
+                acc = cells[vcv_col].strip()
+                if not re.fullmatch(rf"VCV{int(vid):09d}\.[1-9][0-9]{{0,8}}", acc):
+                    raise ValueError(f"VCV does not match VariationID on ClinVar line {rows + 1}")
+                try:
+                    db.execute("INSERT INTO accessions VALUES (?,?)", (int(vid), acc))
+                except sqlite3.IntegrityError:
+                    if db.execute("SELECT accession FROM accessions WHERE variation_id=?", (int(vid),)).fetchone() != (acc,):
+                        raise ValueError("conflicting ClinVar revisions for the same VariationID") from None
             assembly = assembly or "unspecified"
             vrs = cells[vrs_col].strip() if vrs_col is not None else ""
             if vrs and vrs != "-" and not re.fullmatch(r"ga4gh:VA\.[A-Za-z0-9_-]{32}", vrs):
@@ -164,6 +176,9 @@ def extract(dataset, assembly, *, gene=None, vcf=None, vrs=None, spdi=None):
     with closing(dataset.connect()) as db:
         columns = ("v.*, (SELECT group_concat(gene, ',') FROM genes AS symbols "
                    "WHERE symbols.variation_id=v.variation_id AND symbols.assembly=v.assembly)")
+        has_vcv = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accessions'").fetchone()
+        if has_vcv:
+            columns += ", (SELECT accession FROM accessions WHERE variation_id=v.variation_id)"
         if gene is not None:
             result = db.execute(f"SELECT {columns} FROM genes g JOIN variants v USING(variation_id,assembly) "
                                 "WHERE g.gene=? AND g.assembly=? ORDER BY v.variation_id", (gene, assembly))
@@ -184,7 +199,10 @@ def extract(dataset, assembly, *, gene=None, vcf=None, vrs=None, spdi=None):
         rows = []
         for entry in result:
             item = dict(zip(FIELDS, entry))
-            item["genes"] = sorted(entry[-1].split(",")) if entry[-1] else []
+            symbols = entry[len(FIELDS)]
+            item["genes"] = sorted(symbols.split(",")) if symbols else []
+            if has_vcv:
+                item["vcv"] = entry[-1]
             alternatives = [dict(zip(FIELDS, json.loads(r[0]))) for r in db.execute(
                 "SELECT raw FROM alternatives WHERE variation_id=? AND assembly=? ORDER BY raw", (item["variation_id"], assembly))]
             if alternatives:

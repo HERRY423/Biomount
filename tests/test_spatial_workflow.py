@@ -182,7 +182,7 @@ def test_delivery_failure_unicode_ranges_and_concurrency(panel, tmp_path):
         reads.validate(value)
 
 
-def test_model_receipts_do_not_credit_partial_or_unacknowledged_evidence(panel):
+def test_model_receipts_do_not_credit_partial_or_unacknowledged_evidence(panel, tmp_path):
     snap = panel("model", frame="图像")
     raw = snap.read(PATH)[1]
     data, sha = raw.decode(), digest(raw)
@@ -193,6 +193,13 @@ def test_model_receipts_do_not_credit_partial_or_unacknowledged_evidence(panel):
                "fetched": [{"turn": i, "operation": "read", "path": PATH, "sha256": sha, "bytes": len(raw)} for i in range(2)],
                "delivered": rows, "cited": [{"path": PATH, "field": "frame", "supported": True, "delivered_sha256": sha}]}
     assert "frame" in model_citations(snap, receipt)["citations"]
+    path = tmp_path / "model.json"
+    path.write_bytes(json_bytes(receipt))
+    check = ["evidence", "verify-reads", "--snapshot", str(snap.root), "--read-set", str(path), "--require-claim", "frame"]
+    assert main(check) == 0
+    assert main(check + ["--require-claim", "other"]) != 0
+    path.write_bytes(json_bytes({**receipt, "cited": [*receipt["cited"], {"field": "frame", "path": PATH, "supported": False}]}))
+    assert main(check) != 0
     with pytest.raises(ValueError):
         model_citations(snap, {**receipt, "delivered": rows[:1]})
     with pytest.raises(ValueError):
@@ -308,3 +315,24 @@ def test_workspace_mixed_sensitivity_keeps_public_side_read_set_protected(panel,
     assert plan["steps"]["mask"]["action"] == "rerun"
     result = workflow.extract(view, plan, "mask")
     assert result["contains_sample_data"] and result["observations"][0]["value"] == "recorded"
+
+
+def test_claim_gate_requires_each_declared_citation(panel, tmp_path):
+    snap = panel("gate")
+    reads = ReadSet(snap, tmp_path / "gate.json")
+    reads.deliver(PATH, len, pointer="/frame/id")
+    deps = tmp_path / "dependencies.json"
+    spec = {"format": workflow.DEPENDENCIES, "steps": [{"id": "report", "claims": ["figure"],
+                                                        "depends": [{"claim": "frame", "field": "spatial.frame"}]}]}
+    deps.write_bytes(json_bytes(spec))
+    verify = ["evidence", "verify-reads", "--snapshot", str(snap.root), "--read-set", str(reads.path)]
+    assert main(verify) == 0  # Integrity alone still works for an exploratory read.
+    assert main(verify + ["--require-claim", "frame"]) != 0
+    reads.cite(PATH, "/frame/id", "frame")
+    assert main(verify + ["--require-claim", "frame"]) == 0
+    assert main(verify + ["--require-claims-from", str(deps)]) != 0
+    reads.cite(PATH, "/frame/id", "figure")
+    assert main(verify + ["--require-claims-from", str(deps)]) == 0
+    spec["steps"][0].update(claims=[], depends=[{"record": PATH, "field": "spatial.frame"}])
+    deps.write_bytes(json_bytes(spec))
+    assert main(verify + ["--require-claims-from", str(deps)]) != 0

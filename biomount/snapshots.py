@@ -246,8 +246,24 @@ class Snapshot(FrozenResources):
                     continue  # Legacy section with only geometry.
                 hashes = value.get("tables_sha256")
                 required = views
+                if kind == "spatial" and "registration" in value:
+                    from . import spatial_frames
+                    required = {**views, **spatial_frames.VIEWS}
+                    spatial_frames.verify(value, self.read(base + "spots.tsv")[1], self.read(base + "coordinates.tsv")[1])
                 if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
                     required = rna_analysis.LEGACY_VIEWS
+                if kind == "transcriptome":
+                    for k, extra in rna_analysis.OPTIONAL.items():
+                        if k in value:
+                            required = {**required, **extra}
+                if kind == "transcriptome" and "derivation" in value:
+                    from .local import pathways
+                    derived = dict(pathways.VIEWS)
+                    if "mapping_issues" in value["derivation"]:
+                        derived.update(pathways.ISSUES)
+                    required = {**required, **derived}
+                    pathways.verify_projection(value, {k: self.read(base + k)[1] for k in derived},
+                                               self.read(base + "gene_sets.tsv")[1], lock)
                 if not isinstance(hashes, dict) or hashes.keys() != required.keys():
                     raise ValueError(f"incomplete {kind} tables")
                 for name, mime in required.items():
@@ -394,7 +410,7 @@ class SnapshotWriter:
 
 
 def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=False, allow_local_miss=False,
-           record_cache=None, use=None):
+           record_cache=None, use=None, _retained=None):
     if project is None:
         project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": list(genes or [])})
     elif genes is not None:
@@ -404,10 +420,10 @@ def freeze(store, genes=None, *, project=None, data_origin=None, redact_sample=F
         project = replace(project)
     mode = "offline" if project.discovery_sha256 else ("private" if redact_sample else None)
     with policy.mount(mode=mode, project=project):
-        return _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use)
+        return _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use, _retained)
 
 
-def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use):
+def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss, record_cache, use, retained):
     from .local import _stamp, load, pin_sources
     from .local.vep import freeze_stamp, provenance as worker_provenance
     from .variants import parse_edit
@@ -438,7 +454,7 @@ def _freeze_pinned(store, project, data_origin, redact_sample, allow_local_miss,
                 raise ValueError("standalone ClinVar index changed during freeze")
             if worker and freeze_stamp(worker) != worker_stamp:
                 raise ValueError("local VEP inputs changed during freeze")
-        return _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs)
+        return _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs, retained)
 
 
 def _redacted_record(kind, value):
@@ -492,7 +508,7 @@ def _reuse(writer, previous, record, files, kind):
     return data, provenance
 
 
-def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs):
+def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record_cache, lock, check_inputs, retained):
     if data_origin is None:
         can_query = policy.current().mode == "private" and (policy.current().public_ids or any(
             policy.local_host(urlsplit(url).hostname) for url in (CONFIG.ensembl_url, CONFIG.ensembl_grch37_url)))
@@ -535,6 +551,8 @@ def _freeze(store, project, data_origin, redact_sample, allow_local_miss, record
             record = next(path for path in files if path.endswith(".json"))
             cache_key = (scope, kind, key)
             previous = record_cache.get(cache_key) if record_cache is not None else None
+            if retained and record in retained and kind in ("spatial", "transcriptome"):
+                previous = retained[record]
             if previous:
                 value, provenance = _reuse(writer, previous, record, files, kind)
             else:

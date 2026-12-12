@@ -7,13 +7,13 @@ from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from . import execution
+from . import execution, row_evidence
 from .discovery import at
 from .observations import ROW_COLUMNS, ROW_PREFIXES, SPATIAL_FIELDS, row_selection
 from .projects import WINDOWS_DEVICES, json_bytes
 from .readset import ReadSet, claim_id
 from .recheck import _safe_output
-from .snapshots import digest
+from .snapshots import digest, safe_path
 from .storage import atomic_json
 from .workspace import Workspace
 
@@ -28,20 +28,36 @@ def _step_id(name):
     return name
 
 
+def declared_claims(spec):
+    """Return both explicit conclusions and claim-based inputs, after schema validation."""
+    return _declarations(spec)[1]
+
+
 def _table(spec):
+    return _declarations(spec)[0]
+
+
+def _declarations(spec):
     if not isinstance(spec, dict) or set(spec) != {"format", "steps"} or spec["format"] != DEPENDENCIES or not isinstance(spec["steps"], list):
         raise ValueError(f"expected {DEPENDENCIES}")
-    table = {}
+    table, declared, illustrated = {}, set(), set()
     for step in spec["steps"]:
-        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs"}:
+        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs", "claim_text", "illustrates"}:
             raise ValueError("invalid workflow step")
-        for key in ("claims", "outputs"):
+        for key in ("claims", "outputs", "illustrates"):
             values = step.get(key, [])
             if (not isinstance(values, list) or not all(isinstance(v, str) and v for v in values)
                     or len(set(values)) != len(values)):
                 raise ValueError("expected unique claims and output paths")
         for claim in step.get("claims", []):
-            claim_id(claim)
+            declared.add(claim_id(claim))
+        if step.get("illustrates") and not step.get("outputs"):
+            raise ValueError("illustrates requires a declared output")
+        illustrated.update(claim_id(key) for key in step.get("illustrates", []))
+        statements = step.get("claim_text", {})
+        if (not isinstance(statements, dict) or statements.keys() - set(step.get("claims", []))
+                or any(not isinstance(s, str) or not s.strip() or len(s) > 2000 for s in statements.values())):
+            raise ValueError("claim_text requires short statements keyed by declared claims")
         name = _step_id(step.get("id"))
         deps, after = step.get("depends", []), step.get("after", [])
         if name in table or not isinstance(deps, list) or not isinstance(after, list) or not (deps or after):
@@ -49,9 +65,12 @@ def _table(spec):
         if len({_step_id(x) for x in after}) != len(after):
             raise ValueError(f"invalid or duplicate dependencies for step {name}")
         table[name] = deps, after
+        declared.update(claim_id(d["claim"]) for d in deps if isinstance(d, dict) and "claim" in d)
+    if illustrated - declared:
+        raise ValueError("illustrates refers to an undeclared workflow claim")
     if not table or any(parent not in table for _, after in table.values() for parent in after):
         raise ValueError("workflow is empty or refers to an unknown parent step")
-    return table
+    return table, declared
 
 
 def pointer_pair(before, after, pointer):
@@ -98,17 +117,47 @@ def _pathway(snapshot, path, record, field, cell, name):
             "rows": sorted(rows, key=lambda r: r["direction"] or "")}
 
 
-class Comparison:
-    def __init__(self, workspace, reads):
-        self.report = workspace.verify(replay=True)
-        self.baseline, self.current = (workspace.snapshots[k] for k in ("baseline", "current"))
-        self.reads = (ReadSet(self.baseline, reads, private=self.report["contains_sample_data"])
-                      if reads is not None else None)
+RNA_GROUPS = ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity")
+PATHWAY_RESULTS = ("rna.gene_sets", "rna.gsea", "rna.enrichment", "rna.interaction_gsea")
+GROUP_GAPS = ("RNA comparison coverage differs between groups", "different cell vocabulary or assignments")
+
+
+def _local_scope(dep, pointer):
+    if dep["field"] not in RNA_GROUPS:
+        return False
+    if isinstance(pointer, dict):
+        return True
+    return bool(pointer and re.fullmatch("/" + dep["field"][4:] + "/groups/[^/]+", pointer))
+
+
+def _comparable(a, b, cell, field, left, right, path, now):
+    """Never relax an assay, study, vocabulary, model or within-cell coverage guard."""
+    if any(a.get(k) != b.get(k) for k in ("study_identity", "assay", "reference", "pipeline_version", "design")):
+        return False
+    if field in PATHWAY_RESULTS and any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+        return False
+    for r in (a, b):
+        for kind in {"differential", field[4:]}:
+            group = r.get(kind, {}).get("groups", {}).get(cell, {})
+            if not group.get("tested") or not group.get("inputs_sha256") or not group.get("results_sha256"):
+                return False
+    if a.get("cell_types") == b.get("cell_types"):
+        return True
+    from .rna_tools import _rows
+
+    def selected(record, snapshot, filename):
+        vocab = {k: v for k, v in record.get("cell_types", {}).items() if k != "assignments_sha256"}
+        raw = snapshot.read(filename.rpartition("/")[0] + "/cells.tsv")[1]
+        return vocab, sorted((r["barcode"], r["sample_id"]) for r in _rows(raw.decode()) if r["cell_type"] == cell)
+    return selected(a, left, path) == selected(b, right, now)
+
+
+class Selectors:
+    """Resolve dependencies against one baseline, including delivered citations."""
+    def __init__(self, baseline, reads, *, private=False):
+        self.baseline = baseline
+        self.reads = ReadSet(baseline, reads, private=private) if reads is not None else None
         self.readset = self.reads.verified() if self.reads else {}
-        self.by_record = defaultdict(list)
-        for i, row in enumerate(self.report["items"]):
-            if row["baseline_ref"]:
-                self.by_record[row["baseline_ref"]["record"]].append(i)
         self.entities = defaultdict(list)
         for path, identity in self.baseline.manifest.get("entities", {}).items():
             for key, value in identity.items():
@@ -117,19 +166,25 @@ class Comparison:
 
     def selectors(self, dep):
         if not isinstance(dep, dict) or set(dep) - {"record", "entity", "claim", "field", "stratum", "pointer",
-                                                    "material_only", "value_only", "cell_type", "pathway"}:
+                                                    "material_only", "value_only", "cell_type", "pathway",
+                                                    "row", "column", "predicate"}:
             raise ValueError("invalid evidence dependency")
         keys = dep.keys() & {"record", "entity", "claim"}
         if len(keys) != 1 or not isinstance(dep.get("field"), str) or not dep["field"]:
             raise ValueError("dependency requires one record, entity or claim and a drift evidence field")
         if any(not isinstance(dep[k], str) for k in ("stratum", "pointer") if k in dep):
             raise ValueError("dependency stratum and JSON Pointer must be strings")
+        keyed = dep.keys() & {"row", "column", "predicate"}
+        if keyed and "claim" not in keys:
+            dep = {**dep, "pointer": row_evidence.selection_for(dep)}
+        if "row" in dep and "claim" in keys:
+            raise ValueError("claim row keys come from delivered evidence")
         if "pathway" in dep and ("cell_type" not in dep or dep["field"] not in ("rna.gsea", "rna.enrichment")
                                  or not isinstance(dep["pathway"], str) or not dep["pathway"]):
             raise ValueError("pathway requires a cell type and an RNA pathway field")
         if "cell_type" in dep:
             if (not isinstance(dep["cell_type"], str) or not dep["cell_type"] or
-                    dep["field"] not in ("rna.differential", "rna.enrichment", "rna.gsea") or
+                    dep["field"] not in ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity") or
                     dep.keys() & {"pointer", "stratum", "claim", "material_only"}):
                 raise ValueError("select a cell type on a single RNA result field and study")
             cell = dep["cell_type"].replace("~", "~0").replace("/", "~1")
@@ -145,8 +200,18 @@ class Comparison:
             claim = claim_id(dep["claim"])
             if not self.reads:
                 raise ValueError("claim dependencies require a baseline --read-set")
-            return list(dict.fromkeys((d["path"], d["pointer"]) for k in self.readset["citations"].get(claim, ())
-                                      for d in (self.readset["reads"][k]["selection"],)))
+            selections = []
+            for k in self.readset["citations"].get(claim, ()):
+                d = self.readset["reads"][k]["selection"]
+                if "selector" in d:
+                    item = d["path"], row_evidence.selection_for(dep, d["selector"])
+                elif keyed:
+                    raise ValueError("row dependency requires a delivered table citation")
+                else:
+                    item = d["path"], d["pointer"]
+                if item not in selections:
+                    selections.append(item)
+            return selections
         if "entity" in keys:
             entity = dep["entity"]
             if (not isinstance(entity, dict) or len(entity) != 1 or not all(isinstance(v, str) and v for v in entity.values())
@@ -158,6 +223,17 @@ class Comparison:
         if not isinstance(path, str):
             raise ValueError("dependency record must be a path")
         return [(path, dep.get("pointer"))]
+
+
+class Comparison(Selectors):
+    def __init__(self, workspace, reads):
+        self.report = workspace.verify(replay=True)
+        baseline, self.current = (workspace.snapshots[k] for k in ("baseline", "current"))
+        super().__init__(baseline, reads, private=self.report["contains_sample_data"])
+        self.by_record = defaultdict(list)
+        for i, row in enumerate(self.report["items"]):
+            if row["baseline_ref"]:
+                self.by_record[row["baseline_ref"]["record"]].append(i)
 
     def assess(self, dep, path, pointer):
         result = {"field": dep["field"], "action": "review", "items": []}
@@ -171,6 +247,10 @@ class Comparison:
         if private and self.baseline.evidence_path(entry) != path:
             return {**result, "reason": "ambiguous private record identity"}
         items = self.report["items"]
+        chosen = pointer if isinstance(pointer, dict) else None
+        scoped = _local_scope(dep, pointer)
+        if chosen:
+            pointer = None
         stratum = dep.get("stratum")
         if pointer is not None and dep["field"] == "gnomad.af":
             match = re.fullmatch(r"/population_frequency/(exome|genome|combined)/af", pointer)
@@ -203,7 +283,8 @@ class Comparison:
                 result["membership_items"] = guards
             if any(self.report["items"][i]["status"] == "NOT_COMPARABLE" for i in guards):
                 return {**result, "reason": "ClinVar record membership is not comparable"}
-        if any(row["current_ref"] is None or row["status"] == "NOT_COMPARABLE" for row in rows):
+        if any(row["current_ref"] is None or (row["status"] == "NOT_COMPARABLE"
+               and not (scoped and row.get("reason") in GROUP_GAPS)) for row in rows):
             return {**result, "reason": "evidence requires manual review"}
         if dep["field"] == "gnomad.af" and not dep.get("value_only"):
             strata = {row.get("stratum") for row in rows}
@@ -221,9 +302,32 @@ class Comparison:
         if now is None:
             return {**result, "reason": "current evidence unavailable"}
         result["current_record"] = ref
+        if dep["field"] in PATHWAY_RESULTS:
+            from .local import PATHWAY_DATASETS
+            versions = [s.manifest.get("release_lock", {}).get("datasets", {}) for s in (self.baseline, self.current)]
+            if any(versions[0].get(k) != versions[1].get(k) for k in PATHWAY_DATASETS):
+                before, after = json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1])
+                if not after.get("derivation") and before["input_sha256"].get("gmt") == after["input_sha256"].get("gmt"):
+                    return {**result, "reason": "manual GMT, changed upstream release is untracked"}
         changed = any(row["status"] not in ("UNCHANGED", "VERSION_ONLY") and
                       (not dep.get("material_only") or row["material"]) for row in rows)
         changed |= any(dep["field"] == "gnomad.af" or not dep.get("material_only") or items[i]["material"] for i in guards)
+        if chosen or scoped:
+            try:
+                before, after = json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1])
+                if chosen:
+                    old = row_evidence.resolve(self.baseline, path, before, chosen)
+                    new = row_evidence.resolve(self.current, now, after, chosen)
+                if scoped:
+                    cell = (old["identity"]["cell_type"] if chosen else
+                            pointer.split("/")[-1].replace("~1", "/").replace("~0", "~"))
+                    if not _comparable(before, after, cell, dep["field"], self.baseline, self.current, path, now):
+                        return {**result, "reason": "cell type lacks comparable tested results"}
+                    result["scope"] = "cell_type"
+                if chosen:
+                    return row_evidence.assess(result, old, new, chosen, dep.get("predicate"), private)
+            except (ValueError, KeyError, TypeError):
+                return {**result, "reason": "selected row, context or test coverage unavailable"}
         if pointer is not None:
             if path.startswith("transcriptome/"):
                 if not pointer.startswith("/") or dep["field"] != "rna." + pointer.split("/")[1]:
@@ -248,7 +352,7 @@ class Comparison:
                     result["pointer"] = current_pointer
                 else:
                     old, new = pointer_pair(before, after, pointer)
-                    if (dep["field"] in ("rna.differential", "rna.enrichment", "rna.gsea")
+                    if (dep["field"] in ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity")
                             and re.fullmatch(r"/[^/]+/groups/[^/]+", pointer)):
                         if any(not isinstance(g, dict) or not g.get("tested") or not g.get("inputs_sha256")
                                or not g.get("results_sha256") for g in (old, new)):
@@ -295,12 +399,16 @@ def execution_groups(steps):
     return list(groups.values())
 
 
-def plan(workspace, spec, reads=None):
-    table = _table(spec)
+def step_order(table):
     try:
-        order = list(TopologicalSorter({k: table[k][1] for k in sorted(table)}).static_order())
+        return list(TopologicalSorter({k: table[k][1] for k in sorted(table)}).static_order())
     except CycleError as exc:
         raise ValueError("workflow dependencies contain a cycle") from exc
+
+
+def plan(workspace, spec, reads=None):
+    table = _table(spec)
+    order = step_order(table)
     comparison = Comparison(workspace, reads)
     steps, citations = {}, {}
     for name in order:
@@ -335,9 +443,17 @@ def _observations(current, report, chosen):
             item = report["items"][index]
             ref = item["current_ref"]
             if (ref["record"] != path or ref["sha256"] != sha or item["evidence"] != dep["field"]
-                    or item["status"] == "NOT_COMPARABLE"):
+                    or (item["status"] == "NOT_COMPARABLE" and not (
+                        dep.get("scope") == "cell_type" and item.get("reason") in GROUP_GAPS and
+                        dep["field"] in RNA_GROUPS))):
                 raise ValueError("plan selection differs from current evidence")
             obs = {"item": index, "field": dep["field"], "status": item["status"], "ref": ref, "value": item["to"]}
+            if "selector" in dep:
+                obs["value"] = row_evidence.extract(current, path, record, dep, report["contains_sample_data"])
+                obs["selector"] = dep["selector"]
+                obs["evidence"] = dep["current_evidence"]
+                if "predicate" in dep:
+                    obs.update(predicate=dep["predicate"], passed=dep["current_pass"])
             if "pointer" in dep:
                 pointer = dep["pointer"]
                 if dep["field"] in ROW_COLUMNS:
@@ -355,7 +471,7 @@ def _observations(current, report, chosen):
     return observations
 
 
-def extract(workspace, value, step, parents_dir=None):
+def expected_results(workspace, value, targets):
     ident = value.get("plan_id")
     if (value.get("format") != PLAN or value.get("workspace_id") != workspace.id
             or value.get("contains_sample_data") is not workspace.manifest["contains_sample_data"]
@@ -363,31 +479,52 @@ def extract(workspace, value, step, parents_dir=None):
             or value.get("planner_sha256") != execution.implementation().software_sha256
             or digest(json_bytes({k: v for k, v in value.items() if k != "plan_id"})) != ident):
         raise ValueError("plan does not match this workspace or implementation")
-    chosen = value["steps"][_step_id(step)]
-    if chosen["action"] != "rerun":
-        raise ValueError("only rerun steps may emit a new evidence result")
+    steps, required = value["steps"], set()
+    pending = list(targets)
+    while pending:
+        name = _step_id(pending.pop())
+        if name in required:
+            continue
+        if name not in steps or steps[name]["action"] != "rerun":
+            raise ValueError("only rerun steps may emit a new evidence result")
+        required.add(name)
+        for parent in steps[name]["after"]:
+            action = steps[parent]["action"]
+            if action == "rerun":
+                pending.append(parent)
+            elif action != "reuse":
+                raise ValueError("rerun step depends on a blocked step")
+    edges = {k: [p for p in steps[k]["after"] if p in required] for k in sorted(required)}
+    order = TopologicalSorter(edges).static_order()
     report = json.loads(workspace.read("diff/drift.json")[1])
     current = workspace.snapshots["current"]
-    parents = {}
-    for name in chosen["after"]:
-        if value["steps"][name]["action"] == "rerun":
-            if parents_dir is None:
-                raise ValueError("rerun dependencies require --parents-dir with their completed results")
-            parent = json.loads((parents_dir / (_step_id(name) + ".json")).read_bytes())
-            if (parent.get("observations") != _observations(current, report, value["steps"][name])
-                    or parent.get("format") != "biomount.workflow-result.v1" or parent.get("plan_id") != ident
-                    or parent.get("contains_sample_data") is not report["contains_sample_data"]
-                    or parent.get("step") != name or parent.get("snapshot_id") != current.id):
-                raise ValueError("parent result does not belong to this plan and step")
-            parents[name] = digest(json_bytes(parent))
-    return {"format": "biomount.workflow-result.v1", "snapshot_id": current.id, "plan_id": ident,
-            "contains_sample_data": report["contains_sample_data"],
-            "step": step, "parent_results_sha256": parents, "observations": _observations(current, report, chosen)}
+    results = {}
+    for name in order:
+        parents = {parent: digest(json_bytes(results[parent])) for parent in edges[name]}
+        results[name] = {"format": "biomount.workflow-result.v1", "snapshot_id": current.id, "plan_id": ident,
+                         "contains_sample_data": report["contains_sample_data"], "step": name,
+                         "parent_results_sha256": parents, "observations": _observations(current, report, steps[name])}
+    return results
+
+
+def extract(workspace, value, step, parents_dir=None):
+    # Check the entire rerun ancestry. A valid immediate result alone cannot certify its parent hashes.
+    results = expected_results(workspace, value, [step])
+    result = results.pop(step)
+    for name, expected in results.items():
+        if parents_dir is None:
+            raise ValueError("rerun dependencies require --parents-dir with their completed results")
+        path = safe_path(Path(parents_dir).resolve(), name + ".json")
+        if json_bytes(json.loads(path.read_bytes())) != json_bytes(expected):
+            raise ValueError("parent result does not belong to this plan and step")
+    return result
 
 
 def command(argv):
     parser = argparse.ArgumentParser(prog="biomount workflow")
     sub = parser.add_subparsers(dest="verb", required=True)
+    from . import workflow_runs
+    workflow_runs.options(sub)
     make = sub.add_parser("plan")
     make.add_argument("--dependencies", type=Path, required=True)
     make.add_argument("--read-set", type=Path)
@@ -402,6 +539,8 @@ def command(argv):
         if p is make:
             dest.add_argument("--outdir", type=Path, help="write <plan_id>/plan.json under this directory")
     args = parser.parse_args(argv)
+    if args.verb in ("capture", "verify-run"):
+        return workflow_runs.command(args)
     workspace = Workspace(args.workspace)
     if args.verb == "plan":
         value = plan(workspace, json.loads(args.dependencies.read_bytes()), args.read_set)

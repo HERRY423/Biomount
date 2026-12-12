@@ -33,6 +33,15 @@ def field(pair, rule, name, a, b, *, status="CHANGED", ordered=False, **context)
         pair.emit(rule, name, a, b, status=status, direction=direction(a, b) if ordered else "lateral", **context)
 
 
+def classification_change(prev, now):
+    """Compare two distinct, known germline categories on the same ordinal scale."""
+    if "conflicting" in (prev, now):
+        return "clinvar.classification.conflict", "CONTRADICTED" if now == "conflicting" else "CHANGED", "lateral"
+    x, y = RANK[prev], RANK[now]
+    trend = "up" if x[1] < y[0] else "down" if x[0] > y[1] else "lateral"
+    return "clinvar.classification.cross_category", "CHANGED", trend
+
+
 def _classifications(pair, old, new):
     context = {"variation_id": old["variation_id"]}
     if old["variation_id"] != new["variation_id"]:
@@ -46,13 +55,9 @@ def _classifications(pair, old, new):
                   status="NOT_COMPARABLE", reason="classification is missing or outside the supported germline scale", **context)
     elif prev == now:
         pair.emit(rule, "clinvar.classification", prev, now, **context)
-    elif "conflicting" in (prev, now):
-        pair.emit("clinvar.classification.conflict", "clinvar.classification", prev, now,
-                  status="CONTRADICTED" if now == "conflicting" else "CHANGED", direction="lateral", **context)
     else:
-        x, y = RANK[prev], RANK[now]
-        trend = "up" if x[1] < y[0] else "down" if x[0] > y[1] else "lateral"
-        pair.emit(rule, "clinvar.classification", prev, now, status="CHANGED", direction=trend, **context)
+        rule, status, trend = classification_change(prev, now)
+        pair.emit(rule, "clinvar.classification", prev, now, status=status, direction=trend, **context)
     for key, rule, name in (("stars", "clinvar.review.stars", "clinvar.review_status"),
                             ("submitters", "clinvar.submitters", "clinvar.submitters"),
                             ("last_evaluated", "clinvar.last_evaluated", "clinvar.last_evaluated")):
@@ -445,6 +450,17 @@ def spatial(pair):
         missing_scale = key == "scale" and a[key].keys() != b[key].keys()
         compare(name, a[key], b[key], blocked=blocked or ("different scale-factor coverage" if missing_scale else None),
                 lost=missing_scale and bool(a[key].keys() - b[key].keys()))
+    for name in ("mask_version", "region_version", "image_version", "neighborhood", "registration"):
+        if name not in a and name not in b:
+            continue
+        left, right = a.get(name), b.get(name)
+        reason = blocked if name in ("neighborhood", "registration") else None
+        if name == "registration" and left and right:
+            if any(left[k] != right[k] for k in ("source", "target", "units", "axes")):
+                reason = "different registration frames or units"
+            elif a["geometry_sha256"] != b["geometry_sha256"]:
+                reason = "registration uses different native positions"
+        compare(name, left, right, blocked=reason)
     x, y = a["regions"], b["regions"]
     region_context = None
     if x is not None or y is not None:
@@ -487,7 +503,10 @@ def spatial(pair):
 def transcriptome(pair):
     """Keep incompatible measurement contexts separate from changed pathway inputs."""
     from .drift_schema import RNA_FIELDS
+    from .local.pathways import tracking
     a, b = pair.left.data, pair.right.data
+    pending = "derivation" in b and tracking(b, pair.right.side.snap.manifest["release_lock"]["datasets"]) == "pending"
+    statistical = {"differential", "enrichment", "gsea", "sensitivity", "interactions", "interaction_gsea"}
     different = {k for k in RNA_FIELDS if a.get(k) != b.get(k)}
     for name in RNA_FIELDS:
         rule = "rna." + name
@@ -495,22 +514,36 @@ def transcriptome(pair):
         if old is None and new is None:
             continue
         blocked = None
-        if name in ("qc", "expression", "differential", "enrichment", "gsea"):
+        if name in statistical | {"qc", "expression"}:
             if different & {"assay", "reference", "pipeline_version"}:
                 blocked = "different RNA assay, annotation reference or processing pipeline"
             elif name != "qc" and different & {"cell_types"}:
                 blocked = "different cell vocabulary or assignments"
-        if name in ("differential", "enrichment", "gsea"):
-            if "design" in different:
+        if name in statistical:
+            if "design" in different or (name == "sensitivity" and any(
+                    (old or {}).get(k) != (new or {}).get(k) for k in ("settings", "designs"))):
                 blocked = "different RNA contrast or test design"
+            elif name in ("interactions", "interaction_gsea") and (
+                    a.get("interactions", {}).get("pairs") != b.get("interactions", {}).get("pairs")
+                    or (old or {}).get("settings") != (new or {}).get("settings")):
+                blocked = "different RNA interaction design"
             elif any(not (r.get(name) or {}).get("tested") for r in (a, b)):
                 blocked = "no testable observations in one or both studies"
+            elif name in ("interactions", "interaction_gsea", "sensitivity") and (
+                    {k for k, v in old["groups"].items() if v["tested"]} !=
+                    {k for k, v in new["groups"].items() if v["tested"]}):
+                blocked = "RNA comparison coverage differs between groups"
             elif a["differential"]["groups"].keys() != b["differential"]["groups"].keys() or any(
                     a["differential"]["groups"][k]["status"] != b["differential"]["groups"][k]["status"]
                     for k in a["differential"]["groups"]):
                 blocked = "RNA comparison coverage differs between groups"
+        if name in ("derivation", "gene_sets", "enrichment", "gsea", "interaction_gsea", "background", "selection"):
+            if pending:
+                blocked = "tracked pathway source update pending"
+            elif any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+                blocked = "pathway source update unresolved"
         if blocked and old is not None and new is not None:
-            coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in ("differential", "enrichment", "gsea") else {}
+            coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in statistical else {}
             pair.emit(rule, rule, old, new, status="NOT_COMPARABLE", reason=blocked, **coverage)
         else:
             field(pair, rule, rule, old, new, status="IDENTITY_CHANGED" if name in ("assay", "reference") else "CHANGED")

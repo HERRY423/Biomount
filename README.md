@@ -1,5 +1,9 @@
 # biomount：把生物数据库挂成一个文件系统
 
+[English quickstart](README.en.md) · [从更新追到结论和图表](docs/research-updates.md) · [跨机构签名与离线验签](docs/verified-handoff.md)
+
+先看三件事。`freeze` 固定当时的证据，`evidence cite` 把已送达的字段关联到结论，`impact trace` 找出一次发布后哪些图表和结论需要复核。可以直接读取目录中的文件，也可以用 mcpfs 挂载。
+
 `biomount` 是一个 MCP server，专门为 [openai/mcpfs](https://github.com/openai/mcpfs) 设计。用 mcpfs 挂载以后：
 
 - 每个数据库查询都变成一条 shell 命令，例如 `~/bio/tools/gene_lookup --gene TP53`；
@@ -312,11 +316,34 @@ awk -F '\t' 'NR==1 || $2=="lost"' "$root/review/coverage.tsv" | cut -f1-8
 
 [离线运行 RNA 双版本示例](examples/rna/README.md)。从原始基因计数和样本表开始，查看每个供体的表达量、细胞组成、差异检验与通路命中。项目目录的 `transcriptome/<study>/summary.md` 串联质控图、差异图、富集图和完整 TSV。单细胞数据先按供体、条件和已标注的细胞类型汇总。没有足够重复的分组保留未检验原因。
 
-导入支持 AnnData H5AD 和 Seurat RDS，差异分析可选原生 DESeq2、edgeR 或默认的双侧置换检验。指定 GMT 和 `gsea` 后，可逐细胞类型复核排名、富集方向、NES、核心基因和校正结果。`data import-rna --reuse RELEASE` 按分组核对分析输入，命中时复用已有差异模型结果和 GSEA。详见[原生引擎与对象输入](examples/rna/README.md#原生模型和单细胞对象)。
+导入支持 AnnData H5AD 和 Seurat RDS，差异分析可选原生 DESeq2、edgeR 或默认的双侧置换检验。指定手工 GMT 或通路派生配方和 `gsea` 后，可逐细胞类型复核排名、富集方向、NES、核心基因和校正结果。通过[多方法和留一供体分析](examples/rna/README.md#稳健性和细胞类型交互)核对方向和显著性，直接检验条件与细胞类型交互。`data import-rna --reuse RELEASE` 核对模型、留一拟合和通路假设的实际输入，按受影响的家族重做多重校正。
+
+新导入的 RNA 研究支持按列分块读取，`rna_expression` 和 `rna_differential` 可用 `--genes '["f01","SYN02"]'` 批量查询。空间研究支持[本地 SpatialData、区域版本和配准坐标](examples/spatial-expression/README.md#spatialdata-和配准坐标)。
 
 ### 数据库更新影响追踪
 
+[从通路发布追到图 2A](docs/research-updates.md) 会离线演练六次切换。先查看 `review/by-claim/` 和 `review/by-output/`，再查具体成员、原始 p 与校正 q 的变化。Reactome、GO 注释和 Ensembl 映射可按发布固定或跟踪。采用候选通路、替换图表和登记新基线分别处理。示例保留旧图、新图、行级证据和工作流回执，可移交到没有原登记库的机器离线核对。
+
+~~~bash
+work=$(mktemp -d)
+python examples/rna/release_demo.py --work "$work/release" > "$work/events.json"
+cat "$work/release/handoff/README.md"
+python -m biomount --mode offline impact verify --bundle "$work/release/handoff"
+~~~
+
 每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](docs/impact.md)。
+
+### 用公共变更公告检查私有研究
+
+在接收端运行 `biomount advisory install`，用可信签名或独立取得的摘要核验公告。`biomount audit advisories --stream clinvar --all` 离线检查已登记的基线、引用、结论和产物。普通挂载的 `resources/bio/drift/` 只提供已安装的公共数据。开启 `--live` 可跟踪本地导入，研究信息保留在接收端。
+
+~~~bash
+work=$(mktemp -d)
+python examples/public-drift/demo.py --work "$work/case"
+cat "$work/case/recipient/review/README.md"
+~~~
+
+[公共监测和离线审计指南](docs/advisories.md) 介绍每周固定面板、人工审阅与签名、同一 VCV 跨切片核对、草稿及注释 VCF 的标识检查。示例使用历史数据和模拟的私有项目。
 
 ## 从联邦探索到每周离线复查
 
@@ -366,13 +393,13 @@ biomount recheck --store frozen --against current --out weekly --only-material -
 | `pubmed_search` | PubMed | PMID、标题、期刊、年份、作者、DOI |
 | `literature_network`、`literature_paper` | 本地 Inciteful / OpenAlex 发布 | 读取按种子生成的排名、论文标识、文献类型、撤稿状态和全局被引数 |
 | `literature_path`、`literature_export` | 本地 Inciteful / OpenAlex 发布 | 查询已采集的引用路径，按给定论文顺序导出 BibTeX 或 RIS |
-| `spatial_qc`、`spatial_spots` | 本地 Visium | 查看测量覆盖、坐标和逐点质控，可按条码、区域或像素范围筛选 |
-| `spatial_neighbors` | 本地 Visium | 从条码查找六边形阵列一阶邻居、像素距离与基因表达 |
+| `spatial_qc`、`spatial_spots` | 本地 Visium 或 SpatialData 切片 | 查看覆盖、坐标和逐点质控，可按条码、区域或选定坐标系内的范围筛选 |
+| `spatial_neighbors` | 本地 Visium 或 SpatialData 切片 | 查六边形阵列一阶邻居、原生或配准距离与基因表达 |
 | `spatial_expression`、`spatial_autocorrelation` | 本地 Visium | 汇总组织或区域的表达与检测率，计算 Moran’s I |
 | `rna_qc`、`rna_expression` | 本地 RNA 研究 | 查看设计、质控、供体计数和 CPM，支持单细胞伪批量汇总 |
 | `scrna_cells`、`scrna_composition` | 本地单细胞计数 | 按条码检查质控，核对各供体的细胞占比和覆盖 |
-| `rna_differential` | 本地供体比较 | 查 DESeq2 Wald、edgeR 准似然 F 或置换检验的效应量、p、BH q 及未检验原因 |
-| `pathway_enrichment` | 版本化 GMT | `--method ora` 查看方向性重叠，`--method gsea` 查看排名富集和核心基因 |
+| `rna_differential` | 本地供体比较 | 查 DESeq2、edgeR 或置换结果，可选择逐方法、留一供体、稳健性和交互表 |
+| `pathway_enrichment` | 手工或派生的基因集 | `--method ora` 查看方向性重叠，`gsea` 查看排名富集，`interaction-gsea` 比较条件效应在细胞类型间的差异 |
 
 原生 MCP 的 `tools/list` 需按 `nextCursor` 翻页，选定空间切片或 RNA 研究的项目优先返回表达分析工具。mcpfs 会自动读取两页。冻结快照和双版本工作区继续只提供只读文件。
 
@@ -448,6 +475,8 @@ ls ~/mcp/wide/tools
 ```
 
 受限模式覆盖整个挂载点。项目隐私级别、`sample_derived`、环境和命令行中最严格的模式生效，快照按离线处理。默认拒绝添加未受治理的同伴，包括远程 HTTP 服务。使用 `--govern-peers` 或在本地 stdio 声明中设置 `managed = true` 时，代理要求主机实际支持 `unshare -Urn`，以清理后的环境启动可信本地程序。代理放行协议发现、同伴枚举的固定资源读取和已列出的无参工具。带自由参数的工具、模板 URI 和客户端回调会被拦截。允许与拒绝的请求决定进入同一份 HMAC 台账。网络命名空间隔离 IP，本地程序仍拥有运行账户的文件权限。
+
+若要在受限挂载中查询公开标识，参见[BioMCP 受控查询](docs/verified-handoff.md#managed-biomcp)。`--biomcp-public` 仅适用于显式启用治理的 `--with-biomcp` 和允许公开标识的活动项目。可按项目内的已核实基因符号执行 `get`、`search`，按项目内的标准 UniProt 编号执行 `get`。离线模式、样本衍生的基因或蛋白列表、自由文本和任意命令不会获得此权限。
 
 只有显式指定 `--unsafe-unmanaged-peers` 才允许受限挂载使用未治理的服务。此时同伴调用越过策略和审计，HTTP 同伴可以外发数据。离线模式仍会在主机支持时隔离这些 stdio 进程的 IP 网络，启动诊断显示每个例外的实际状态。
 

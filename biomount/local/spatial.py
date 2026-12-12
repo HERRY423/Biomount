@@ -40,7 +40,7 @@ def _positions(path):
 
 
 def _regions(path, spots):
-    counts, assignments = Counter(), {}
+    assignments = {}
     with _text(path) as f:
         reader = csv.DictReader(f, delimiter="\t")
         if reader.fieldnames != ["barcode", "region_id"]:
@@ -50,18 +50,36 @@ def _regions(path, spots):
             if None in row or barcode not in spots or barcode in assignments or not spots[barcode][0]:
                 raise ValueError("region assignment must identify a unique in-tissue barcode in this section")
             assignments[barcode] = label
-            counts[label] += 1
-    return {"spots_per_region": dict(sorted(counts.items())), "annotated_spots": len(assignments),
-            "assignments_sha256": _digest(sorted(assignments.items()))}, assignments
+    return assignments
+
+
+def _scale(path):
+    with _text(path) as stream:
+        raw = json.load(stream)
+    scale = {}
+    factors = ["spot_diameter_fullres", "tissue_hires_scalef", "tissue_lowres_scalef"]
+    if isinstance(raw, dict) and "fiducial_diameter_fullres" in raw:
+        factors.append("fiducial_diameter_fullres")
+    for k in factors:
+        v = raw.get(k) if isinstance(raw, dict) else None
+        if type(v) not in (float, int) or not math.isfinite(v) or v <= 0:
+            raise ValueError(f"invalid Visium scale factor {k}")
+        scale[k] = v
+    return scale
 
 
 def project(spec, root):
     from ..spatial_analysis import materialize
-    from . import spatial_counts
+    from .. import spatial_frames
+    from . import spatial_counts, spatial_store
+    is_store = isinstance(spec, dict) and spec.get("format") == spatial_store.FORMAT
     required = {"format", "id", "section_identity", "assembly", "reference", "frame", "pipeline_version", "files"}
-    optional = {"region_vocabulary", "expression_genes"}
-    if not isinstance(spec, dict) or not required <= spec.keys() or spec.keys() - required - optional or spec["format"] != FORMAT:
-        raise ValueError(f"expected {FORMAT} descriptor")
+    optional = {"region_vocabulary", "expression_genes", "registration", "versions"}
+    if is_store:
+        required.add("spatialdata")
+    if (not isinstance(spec, dict) or not required <= spec.keys() or spec.keys() - required - optional
+            or not is_store and spec["format"] != FORMAT):
+        raise ValueError(f"expected {FORMAT} or {spatial_store.FORMAT} descriptor")
     name = identifier(spec["id"])
     section = spec["section_identity"]
     if not isinstance(section, dict) or set(section) != {"namespace", "accession"}:
@@ -75,24 +93,31 @@ def project(spec, root):
     reference = {"assembly": ref["assembly"], "name": _label(ref["name"]),
                  "release": _label(ref["release"]) if ref["release"] is not None else None}
     files = spec["files"]
-    if not isinstance(files, dict) or not {"positions", "scalefactors"} <= files.keys() or files.keys() - spatial_counts.ROLES - {
-            "positions", "scalefactors", "reference_fasta", "reference_gtf", "fullres_image", "regions"}:
+    essential = {"spatialdata"} if is_store else {"positions", "scalefactors"}
+    allowed = {"scalefactors", "reference_fasta", "reference_gtf", "fullres_image"} | essential
+    if not is_store:
+        allowed.update(spatial_counts.ROLES | {"regions"})
+    if not isinstance(files, dict) or not essential <= files.keys() or files.keys() - allowed:
         raise ValueError("unknown or missing Visium file roles")
-    paths = {k: _source(root, v) for k, v in files.items()}
+    paths = {k: _source(root, v) for k, v in files.items() if k != "spatialdata"}
     stamps = {k: _stamp(p) for k, p in paths.items()}
     hashes = {k: _hash(p).removeprefix("sha256:") for k, p in paths.items()}
-    spots = _positions(paths["positions"])
-    with _text(paths["scalefactors"]) as stream:
-        raw = json.load(stream)
-    scale = {}
-    factors = ["spot_diameter_fullres", "tissue_hires_scalef", "tissue_lowres_scalef"]
-    if isinstance(raw, dict) and "fiducial_diameter_fullres" in raw:
-        factors.append("fiducial_diameter_fullres")
-    for k in factors:
-        v = raw.get(k) if isinstance(raw, dict) else None
-        if type(v) not in (float, int) or not math.isfinite(v) or v <= 0:
-            raise ValueError(f"invalid Visium scale factor {k}")
-        scale[k] = v
+    scale = _scale(paths["scalefactors"]) if "scalefactors" in paths else {}
+    matrix = None
+    if is_store:
+        store = spatial_store.location(root, files["spatialdata"])
+        index = spatial_store.stamps(store)
+        hashes["spatialdata"] = spatial_store.fingerprint(store, index)
+        spots, assignments, (meta, observations), adapter, matrix, diameter = spatial_store.load(store, spec)
+        if scale and not math.isclose(scale["spot_diameter_fullres"], diameter):
+            raise ValueError("SpatialData radius disagrees with Visium scale factors")
+        scale.setdefault("spot_diameter_fullres", diameter)
+        annotated = "region_key" in spec["spatialdata"]
+    else:
+        spots = _positions(paths["positions"])
+        annotated = "regions" in paths
+        assignments = _regions(paths["regions"], spots) if annotated else {}
+        meta, observations = spatial_counts.read(paths, spec, spots)
     for role in ("reference_fasta", "reference_gtf"):
         if role in hashes:
             reference[role + "_sha256"] = hashes[role]
@@ -106,18 +131,20 @@ def project(spec, root):
               "tissue_mask_sha256": _digest([b, v[0]] for b, v in ordered),
               "pixel_bounds_xy": [[min(v[i] for v in spots.values()), max(v[i] for v in spots.values())] for i in (3, 4)],
               "regions": None, "input_sha256": hashes}
-    if ("regions" in paths) != ("region_vocabulary" in spec):
+    if is_store:
+        result["input_adapter"] = adapter
+    if annotated != ("region_vocabulary" in spec):
         raise ValueError("region assignments and their versioned vocabulary must be supplied together")
-    assignments = {}
-    if "regions" in paths:
+    if annotated:
         vocabulary = spec["region_vocabulary"]
         if not isinstance(vocabulary, dict) or set(vocabulary) != {"name", "release"}:
             raise ValueError("expected a region vocabulary name and release")
-        regions, assignments = _regions(paths["regions"], spots)
-        result["regions"] = {"vocabulary": {k: _label(v) for k, v in vocabulary.items()}, **regions}
-    meta, observations = spatial_counts.read(paths, spec, spots)
+        result["regions"] = {"vocabulary": {k: _label(v) for k, v in vocabulary.items()},
+                             "spots_per_region": dict(sorted(Counter(assignments.values()).items())),
+                             "annotated_spots": len(assignments), "assignments_sha256": _digest(sorted(assignments.items()))}
+    spatial_frames.attach(result, spec, matrix)
     result["_tables"] = materialize(result, spots, assignments, meta, observations)
-    if stamps != {k: _stamp(p) for k, p in paths.items()}:
+    if stamps != {k: _stamp(p) for k, p in paths.items()} or is_store and index != spatial_store.stamps(store):
         raise ValueError("spatial inputs changed during import")
     return result
 

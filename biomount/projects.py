@@ -170,12 +170,15 @@ class Project:
             yield "protein", accession, {base + "sequence.fasta": "text/x-fasta", base + "evidence.json": JSON}
         for ident in self.spatial:
             from .spatial_analysis import VIEWS
+            from .spatial_frames import VIEWS as REGISTERED
             base = f"spatial/{ident}/"
-            yield "spatial", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in VIEWS.items()}}
+            yield "spatial", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in {**VIEWS, **REGISTERED}.items()}}
         for ident in self.transcriptomes:
-            from .rna_analysis import VIEWS
+            from .rna_analysis import OPTIONAL, VIEWS
+            from .local.pathways import VIEWS as DERIVED, ISSUES
             base = f"transcriptome/{ident}/"
-            yield "transcriptome", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in VIEWS.items()}}
+            views = {p: mime for group in (VIEWS, DERIVED, ISSUES, *OPTIONAL.values()) for p, mime in group.items()}
+            yield "transcriptome", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in views.items()}}
         for ident in self.papers:
             yield "paper", ident, {f"paper/{ident}/record.json": JSON}
         from .local.literature import MIME
@@ -226,10 +229,20 @@ class Project:
         if not uri.startswith(self.prefix):
             return False
         path = uri[len(self.prefix):]
-        return path in self.path_index or self.live_gene(path) is not None
+        return (self._listed(path, {}) if path in self.path_index else self.live_gene(path) is not None)
+
+    def _listed(self, path, available):
+        kind, key, _ = self.path_index[path]
+        if kind not in ("spatial", "transcriptome") or path.endswith("/record.json"):
+            return True
+        from .local.projections import published_views
+        if (kind, key) not in available:
+            available[kind, key] = published_views(kind, key, self.assembly)
+        return path.rsplit("/", 1)[-1] in available[kind, key]
 
     def list_resources(self):
-        files = {path: entry[2] for path, entry in self.path_index.items()}
+        available = {}
+        files = {path: entry[2] for path, entry in self.path_index.items() if self._listed(path, available)}
         from .local.catalog import current_catalog
         if self.assembly == "GRCh38" and current_catalog():
             files.update({f"gene/{sym}/live.json": JSON for sym in self.genes})

@@ -126,11 +126,15 @@ def _matrix(paths, assembly, columns, qc):
     def visit(fn):
         if "counts" in paths:
             return _tsv_counts(paths["counts"], fn)
+        if "h5ad" in paths:
+            from . import rna_objects
+            return rna_objects.visit(paths, fn)
 
         def sparse(features, barcodes, dims, entries):
             if len(dims) != 3 or dims[:2] != (len(features), len(barcodes)) or not 0 <= dims[2] <= dims[0] * dims[1]:
                 raise ValueError("matrix dimensions must match features and barcodes")
-            return fn(features, barcodes, tenx.coordinates(dims, entries))
+            ordered = "seurat_rds" in paths or "matrix_h5" in paths
+            return fn(features, barcodes, tenx.coordinates(dims, entries, ordered=ordered))
         return tenx.read(paths, assembly, sparse)
 
     def measure(features, barcodes, entries):
@@ -213,7 +217,8 @@ def _genes(spec, paths, genes):
 def project(spec, root, *, reuse=None):
     from . import rna_objects
     _fields(spec, ("format", "id", "study_identity", "reference", "assay", "pipeline_version", "files"),
-            ("contrast", "qc", "mapping", "cell_vocabulary", "gene_sets", "selection", "object", "gsea"))
+            ("contrast", "qc", "mapping", "cell_vocabulary", "gene_sets", "selection", "object", "gsea",
+             "pathway_recipe", "sensitivity", "interactions"))
     if spec["format"] != FORMAT or spec["assay"] not in ("bulk", "single-cell"):
         raise ValueError(f"expected {FORMAT} with a bulk or single-cell assay")
     single = spec["assay"] == "single-cell"
@@ -236,8 +241,11 @@ def project(spec, root, *, reuse=None):
     for role, meta in (("gmt", "gene_sets"), ("id_map", "mapping")):
         if (role in files) != (meta in spec):
             raise ValueError(f"provide {role} and its {meta} version together")
-    if "gmt" in files:
-        record["gene_sets"] = _labels(spec["gene_sets"], "name", "release")
+    if "gmt" in files or "pathway_recipe" in spec:
+        if "gmt" in files and "pathway_recipe" in spec:
+            raise ValueError("provide either a manual GMT or a pathway_recipe")
+        if "gmt" in files:
+            record["gene_sets"] = _labels(spec["gene_sets"], "name", "release")
         record["selection"] = _settings(spec.get("selection", {}), {"max_q": 0.05, "min_delta": 0})
     elif "selection" in spec or "background" in files or "gsea" in spec:
         raise ValueError("pathway selection and background require GMT")
@@ -271,11 +279,17 @@ def _analyze(spec, record, paths, single, reuse):
         reference["gtf_sha256"] = h.hexdigest()
     samples = _metadata(paths["samples"], ["sample_id", "donor_id", "condition"], "batch")
     record["design"] = _design(spec.get("contrast"), samples)
-    if record["design"] is None and "gmt" in paths:
+    if "sensitivity" in spec:
+        from ..rna_sensitivity import configure
+        configure(spec, record, samples)
+    if record["design"] is None and "selection" in record:
         raise ValueError("pathway analysis requires an explicit contrast")
     if "gsea" in spec:
         from ..rna_gsea import settings
         record["gsea"] = {"settings": settings(spec["gsea"], record["design"].get("engine", "permutation"))}
+    if "interactions" in spec:
+        from ..rna_interaction import configure
+        configure(spec["interactions"], record)
     if single:
         record["cell_types"] = _labels(spec["cell_vocabulary"], "name", "release")
         cells = _metadata(paths["cells"], ["barcode", "sample_id", "cell_type"])
@@ -294,7 +308,13 @@ def _analyze(spec, record, paths, single, reuse):
         cell["key"] = (cell["cell_type"], sample["condition"], sample["donor_id"])
     genes, mt_genes, counts = _matrix(paths, reference["assembly"], cells, qc)
     record["mapping"], features, allowed, gene_sets = _genes(spec, paths, genes)
-    record["_tables"] = materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse)
+    extra = {}
+    if "pathway_recipe" in spec:
+        from . import pathways
+        pathways.check_namespace(allowed)
+        recipe, gene_sets, extra = pathways.derive(spec["pathway_recipe"], reference["assembly"])
+        pathways.attach(record, recipe)
+    record["_tables"] = materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse, extra)
 
 
 def install(descriptors, release, url, reuse=None):
@@ -308,12 +328,15 @@ def install(descriptors, release, url, reuse=None):
         cache = Reuse(previous)
     meta = projections.install(DATASET, partial(project, reuse=cache), "study_identity", descriptors, release, url)
     if cache is not None:
-        return {**meta, "reuse": {"release": reuse, "reused_groups": dict(cache.reused)}}
+        return {**meta, "reuse": {"release": reuse, "reused_groups": dict(cache.reused),
+                                  **({"reused_sensitivity_fits": dict(cache.reused_fits)} if cache.reused_fits else {}),
+                                  "unadjusted_rows": dict(cache.unadjusted)}}
     return meta
 
 
 def study(key, assembly):
-    return projections.read(DATASET, key, assembly, "RNA")
+    from . import pathways
+    return projections.read(DATASET, key, assembly, "RNA", transform=pathways.project)
 
 
 def readiness(project, assembly):
@@ -339,3 +362,25 @@ def readiness(project, assembly):
     return {name: (("LOCAL" if hits[name] == total else "PARTIAL", f"{hits[name]}/{total} studies for {assembly}")
                    if hits[name] else ("BLOCKED", "no matching RNA data, use data import-rna"))
             for name in ("rna_qc", "rna_expression", "scrna_cells", "scrna_composition", "rna_differential", "pathway_enrichment")}
+
+
+def refresh(base, release, url):
+    """Explicitly adopt tracked pathways. No R runtime, count matrix or source descriptor needed."""
+    from . import active_versions, load, pathways, verify
+    versions = active_versions()
+    if base != versions.get(DATASET) or release == base:
+        raise ValueError("refresh requires the active RNA release as --from and a new release tag")
+    previous = load(DATASET, base)
+    verify(previous, rebuild=False)
+    results, changed = [], []
+    for source in json.loads((previous.directory / "source.json").read_bytes()):
+        record, tables = projections.unpack(source, "RNA")
+        before = record.get("derivation")
+        record, tables = pathways.refresh(record, tables, versions, accept=True)
+        if record.get("derivation") != before:
+            changed.append(record["id"])
+        results.append({**record, "_tables": tables})
+    if not changed:
+        raise ValueError("no tracked pathway releases changed")
+    meta = projections.save(DATASET, results, release, url, expected_active=versions)
+    return {**meta, "refreshed": changed, "from": base}

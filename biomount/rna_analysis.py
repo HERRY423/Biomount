@@ -1,11 +1,11 @@
 """Canonical, human-readable views of one RNA study. Tables also serve the read-only MCP tools."""
 
 from collections import Counter, defaultdict
-from contextlib import closing
+from copy import deepcopy
+from itertools import groupby
 import hashlib
 import io
 from importlib import resources
-import json
 
 from . import execution, rna_gsea, rna_stats, rna_plots
 from .local.projections import _digest
@@ -15,6 +15,10 @@ LEGACY_VIEWS = {"summary.md": "text/markdown", **{k + ".svg": "image/svg+xml" fo
          **{k + ".tsv": TSV for k in ("samples", "cells", "libraries", "features", "counts", "differential",
                                        "background", "gene_sets", "enrichment")}}
 VIEWS = {**LEGACY_VIEWS, "gsea.tsv": TSV, "ranks.tsv": TSV, "gsea.svg": "image/svg+xml"}
+SENSITIVITY = {k: TSV for k in ("methods.tsv", "leave-one-out.tsv", "stability.tsv")}
+INTERACTION = {"interactions.tsv": TSV}
+INTERACTION_GSEA = {"interaction-gsea.tsv": TSV, "interaction-ranks.tsv": TSV}
+OPTIONAL = {"sensitivity": SENSITIVITY, "interactions": INTERACTION, "interaction_gsea": INTERACTION_GSEA}
 CELL = ["barcode", "sample_id", "donor_id", "condition", "cell_type", "total_counts", "detected_genes", "mt_fraction", "status"]
 LIBRARY = ["library_id", "donor_id", "condition", "cell_type", "input_units", "retained_units", "cell_fraction",
            "total_counts", "detected_genes", "status"]
@@ -46,27 +50,86 @@ class Reuse:
     def __init__(self, dataset):
         self.dataset = dataset
         self.reused = Counter()
+        self.reused_fits = Counter()
+        self.unadjusted = Counter()
+        self._members = None
+        self._ranges = {}
+
+    @classmethod
+    def from_record(cls, record, tables):
+        cache = cls(None)
+        cache.old = deepcopy(record)
+        cache.tables = tables.copy()
+        return cache
+
+    def hypotheses(self, kind, cell, context, gene_sets):
+        """Rerun BH jointly even when just one hypothesis has changed."""
+        from .rna_tools import _rows, _typed
+        old = self.old.get(kind, {}).get("groups", {}).get(cell, {})
+        if old.get("context_sha256") != context:
+            return {}
+        if self._members is None:
+            self._members = {r["pathway"]: set(r["member_ids"].split(";")) for r in _rows(self.tables["gene_sets.tsv"])}
+        cache = {}
+        group_key = "comparison" if kind == "interaction_gsea" else "cell_type"
+        for r in self.rows(kind.replace("_", "-") + ".tsv", group_key, cell):
+            if r["pathway"] in gene_sets and self._members.get(r["pathway"]) == gene_sets[r["pathway"]]:
+                key = r["pathway"] if kind != "enrichment" else (r["pathway"], r["direction"])
+                if key in cache:
+                    raise ValueError("ambiguous cached pathway hypothesis")
+                cache[key] = _typed(r)
+        self.unadjusted[kind] += len(cache)
+        return cache
 
     def select(self, key):
-        with closing(self.dataset.connect()) as db:
-            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
-        self.old = json.loads(row[0]) if row else {}
-        self.tables = self.old.pop("_tables", {})
-        if self.old.get("tables_sha256", {}) != {k: _sha(v) for k, v in self.tables.items()}:
-            raise ValueError("invalid cached RNA tables")
+        from .local.projections import lookup
+        self.old, self.tables = lookup(self.dataset, key, "RNA") or ({}, {})
+        self._members = None
+        self._ranges.clear()
+
+    def rows(self, name, column, value):
+        from .local.rna_index import Tables
+        if isinstance(column, str):
+            column, value = (column,), (value,)
+        if isinstance(self.tables, Tables):
+            yield from self.tables.group_rows(name, column, value)
+            return
+        # Legacy and newly derived tables are plain TSVs. Index ranges, not copies of all rows.
+        text = self.tables[name]
+        header = text[:text.index("\n")].split("\t")
+        key = name, column
+        if key not in self._ranges:
+            indices, start = [header.index(k) for k in column], text.index("\n") + 1
+            offsets = defaultdict(list)
+            while start < len(text):
+                end = text.index("\n", start) + 1
+                tokens = text[start:end-1].split("\t", max(indices) + 1)
+                group = tuple(tokens[i] for i in indices)
+                ranges = offsets[group]
+                if ranges and ranges[-1][1] == start:
+                    ranges[-1][1] = end
+                else:
+                    ranges.append([start, end])
+                start = end
+            self._ranges[key] = offsets
+        for start, end in self._ranges[key].get(value, ()):
+            while start < end:
+                stop = text.index("\n", start)
+                yield dict(zip(header, text[start:stop].split("\t")))
+                start = stop + 1
 
     def get(self, kind, cell, fingerprint):
-        from .rna_tools import _rows, _typed
+        from .rna_tools import _typed
         summary = self.old.get(kind, {}).get("groups", {}).get(cell)
         if not summary or summary.get("inputs_sha256") != fingerprint:
             return None
-        rows = [_typed(r) for r in _rows(self.tables[kind + ".tsv"]) if r["cell_type"] == cell]
+        rows = [_typed(r) for r in self.rows(kind + ".tsv", "cell_type", cell)]
         fields = DIFF if kind == "differential" else rna_gsea.FIELDS
         if _sha(_records(fields, rows)) != summary["results_sha256"]:
             raise ValueError("cached group disagrees with the analysis record")
         self.reused[kind] += 1
         if kind == "gsea":
-            ranks = [tuple(r.values()) for r in _rows(self.tables["ranks.tsv"]) if r["cell_type"] == cell]
+            ranks = [tuple(r.values()) for r in self.rows("ranks.tsv", "cell_type", cell)]
             if _sha(_table(rna_gsea.RANKS, ranks)) != summary["ranks_sha256"]:
                 raise ValueError("cached rank table differs from the group record")
             return summary, ranks, rows
@@ -158,11 +221,95 @@ def _pathways(record, allowed, gene_sets, backgrounds, results, tables):
     record["enrichment"] = {"test": "hypergeometric upper tail", "correction": "BH across both directions within cell type",
                             "tested": tested, "status": "tested" if tested else "no_testable_sets",
                             "results_sha256": _sha(tables["enrichment.tsv"]),
-                            "inputs_sha256": _digest([record[k] for k in ("mapping", "gene_sets", "background", "selection")])}
+                            "inputs_sha256": execution.digest([record[k] for k in ("mapping", "gene_sets", "background", "selection")])}
 
 
-def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse=None):
-    tables = {}
+class _Pathways:
+    """Single implementation for full import and release-driven rematerialization."""
+
+    def __init__(self, record, allowed, gene_sets, reuse):
+        self.record, self.allowed, self.gene_sets, self.reuse = record, allowed, gene_sets, reuse
+        self.backgrounds, self.results, self.ora = {}, [], {}
+        self.ranks, self.tests, self.groups = [], [], {}
+        if not gene_sets:
+            return
+        self.members = execution.digest({k: sorted(v) for k, v in gene_sets.items()})
+        self.context = execution.digest([record["gene_sets"]["name"], record["mapping"], sorted(allowed)])
+        source = resources.files("biomount")
+        self.code = [_sha(source.joinpath(name).read_text(encoding="utf-8")) for name in ("rna_stats.py", "rna_gsea.py")]
+        self.selection = {k: v for k, v in record["selection"].items() if k != "selected_sha256"}
+
+    def add(self, cell, summary, rows):
+        if not self.gene_sets:
+            return
+        base = [self.context, summary]
+        context = execution.digest([self.code[0], base, self.selection])
+        key = execution.digest([context, self.members])
+        reusable = self.reuse and self.reuse.hypotheses("enrichment", cell, context, self.gene_sets)
+        universe, hits = rna_stats.enrichment(rows, self.gene_sets, self.allowed, self.selection, reusable=reusable)
+        self.backgrounds[cell] = universe
+        self.results.extend(hits)
+        tested = sum(r["status"] == "tested" for r in hits)
+        self.ora[cell] = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
+                          "inputs_sha256": key, "context_sha256": context,
+                          "results_sha256": _sha(_records(ORA, hits))}
+        if "gsea" not in self.record:
+            return
+        params = self.record["gsea"]["settings"]
+        context = execution.digest([self.code, base, params])
+        key = execution.digest([context, self.members])
+        cached = self.reuse and self.reuse.get("gsea", cell, key)
+        if cached:
+            info, ranks, tests = cached
+        else:
+            reusable = self.reuse and self.reuse.hypotheses("gsea", cell, context, self.gene_sets)
+            info, ranks, tests = rna_gsea.analyze(rows, self.allowed, self.gene_sets, params, reusable=reusable)
+        info.update(inputs_sha256=key, context_sha256=context, ranks_sha256=_sha(_table(rna_gsea.RANKS, ranks)),
+                    results_sha256=_sha(_records(rna_gsea.FIELDS, tests)))
+        self.groups[cell] = info
+        self.ranks.extend(ranks)
+        self.tests.extend(tests)
+
+    def write(self, tables):
+        tables["ranks.tsv"] = _table(rna_gsea.RANKS, self.ranks)
+        tables["gsea.tsv"] = _records(rna_gsea.FIELDS, self.tests)
+        tables["gsea.svg"] = rna_plots.gsea(self.tests)
+        if "gsea" in self.record:
+            self.record["gsea"].update(groups=self.groups, tested=sum(g["tested"] for g in self.groups.values()),
+                                       results_sha256=_sha(tables["gsea.tsv"]), ranks_sha256=_sha(tables["ranks.tsv"]))
+        _pathways(self.record, self.allowed, self.gene_sets, self.backgrounds, self.results, tables)
+        if self.gene_sets:
+            self.record["enrichment"]["groups"] = self.ora
+
+
+def recompute_pathways(record, tables, gene_sets, cache):
+    from .rna_tools import _rows, _typed
+    allowed = {r["gene_id"] for r in _rows(tables["background.tsv"])}
+    if len(allowed) != record["background"]["candidates"]:
+        raise ValueError("incomplete gene background for pathway refresh")
+    pathway = _Pathways(record, allowed, gene_sets, cache)
+    groups = record["differential"]["groups"]
+    for cell, group in groupby(_rows(tables["differential.tsv"]), key=lambda r: r["cell_type"]):
+        rows = [_typed(r) for r in group]
+        if cell in pathway.ora or cell not in groups or _sha(_records(DIFF, rows)) != groups[cell]["results_sha256"]:
+            raise ValueError("differential results disagree with the group being reused")
+        pathway.add(cell, groups[cell], rows)
+    if pathway.ora.keys() != groups.keys():
+        raise ValueError("missing differential group for pathway refresh")
+    pathway.write(tables)
+    if "interaction_gsea" in record:
+        from . import rna_interaction
+        rna_interaction.pathways(record, tables, allowed, gene_sets, cache)
+
+
+def finish(record, tables):
+    tables["summary.md"] = _summary(record)
+    record["tables_sha256"] = {k: _sha(v) for k, v in tables.items()}
+    return record, tables
+
+
+def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse=None, extra=None):
+    tables = dict(extra or {})
     groups, libraries = _libraries(record, samples, cells, qc, counts, tables)
     tables["qc.svg"] = rna_plots.qc(cells, qc)
     tables["features.tsv"] = _table(["feature_id", "symbol", "gene_id"], features)
@@ -173,20 +320,18 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
                             "usable": sum(r["status"] == "ok" for r in libraries),
                             "features_sha256": _digest((f, symbol) for f, symbol, _ in features),
                             "libraries_sha256": _sha(tables["libraries.tsv"]), "counts_sha256": _sha(tables["counts.tsv"])}
-    summaries, backgrounds, results, plots = {}, {}, [], []
-    ora_groups, rank_groups = {}, {}
-    rank_rows, rank_results = [], []
+    summaries, plots = {}, []
+    pathway = _Pathways(record, allowed, gene_sets, reuse)
+    sensitivity = None
+    if "sensitivity" in record:
+        from .rna_sensitivity import Sensitivity
+        sensitivity = Sensitivity(record, features, reuse)
     diff = io.StringIO()
     diff.write("\t".join(DIFF) + "\n")
     if record["design"]:
         context = _model_context(record, qc, features)
         if reuse:
             reuse.select(record["id"])
-        sets = execution.digest([record.get("gene_sets"), record["mapping"],
-                                 {k: sorted(v) for k, v in gene_sets.items()}, sorted(allowed)])
-        gsea = record.get("gsea")
-        if gsea:
-            implementation = _sha(resources.files("biomount").joinpath("rna_gsea.py").read_text(encoding="utf-8"))
         for cell_type, group in groups.items():
             key = _group_input(context, group)
             cached = reuse and reuse.get("differential", cell_type, key)
@@ -202,39 +347,22 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
             summaries[cell_type] = summary
             if summary["tested"] and len(plots) < 6:
                 plots.append(rna_plots.effects(cell_type, rows, record["design"]))
-            if gene_sets:
-                universe, hits = rna_stats.enrichment(rows, gene_sets, allowed, record["selection"])
-                backgrounds[cell_type] = universe
-                results.extend(hits)
-                tested = sum(r["status"] == "tested" for r in hits)
-                ora_groups[cell_type] = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
-                                         "inputs_sha256": execution.digest([sets, summary, record["selection"]]),
-                                         "results_sha256": _sha(_records(ORA, hits))}
-            if gsea:
-                key = execution.digest([implementation, sets, summary, gsea["settings"]])
-                cached = reuse and reuse.get("gsea", cell_type, key)
-                info, ranks, tests = cached or rna_gsea.analyze(rows, allowed, gene_sets, gsea["settings"])
-                info.update(inputs_sha256=key, ranks_sha256=_sha(_table(rna_gsea.RANKS, ranks)),
-                            results_sha256=_sha(_records(rna_gsea.FIELDS, tests)))
-                rank_groups[cell_type] = info
-                rank_rows.extend(ranks)
-                rank_results.extend(tests)
+            pathway.add(cell_type, summary, rows)
+            if sensitivity:
+                sensitivity.add(cell_type, group, summary, rows)
         record["differential"] = {"groups": summaries, "results_sha256": _sha(diff.getvalue()),
                                   "tested": sum(r["tested"] for r in summaries.values())}
-    tables["ranks.tsv"] = _table(rna_gsea.RANKS, rank_rows)
-    tables["gsea.tsv"] = _records(rna_gsea.FIELDS, rank_results)
-    tables["gsea.svg"] = rna_plots.gsea(rank_results)
-    if "gsea" in record:
-        record["gsea"].update(groups=rank_groups, tested=sum(g["tested"] for g in rank_groups.values()),
-                              results_sha256=_sha(tables["gsea.tsv"]), ranks_sha256=_sha(tables["ranks.tsv"]))
     tables["differential.tsv"] = diff.getvalue()
     tables["differential.svg"] = rna_plots.differential(plots, summaries)
-    _pathways(record, allowed, gene_sets, backgrounds, results, tables)
-    if gene_sets:
-        record["enrichment"]["groups"] = ora_groups
-    tables["summary.md"] = _summary(record)
-    record["tables_sha256"] = {k: _sha(v) for k, v in tables.items()}
-    return tables
+    pathway.write(tables)
+    if sensitivity:
+        sensitivity.write(tables)
+    if "interactions" in record:
+        from . import rna_interaction
+        rna_interaction.analyze(record, groups, features, tables, reuse)
+        if "interaction_gsea" in record:
+            rna_interaction.pathways(record, tables, allowed, gene_sets, reuse)
+    return finish(record, tables)[1]
 
 
 def _md(label):
@@ -249,6 +377,18 @@ def _summary(r):
              f'个计数列。{expr["usable"]}/{expr["libraries"]} 个供体分组达到覆盖要求。', "",
              "[样本质控](samples.tsv) · [供体与分组](libraries.tsv) · [原始汇总计数](counts.tsv) · "
              "[基因映射](features.tsv) · [参数与来源](record.json)", ""]
+    if "derivation" in r:
+        d = r["derivation"]
+        lines += [f'通路来源策略 {_md(d["recipe"]["parameters"]["mode"])}，当前状态 {_md(d["status"])}。',
+                  "[版本与派生规则](recipe.json) · [映射与排除原因](members.tsv) · [基因集](pathways.gmt)", ""]
+        if d["status"] == "blocked":
+            lines += [f'**本次更新无法核对，下方沿用已采纳的通路结果。** {_md(d["reason"])}', ""]
+            if "mapping_issues" in d:
+                lines += ["[查看候选版本中未映射及一对多的注释](mapping-issues.tsv)", ""]
+        if d["status"] == "candidate":
+            lines += ["**以下为候选通路结果，尚未采纳。**", ""]
+    elif "gene_sets" in r:
+        lines += ["外部 GMT 版本已固定，上游数据库更新尚未追踪。", ""]
     if r["assay"] == "single-cell":
         lines += ["[逐细胞质控](cells.tsv)保留未通过的条码。通过质控的细胞按供体、条件、细胞类型汇总。"
                   "缺少细胞的组在计数矩阵中留空。细胞注释、双细胞与环境 RNA 处理由输入方提供。", ""]
@@ -281,6 +421,36 @@ def _summary(r):
         if g.get("incomplete_pairs"):
             lines += [f'- {_md(key)} 有 {g["incomplete_pairs"]} 名供体仅一侧达到覆盖要求，未纳入配对检验。']
     lines += ["", "![效应量与校正后的显著性](differential.svg)", ""]
+    if "sensitivity" in r:
+        options = r["sensitivity"]["settings"]
+        lines += ["## 方法与供体敏感性", "",
+                  f'采用 {_md(options["methods"])}，每种方法与每次拟合分别做组内 BH 校正，'
+                  f'判定阈值为 q ≤ {options["max_q"]}。不同效应尺度只比较方向，未检验不视为阴性。', "",
+                  "[完整拟合](methods.tsv) · [逐基因稳定性](stability.tsv)", ""]
+        if options["leave_one_donor_out"]:
+            lines += ["[逐次去掉一名供体](leave-one-out.tsv)，配对设计同时移除两侧。", ""]
+        lines += ["| 分组 | 完整数据共同参检 | 各方法均过线 | 其中全程参检 | 其中方向稳定 | 其中始终过线 |",
+                  "|---|---:|---:|---:|---:|---:|"]
+        for cell, g in r["sensitivity"]["groups"].items():
+            lines += [f'| {_md(cell)} | {g["common_tested"]} | {g["shared_significant"]} | {g["shared_all_tested"]} | '
+                      f'{g["shared_direction_retained"]} | {g["shared_significance_retained"]} |']
+        lines.append("")
+    if "interactions" in r:
+        info = r["interactions"]
+        lines += ["## 条件与细胞类型交互", "",
+                  "对同一供体同一条件的两类细胞计算 log₂(1 + CPM) 差值，再比较条件。"
+                  "置换以供体为单位，所有预设比较和受检基因共同做 BH 校正。", "",
+                  "[差中之差、标准误与检验](interactions.tsv)", "",
+                  "| 比较 | 左侧 | 右侧 | 分子组供体 | 分母组供体 | 受检基因 | 状态 |",
+                  "|---|---|---|---:|---:|---:|---|"]
+        for name, (left, right) in info["pairs"].items():
+            g = info["groups"][name]
+            lines.append(f'| {_md(name)} | {_md(left)} | {_md(right)} | {g["n_numerator"]} | '
+                         f'{g["n_denominator"]} | {g["tested"]} | {_md(g["status"])} |')
+        lines.append("")
+        if "interaction_gsea" in r:
+            lines += ["用[交互效应排序](interaction-ranks.tsv)做[预排序通路分析](interaction-gsea.tsv)，"
+                      "对所有比较和受检通路联合做 BH 校正。此处检验基因集富集，零分布按基因集大小匹配。", ""]
     if "gene_sets" in r:
         params = r["selection"]
         lines += [f'## {_md(r["gene_sets"]["name"])} · {_md(r["gene_sets"]["release"])}', "",

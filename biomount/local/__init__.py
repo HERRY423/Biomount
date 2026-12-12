@@ -38,10 +38,12 @@ PROVIDERS["inciteful"] = "Inciteful"
 PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
 PROVIDERS["pubmed-records"] = "NCBI PubMed"
 BULK_DATASETS = {"clinvar-variants", "pubmed-records"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
+PATHWAY_DATASETS = {"reactome", "go-annotations", "ensembl-map"}
+PROVIDERS.update({"go-annotations": "Gene Ontology", "ensembl-map": "Ensembl mapping"})
 PROVIDERS["spatial-references"] = "Spatial reference"
 PROVIDERS["rna-studies"] = "RNA study"
 PROJECTIONS = {"spatial-references", "rna-studies"}
-DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"} | PROJECTIONS
+DATASETS = BULK_DATASETS | SITE_DATASETS | {"inciteful"} | PROJECTIONS | PATHWAY_DATASETS
 URLS = {
     GENE_SPANS: "https://ftp.ensembl.org/pub/release-{release}/gtf/homo_sapiens/Homo_sapiens.GRCh38.{release}.chr.gtf.gz",
     "hgnc": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt",
@@ -168,7 +170,15 @@ def _source_filename(name):
     return "source.fa" if name in REFERENCES else "source.tsv"
 
 
-def _build(name, raw, index, *, complete_release=False):
+def _build(name, raw, index, *, complete_release=False, index_format=None):
+    if name == "rna-studies" and index_format:
+        from . import rna_index
+        if index_format != rna_index.FORMAT:
+            raise ValueError("unsupported RNA index format")
+        return rna_index.build(raw, index)
+    if name in PATHWAY_DATASETS and name != "reactome":
+        from .pathways import build
+        return build(name, raw, index)
     if name == "pubmed-records":
         from .pubmed import build
         return build(raw, index)
@@ -223,8 +233,11 @@ class Dataset:
 
     @property
     def version(self):
-        return {"release": self.meta["release"], "files": self.meta["files"],
-                "index_sha256": self.meta["index"]["sha256"]}
+        version = {"release": self.meta["release"], "files": self.meta["files"],
+                   "index_sha256": self.meta["index"]["sha256"]}
+        if self.meta["dataset"] in PATHWAY_DATASETS and "complete_release" in self.meta:
+            version.update(complete_release=self.meta["complete_release"], source_url=self.meta["source_url"])
+        return version
 
     def track(self):
         from ..fetch import current
@@ -326,14 +339,15 @@ def verify(dataset, rebuild=True):
     if rebuild:
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "index.sqlite"
-            _build(meta["dataset"], source, index, complete_release=meta.get("complete_release", False))
+            _build(meta["dataset"], source, index, complete_release=meta.get("complete_release", False),
+                   index_format=meta["index"].get("format"))
             if _hash(index) != meta["index"]["sha256"]:
                 raise ValueError(f"{meta['dataset']} {meta['release']}: index rebuild digest mismatch")
 
 
-def _install(name, release, source, url, expected, downloaded, complete_release=False):
-    if complete_release and name != "clinvar-variants":
-        raise ValueError("--complete-release applies only to clinvar-variants")
+def _install(name, release, source, url, expected, downloaded, complete_release=False, *, expected_active=None):
+    if complete_release and name not in PATHWAY_DATASETS | {"clinvar-variants"}:
+        raise ValueError("--complete-release applies only to clinvar-variants or pathway inputs")
     directory = _directory(name)
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -352,20 +366,26 @@ def _install(name, release, source, url, expected, downloaded, complete_release=
         if expected and digest != "sha256:" + expected.removeprefix("sha256:").lower():
             raise ValueError("input SHA-256 does not match the expected digest")
         index = stage / "index.sqlite"
-        _build(name, raw, index, complete_release=complete_release)
+        from . import rna_index
+        index_format = rna_index.FORMAT if name == "rna-studies" else None
+        _build(name, raw, index, complete_release=complete_release, index_format=index_format)
         with closing(sqlite3.connect(index)) as db:
             table = "contigs" if name in REFERENCES else "variants" if name == "clinvar-variants" else "records"
             count = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         meta = {"records": count, "dataset": name, "release": release, "source_url": url, "files": {filename: digest},
                 "index": {"sha256": _hash(index), "builder": "biomount " + __version__, "sqlite": sqlite3.sqlite_version},
                 "terms": usage_notices({PROVIDERS[name]}), "installed_at": datetime.now(timezone.utc).isoformat()}
-        if name == "clinvar-variants":
+        if index_format:
+            meta["index"]["format"] = index_format
+        if name == "clinvar-variants" or name in PATHWAY_DATASETS:
             meta["complete_release"] = complete_release
         if downloaded:
             meta["retrieved_at"] = meta["installed_at"]
         atomic_json(stage / "dataset.json", meta)
         target = directory / release
         with locked(CONFIG.data_dir / ".catalog.lock"):
+            if expected_active is not None and expected_active != active_versions():
+                raise ValueError("release selection changed during refresh. Review current releases and retry")
             if target.exists():
                 old = load(name, release)
                 if (old.meta["files"] != meta["files"] or old.meta["source_url"] != url
@@ -467,6 +487,10 @@ def data_command(argv, project=None):
         adapter.add_argument("--source-url", required=True)
         if command == "import-rna":
             adapter.add_argument("--reuse", help="reuse matching donor fits and GSEA groups from a verified RNA release")
+    refresh = sub.add_parser("refresh-rna", help="adopt the current tracked pathway inputs as a new RNA release")
+    refresh.add_argument("--from", dest="base", required=True)
+    refresh.add_argument("--release", required=True)
+    refresh.add_argument("--source-url", required=True)
     imp = sub.add_parser("import-inciteful", help="install one or more captured Inciteful networks as a release")
     imp.add_argument("--input", type=Path, action="append", required=True)
     imp.add_argument("--release", required=True)
@@ -503,11 +527,11 @@ def data_command(argv, project=None):
     use.add_argument("release")
     for verb in ("install", "pull"):
         add = sub.add_parser(verb)
-        add.add_argument("name", choices=sorted(BULK_DATASETS))
+        add.add_argument("name", choices=sorted(BULK_DATASETS | PATHWAY_DATASETS if verb == "install" else BULK_DATASETS))
         add.add_argument("--release", required=verb == "install")
         add.add_argument("--source-url", required=verb == "install")
         add.add_argument("--sha256")
-        add.add_argument("--complete-release", action="store_true", help="input includes all VariationIDs of this ClinVar release")
+        add.add_argument("--complete-release", action="store_true", help="attest full ClinVar release or complete pathway input")
         if verb == "install":
             add.add_argument("--input", type=Path, required=True)
         else:
@@ -523,6 +547,9 @@ def data_command(argv, project=None):
     elif opts.verb == "import-rna":
         from .rna import install
         result = install(opts.input, opts.release, opts.source_url, opts.reuse)
+    elif opts.verb == "refresh-rna":
+        from .rna import refresh
+        result = refresh(opts.base, opts.release, opts.source_url)
     elif opts.verb == "import-spatial":
         from .spatial import install
         result = install(opts.input, opts.release, opts.source_url)
@@ -607,7 +634,7 @@ def data_command(argv, project=None):
                     if not release:
                         raise ValueError("no release supplied by the provider; specify --release")
                 result = _install(name, release, source, url, opts.sha256, True, opts.complete_release)
-    if opts.verb in ("install", "pull", "use", "import-rna", "import-spatial", "import-inciteful", "slice", "capture-inciteful"):
+    if opts.verb in ("install", "pull", "use", "import-rna", "refresh-rna", "import-spatial", "import-inciteful", "slice", "capture-inciteful"):
         from ..impact import sync_all
         receipts = sync_all()
         if receipts:

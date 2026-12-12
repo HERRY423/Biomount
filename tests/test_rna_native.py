@@ -194,6 +194,13 @@ def native(package):
         pytest.skip(f"optional R package {package} unavailable")
 
 
+def test_reader_and_native_fit_code_have_separate_inputs():
+    reader, model = rna_native._script("seurat"), rna_native._script("DESeq2")
+    assert b"LayerData" in reader and b"DESeq2::" not in reader
+    assert b"LayerData" not in model and b"DESeq2::" in model
+    assert model == rna_native._script("edgeR")
+
+
 def test_seurat_object_roundtrip(study):
     native("SeuratObject")
     root, spec = study
@@ -218,19 +225,29 @@ a$sample <- b$sample_id
 a$patient <- s[b$sample_id,"donor_id"]
 a$condition <- s[b$sample_id,"condition"]
 saveRDS(a, "test.rds")
+if (inherits(a[["RNA"]], "Assay5")) {
+    x <- LayerData(a[["RNA"]], layer="counts")
+    a[["RNA"]] <- CreateAssay5Object(data=log1p(x))
+    saveRDS(a, "normalized.rds")
+}
 '''], cwd=root, check=True)
     object_fields(spec, "seurat_rds", "test.rds")
     new = rna.project(spec, root)
     assert old["_tables"] == new["_tables"] and "SeuratObject" in new["input_adapter"]["packages"]
+    spec["object"]["assay"] = "private-label"
+    with pytest.raises(ValueError, match="requested RNA assay is missing") as exc:
+        rna.project(spec, root)
+    assert "private-label" not in str(exc.value)
+    if (root / "normalized.rds").exists():
+        spec["object"]["assay"] = "RNA"
+        spec["files"]["seurat_rds"] = "normalized.rds"
+        with pytest.raises(ValueError, match="raw counts layer is missing"):
+            rna.project(spec, root)
 
 
-@pytest.mark.parametrize("engine", ["edgeR", "DESeq2"])
-def test_native_donor_models_with_batch(study, engine):
-    native(engine)
-    root, spec = study
+def _batch_fixture(root, spec):
     rng = random.Random(72001)
     path = root / "cells-counts.tsv"
-    rows = path.read_text().splitlines()
     with path.open("a") as out:
         for i in range(300):
             base = rng.randint(20, 200)
@@ -239,8 +256,17 @@ def test_native_donor_models_with_batch(study, engine):
     samples = root / "samples.tsv"
     samples.write_text("\n".join(r + "\t" + ("batch" if not i else str(i % 2))
                                  for i, r in enumerate(samples.read_text().splitlines())) + "\n")
-    spec["contrast"].update(engine=engine, adjust_batch=True)
+    spec["contrast"].update(adjust_batch=True)
     spec["qc"]["min_cells"] = 2
+    return samples
+
+
+@pytest.mark.parametrize("engine", ["edgeR", "DESeq2"])
+def test_native_donor_models_with_batch(study, engine):
+    native(engine)
+    root, spec = study
+    samples = _batch_fixture(root, spec)
+    spec["contrast"]["engine"] = engine
     result = rna.project(spec, root)
     alpha = result["differential"]["groups"]["Alpha"]
     assert alpha["tested"] >= 300 and alpha["formula"] == "~ batch + arm"
@@ -255,6 +281,35 @@ def test_native_donor_models_with_batch(study, engine):
         samples.write_text("\n".join(r.rsplit("\t", 1)[0] + "\t" + ("batch" if not i else str(int(i > 5)))
                                      for i, r in enumerate(samples.read_text().splitlines())) + "\n")
         assert rna.project(spec, root)["differential"]["groups"]["Alpha"]["status"] == "confounded_design"
+
+
+def test_native_engine_change_requires_new_fit_and_review_even_with_same_decision(study):
+    native("DESeq2")
+    native("edgeR")
+    root, spec = study
+    _batch_fixture(root, spec)
+    spec["contrast"]["engine"] = "DESeq2"
+    install(root, spec)
+    before = snapshot(root)
+    spec["contrast"]["engine"] = "edgeR"
+    reuse = install(root, spec, release="two", reuse="one")["reuse"]
+    assert not reuse["reused_groups"] and not reuse["unadjusted_rows"]
+    after = snapshot(root)
+    record = "transcriptome/cells-demo/record.json"
+    for side in (before, after):
+        table = side / record.replace("record.json", "differential.tsv")
+        rows = csv.DictReader(table.read_text().splitlines(), delimiter="\t")
+        row = next(r for r in rows if r["cell_type"] == "Alpha" and r["feature_id"] == "f01")
+        assert row["status"] == "tested" and float(row["log2_fold_change"]) > 0
+    view = workspace.Workspace(root / "view", workspace.build(before, after, root / "view"))
+    graph = {"format": workflow.DEPENDENCIES, "steps": [
+        {"id": "direction", "depends": [{"record": record, "field": "rna.differential",
+            "row": {"cell_type": "Alpha", "feature_id": "f01"},
+            "predicate": {"op": "gt", "column": "log2_fold_change", "value": 0}}]},
+        {"id": "pathways", "depends": [{"record": record, "field": "rna.gsea", "cell_type": "Alpha"}]},
+        {"id": "figure", "after": ["direction"]},
+    ]}
+    assert {v["action"] for v in workflow.plan(view, graph)["steps"].values()} == {"review"}
 
 
 def test_specific_pathway_tracks_adjusted_probability_and_members(study):
@@ -275,3 +330,18 @@ def test_specific_pathway_tracks_adjusted_probability_and_members(study):
     observation, = workflow.extract(view, plan, "module-two")["observations"]
     assert observation["value"]["rows"][0]["q_value"] == pytest.approx(6/495)
     assert observation["value"]["members"] == "g05;g06;g07;g08"
+
+
+def test_edger_negative_null_f_keeps_native_statistics_and_has_zero_rank():
+    # Observed for a tested gene on the pinned airway counts with edgeR 4.4.2.
+    rows = [dict(cell_type="bulk", gene_id=gene, log2_fold_change=lfc, statistic=f, p_value=p, status="tested")
+            for gene, lfc, f, p in [("a", 1, 4, 0.1), ("b", 1.28e-4, -1.70200292681088e-7, 1.0),
+                                    ("c", -1, 1, 0.4), ("d", -1, 0.25, 0.6)]]
+    opts = rna_gsea.settings({"min_size": 1}, "edgeR")
+    info, ranks, tests = rna_gsea.analyze(rows, {"a", "b", "c", "d"}, {"up": {"a", "b"}}, opts)
+    assert [(gene, score) for _, _, gene, score in ranks] == [("a", 2), ("b", 0), ("d", -0.5), ("c", -1)]
+    assert rows[1]["statistic"] < 0 and info["negative_f_zero_rank"] == 1
+    assert tests[0]["es"] == 1
+    rows[1]["p_value"] = 0.04
+    with pytest.raises(ValueError, match="negative edgeR"):
+        rna_gsea.analyze(rows, {"a", "b", "c", "d"}, {"up": {"a", "b"}}, opts)
