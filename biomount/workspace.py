@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from . import drift, review
+from .impact_storage import Payloads
 from .projects import JSON, json_bytes
 from .recheck import _safe_output, markdown
 from .resources import ResourceNotFound
@@ -176,6 +177,8 @@ def build(baseline, current, out, *, _payloads=None):
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         stage = Path(tmp) / "view"
         stage.mkdir(mode=0o700)
+        # A standalone view owns its copies. Never link to a caller's snapshots.
+        payloads = _payloads or Payloads(stage)
         copied = []
         for side, source in sources.items():
             source.verify()
@@ -184,10 +187,7 @@ def build(baseline, current, out, *, _payloads=None):
                 dest = safe_path(directory, path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 data = source.read(path)[1]
-                if _payloads is None:
-                    dest.write_bytes(data)
-                else:
-                    _payloads.write(dest, data)
+                payloads.write(dest, data)
             copied.append(Snapshot(directory, expected=source.id))
         report = drift.compare(*copied)
         files = {}

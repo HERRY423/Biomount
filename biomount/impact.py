@@ -504,10 +504,19 @@ def command(argv):
     filt = trace.add_mutually_exclusive_group()
     filt.add_argument("--claim")
     filt.add_argument("--output")
+    from . import attest
+    for action in (trace, check):
+        attest.verification_options(action)
     args = vars(parser.parse_args(argv))
     verb = args.pop("verb")
     bundle = args.pop("bundle", None)
-    if verb == "history":
+    trust = {key: args.pop(key, None) for key in ("identity", "allowed_signers", "receipt", "timestamp", "tsa_ca")}
+    if any(value is not None for value in trust.values()):
+        if not bundle:
+            raise ValueError("attestation options require --bundle")
+        result = attest.verify(bundle.resolve(), **trust, expected=args["expect"],
+                               trace={"claim": args.get("claim"), "output": args.get("output")})
+    elif verb == "history":
         result = updates.history()
     elif verb == "register":
         result = register(**args)

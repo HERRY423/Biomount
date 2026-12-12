@@ -1,4 +1,4 @@
-"""Share immutable payloads within one subscription or one independent handoff."""
+"""Share immutable payloads within one subscription, standalone workspace or independent handoff."""
 
 import errno
 import os

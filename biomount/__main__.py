@@ -5,6 +5,8 @@
     biomount [--mode open|private|offline] serve [--project FILE] [--live]
     biomount mount MOUNTPOINT [--mode offline] [--live] [--govern-peers --with-biomcp] [--stack mount.toml]
     biomount check --mode private
+    biomount attest sign DIRECTORY --key FILE --identity NAME --out RECEIPT
+    biomount attest verify DIRECTORY --allowed-signers FILE --identity NAME --receipt RECEIPT
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
     biomount data list | install | pull | use | verify
     biomount tools               # list tools
@@ -140,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "attest":
+        from .attest import command
+        return command(argv)
     if cmd == "impact":
         from .impact import command
         return command(argv)
