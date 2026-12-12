@@ -498,7 +498,9 @@ def spatial(pair):
 def transcriptome(pair):
     """Keep incompatible measurement contexts separate from changed pathway inputs."""
     from .drift_schema import RNA_FIELDS
+    from .local.pathways import tracking
     a, b = pair.left.data, pair.right.data
+    pending = "derivation" in b and tracking(b, pair.right.side.snap.manifest["release_lock"]["datasets"]) == "pending"
     statistical = {"differential", "enrichment", "gsea", "sensitivity", "interactions", "interaction_gsea"}
     different = {k for k in RNA_FIELDS if a.get(k) != b.get(k)}
     for name in RNA_FIELDS:
@@ -530,9 +532,11 @@ def transcriptome(pair):
                     a["differential"]["groups"][k]["status"] != b["differential"]["groups"][k]["status"]
                     for k in a["differential"]["groups"]):
                 blocked = "RNA comparison coverage differs between groups"
-        if name in ("derivation", "gene_sets", "enrichment", "gsea", "interaction_gsea", "background", "selection") and any(
-                r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
-            blocked = "pathway source update unresolved"
+        if name in ("derivation", "gene_sets", "enrichment", "gsea", "interaction_gsea", "background", "selection"):
+            if pending:
+                blocked = "tracked pathway source update pending"
+            elif any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+                blocked = "pathway source update unresolved"
         if blocked and old is not None and new is not None:
             coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in statistical else {}
             pair.emit(rule, rule, old, new, status="NOT_COMPARABLE", reason=blocked, **coverage)

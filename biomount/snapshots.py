@@ -258,8 +258,11 @@ class Snapshot(FrozenResources):
                             required = {**required, **extra}
                 if kind == "transcriptome" and "derivation" in value:
                     from .local import pathways
-                    required = {**required, **pathways.VIEWS}
-                    pathways.verify_projection(value, {k: self.read(base + k)[1] for k in pathways.VIEWS},
+                    derived = dict(pathways.VIEWS)
+                    if "mapping_issues" in value["derivation"]:
+                        derived.update(pathways.ISSUES)
+                    required = {**required, **derived}
+                    pathways.verify_projection(value, {k: self.read(base + k)[1] for k in derived},
                                                self.read(base + "gene_sets.tsv")[1], lock)
                 if not isinstance(hashes, dict) or hashes.keys() != required.keys():
                     raise ValueError(f"incomplete {kind} tables")

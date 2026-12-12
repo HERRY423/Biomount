@@ -1,5 +1,7 @@
 """Native releases, row delivery and differential/GSEA family boundaries."""
 
+import csv
+import io
 import json
 
 import pytest
@@ -85,6 +87,13 @@ def test_candidate_adoption_matches_full_analysis_and_scoped_reuse(study, monkey
     assert b"BH family" in result.read("review/by-output/figure-2a.svg.md")[1]
     assert b"../by-output/figure-2a.svg.md" in result.read("review/by-claim/figure-2a.md")[1]
     assert b"../by-claim/figure-2a.md" in result.read("review/by-output/figure-2a.svg.md")[1]
+    path = "derivations/cells-demo/statistics.diff.tsv"
+    assert path.encode() in result.read("review/by-output/figure-2a.svg.md")[1]
+    diffs = list(csv.DictReader(io.StringIO(result.read(path)[1].decode()), delimiter="\t"))
+    assert {row["against"] for row in diffs} == {"baseline", "previous"}
+    group = {r["pathway"]: r for r in diffs if r["method"] == "gsea" and r["cell_type"] == "Alpha"}
+    assert group[TERM]["change"] == "adjusted_q_only" and group[TERM]["before_p"] == group[TERM]["after_p"]
+    assert group["R-HSA-90000001"]["change"] == "raw_p"
     p = plan(result)
     assert {k for k, v in p["steps"].items() if v["action"] == "rerun"} == {
         "figure", "primary", "all-pathways", "beta-pathways"}
@@ -127,11 +136,57 @@ def test_blocked_release_never_justifies_reuse(study):
     assert result.manifest["tracking"] == {"cells-demo": "blocked"}
     assert result.manifest["actions"] == {"reuse": 2, "review": 6}
     assert b"incomplete release declaration" in result.read("review/unresolved.tsv")[1]
+    assert json.loads(result.read("sources/cells-demo/reactome/attempted.json")[1])["release"] == "b"
+    assert json.loads(result.read("sources/cells-demo/reactome/manifest.json")[1])["release"] == "a"
+    assert "derivations/cells-demo/statistics.diff.tsv" not in result.views
     with pytest.raises(ValueError, match="incomplete"):
         rna.refresh("one", "two", URL)
     assert local.active_versions()["rna-studies"] == "one"
     local._select("reactome", local.load("reactome", "a"))
     assert event().manifest["actions"] == {"reuse": 8}
+
+
+def test_register_with_older_tracked_sources_immediately_shows_pending(study):
+    from biomount import workspace
+    root, _ = study
+    install(root)
+    reads = register(study)
+    result = impact.process("demo", replay=True)
+    assert result["pending"] == 0 and result["events"] == []
+    assert result["tracking"] == {"cells-demo": "pending"}
+    snap = reads.snapshot
+    dest = root.parent / "ordinary"
+    w = workspace.Workspace(dest, workspace.build(snap.root, snap.root, dest))
+    plan_at_registration = workflow.plan(w, dependencies(), reads.path)
+    assert plan_at_registration["steps"]["primary"]["action"] == "review"
+    assert plan_at_registration["steps"]["alpha"]["action"] == "reuse"
+    assert rna.refresh("one", "two", URL)["refreshed"] == ["cells-demo"]
+    assert event().manifest["tracking"] == {"cells-demo": "accepted"}
+    assert impact.process("demo")["tracking"] == {"cells-demo": "accepted"}
+
+
+def test_annotation_evidence_duplicates_and_corrupt_audits(study):
+    root, _ = study
+    path = root / "reactome-b.tsv"
+    path.write_text(path.read_text() + path.read_text().splitlines(keepends=True)[0])
+    register(study)
+    install(root)
+    current = event().inner.snapshots["current"]
+    r = json.loads(current.read(RECORD)[1])
+    recipe = r["derivation"]["recipe"]
+    files = {k: current.read(STUDY + k)[1] for k in pathways.VIEWS}
+    assert sum(recipe["annotation_counts"].values()) == len(files["members.tsv"].splitlines()) - 1
+    gene_sets = current.read(STUDY + "gene_sets.tsv")[1]
+    recipe["members"] += 1
+    files["recipe.json"] = json_bytes(recipe)
+    with pytest.raises(ValueError, match="membership counts"):
+        pathways.verify_projection(r, files, gene_sets, current.manifest["release_lock"])
+    recipe["members"] -= 1
+    files["members.tsv"] = files["members.tsv"].replace(b"\tincluded\n", b"\tfiltered\n", 1)
+    recipe["audit_sha256"] = snapshots.digest(files["members.tsv"])
+    files["recipe.json"] = json_bytes(recipe)
+    with pytest.raises(ValueError, match="annotation audit"):
+        pathways.verify_projection(r, files, gene_sets, current.manifest["release_lock"])
 
 
 def test_go_filter_negation_ambiguity_and_ensembl_reactivation(study):
@@ -163,7 +218,13 @@ def test_go_filter_negation_ambiguity_and_ensembl_reactivation(study):
     assert b"GO:0000001\tENSG90000000012\tadded" in view.read("derivations/cells-demo/membership.diff.tsv")[1]
     path.write_text(original + "P90006\tENSG90000000012\tGRCh38\n")
     install(root, "ensembl-map", "ambiguous", "ensembl.tsv")
-    assert event().manifest["tracking"]["cells-demo"] == "blocked"
+    blocked = event()
+    assert blocked.manifest["tracking"]["cells-demo"] == "blocked"
+    problem = STUDY + "mapping-issues.tsv"
+    assert b"P90006" in blocked.inner.snapshots["current"].read(problem)[1]
+    assert problem.encode() in blocked.read("review/tracking.tsv")[1]
+    assert problem.encode() in blocked.read("review/by-claim/figure-2a.md")[1]
+    assert b"ambiguous" in blocked.read("sources/cells-demo/ensembl-map/attempted.json")[1]
     spec["pathway_recipe"]["releases"]["ensembl-map"] = "ambiguous"
     with pytest.raises(pathways.Unresolved, match="ambiguous"):
         rna.project(spec, root)

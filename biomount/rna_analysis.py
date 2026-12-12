@@ -383,6 +383,8 @@ def _summary(r):
                   "[版本与派生规则](recipe.json) · [映射与排除原因](members.tsv) · [基因集](pathways.gmt)", ""]
         if d["status"] == "blocked":
             lines += [f'**本次更新无法核对，下方沿用已采纳的通路结果。** {_md(d["reason"])}', ""]
+            if "mapping_issues" in d:
+                lines += ["[查看候选版本中未映射及一对多的注释](mapping-issues.tsv)", ""]
         if d["status"] == "candidate":
             lines += ["**以下为候选通路结果，尚未采纳。**", ""]
     elif "gene_sets" in r:

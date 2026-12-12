@@ -432,8 +432,17 @@ def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, ou
         raise ValueError("unexpected impact head")
     if replay and pending:
         raise ValueError("unprocessed activations. Run impact sync")
+    from .local.pathways import tracking
+    studies = sorted(json.loads(previous.read("project.json")[1]).get("transcriptomes", []))
+    statuses = {}
+    for i, key in enumerate(studies, 1):
+        record = json.loads(previous.read(f"transcriptome/{key}/record.json")[1])
+        status = tracking(record, state)
+        if status:
+            statuses[f"study-{i}" if reg["contains_sample_data"] else key] = status
     return {"subscription": reg["id"], "head": parent, "baseline": baseline.id,
-            "pending": pending, "events": history, "contains_sample_data": reg["contains_sample_data"]}
+            "pending": pending, "events": history, "tracking": statuses,
+            "contains_sample_data": reg["contains_sample_data"]}
 
 
 def sync_all():

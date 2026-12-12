@@ -19,11 +19,16 @@ TERM = {"reactome": re.compile(r"R-HSA-[0-9]+"), "go-annotations": re.compile(r"
 CODE = re.compile("[A-Z]{2,6}")
 COLUMNS = ["source", "pathway", "accession", "evidence", "qualifier", "gene_ids", "status"]
 VIEWS = {"pathways.gmt": "text/plain", "members.tsv": "text/tab-separated-values", "recipe.json": "application/json"}
+ISSUES = {"mapping-issues.tsv": "text/tab-separated-values"}
 _candidate = ContextVar("biomount_pathway_candidate", default=False)
 
 
 class Unresolved(ValueError):
     """A valid release for which the declared mapping cannot be completed."""
+
+    def __init__(self, reason, issues=()):
+        super().__init__(reason)
+        self.issues = sorted(issues)
 
 
 @contextmanager
@@ -137,6 +142,31 @@ def _source(ds):
             "complete_release": ds.meta.get("complete_release", False)}
 
 
+def tracking(record, datasets):
+    """The stored release may already lag the active sources at registration or ordinary freeze time."""
+    if not record.get("derivation"):
+        return "untracked" if "gene_sets" in record else None
+    d = record["derivation"]
+    recipe = d["recipe"]
+    if recipe["parameters"]["mode"] == "pinned":
+        return "pinned"
+    if d["status"] == "blocked":
+        return "blocked"
+    for name, source in recipe["sources"].items():
+        active = datasets.get(name)
+        if not active or any(source.get(k) != v for k, v in active.items()):
+            return "pending"
+    return d["status"]
+
+
+def _status(qualifier, selected, targets):
+    if "NOT" in qualifier.split("|"):
+        return "negated"
+    if not selected:
+        return "filtered"
+    return "unmapped" if not targets else "ambiguous" if len(targets) != 1 else "included"
+
+
 def derive(spec, assembly):
     """Return scientific inputs and an audit of each retained and excluded annotation."""
     from ..rna_analysis import _table, _sha
@@ -153,20 +183,21 @@ def derive(spec, assembly):
     if not crosswalk:
         raise Unresolved("Ensembl map does not cover the study assembly")
     selected = set(params.get("terms", []))
-    members, audit, counts = defaultdict(set), set(), Counter()
+    members, audit = defaultdict(set), set()
     for name, codes in params["evidence"].items():
         for acc, term, code, qualifier in _rows(name, sources[name]):
             if selected and term not in selected:
                 continue
             targets = crosswalk.get(acc, set())
-            status = ("negated" if "NOT" in qualifier.split("|") else "filtered" if code not in codes else
-                      "unmapped" if not targets else "ambiguous" if len(targets) != 1 else "included")
+            status = _status(qualifier, code in codes, targets)
             if status == "included":
                 members[term].update(targets)
-            counts[status] += 1
             audit.add((name, term, acc, code, qualifier, ";".join(sorted(targets)), status))
+    # Count the same distinct evidence tuples that a reviewer can recount in members.tsv.
+    counts = Counter(row[-1] for row in audit)
     if params["unmapped"] == "review" and (counts["unmapped"] or counts["ambiguous"]):
-        raise Unresolved(f'{counts["unmapped"]} unmapped and {counts["ambiguous"]} ambiguous annotations')
+        raise Unresolved(f'{counts["unmapped"]} unmapped and {counts["ambiguous"]} ambiguous annotations',
+                         (r for r in audit if r[-1] in ("unmapped", "ambiguous")))
     if not members or selected - members.keys():
         raise Unresolved("empty pathway collection or missing selected terms")
     gmt = "".join("\t".join([term, "Ensembl", *sorted(genes)]) + "\n" for term, genes in sorted(members.items()))
@@ -214,7 +245,12 @@ def refresh(record, tables, versions, *, accept=False):
         if accept:
             raise
         # Keep the last good bytes explicitly labelled. They must never justify reuse.
-        record["derivation"] = {**derivation, "status": "blocked", "attempted": tags, "reason": str(exc)}
+        attempted = {name: _source(load(name, tag)) for name, tag in tags.items() if tag is not None}
+        record["derivation"] = {**derivation, "status": "blocked", "attempted": tags,
+                                "attempted_sources": attempted, "reason": str(exc)}
+        if exc.issues:
+            record["derivation"]["mapping_issues"] = dict(Counter(row[-1] for row in exc.issues))
+            tables["mapping-issues.tsv"] = rna_analysis._table(COLUMNS, exc.issues)
         return rna_analysis.finish(record, tables)
     cache = rna_analysis.Reuse.from_record(record, tables)
     attach(record, updated)
@@ -231,19 +267,44 @@ def project(record, tables):
     return record, tables
 
 
+def _audit(data, params):
+    lines = iter(data.decode().splitlines())
+    if next(lines, "").split("\t") != COLUMNS:
+        raise ValueError("incorrect pathway audit schema")
+    selected = set(params.get("terms", ()))
+    previous = None
+    for line in lines:
+        row = line.split("\t")
+        source, term, accession, code, qualifier, genes, status = row
+        targets = genes.split(";") if genes else []
+        if (previous is not None and row <= previous or source not in params["evidence"]
+                or selected and term not in selected or not TERM[source].fullmatch(term)
+                or not CODE.fullmatch(code) or not UNIPROT_ACC.fullmatch(accession)
+                or not re.fullmatch("[A-Za-z0-9_|:-]*", qualifier) or source == "reactome" and qualifier
+                or targets != sorted(set(targets)) or not all(GENE.fullmatch(g) for g in targets)
+                or status != _status(qualifier, code in params["evidence"][source], targets)):
+            raise ValueError("inconsistent pathway annotation audit")
+        previous = row
+        yield term, genes, status
+
+
 def verify_projection(record, files, gene_sets, lock):
     """Verify the selected evidence, mapping audit, canonical GMT and set table without a registry."""
     from ..rna_analysis import _table
     derivation = record["derivation"]
     recipe = json.loads(files["recipe.json"])
     params = validate(recipe["parameters"])
-    if (recipe != derivation["recipe"] or recipe["format"] != "biomount.pathways.v1"
+    if (recipe != derivation["recipe"] or recipe["format"] != "biomount.pathways.v1" or params != recipe["parameters"]
             or recipe["assembly"] != record["reference"]["assembly"] or recipe["taxon"] != 9606
+            or recipe["go_ancestors"] is not False or recipe["negated_go"] != "exclude"
+            or recipe["namespace"] != "Ensembl gene stable ID"
             or recipe["gmt_sha256"] != record["input_sha256"]["gmt"]
             or recipe["gmt_sha256"] != hashlib.sha256(files["pathways.gmt"]).hexdigest()
             or recipe["audit_sha256"] != hashlib.sha256(files["members.tsv"]).hexdigest()
             or set(recipe["sources"]) != set(params["releases"])
             or record["gene_sets"]["release"] != execution.digest(recipe["sources"])
+            or record["gene_sets"]["name"] != "+".join(sorted(params["evidence"]))
+            or params["mode"] == "pinned" and derivation["status"] != "accepted"
             or derivation["status"] not in ("accepted", "blocked", "candidate")):
         raise ValueError("inconsistent pathway recipe or projection")
     for name, tag in params["releases"].items():
@@ -254,18 +315,32 @@ def verify_projection(record, files, gene_sets, lock):
             activated = lock["datasets"][name]
             if not activated.get("complete_release") or any(source.get(k) != v for k, v in activated.items()):
                 raise ValueError("candidate differs from activation lock")
-    lines = iter(files["members.tsv"].decode().splitlines())
-    if next(lines, "").split("\t") != COLUMNS:
-        raise ValueError("incorrect pathway audit schema")
-    members = defaultdict(set)
-    for line in lines:
-        source, term, accession, code, qualifier, genes, status = line.split("\t")
+    if derivation["status"] == "blocked":
+        tags = {k: lock["datasets"].get(k, {}).get("release") for k in params["releases"]}
+        if tags != derivation["attempted"] or not derivation["reason"] or tags == params["releases"]:
+            raise ValueError("blocked update differs from activation lock")
+        if "attempted_sources" in derivation:
+            attempts = derivation["attempted_sources"]
+            if (attempts.keys() != {k for k, v in tags.items() if v is not None}
+                    or any(source.get(k) != v for name, source in attempts.items()
+                           for k, v in lock["datasets"][name].items())):
+                raise ValueError("attempted sources differ from activation lock")
+    if "mapping_issues" in derivation:
+        issues = Counter(status for _, _, status in _audit(files["mapping-issues.tsv"], params))
+        if (not issues or issues.keys() - {"unmapped", "ambiguous"} or dict(issues) != derivation["mapping_issues"]
+                or derivation["status"] != "blocked" or params["unmapped"] != "review"):
+            raise ValueError("inconsistent blocked mapping issues")
+    members, counts = defaultdict(set), Counter()
+    for term, genes, status in _audit(files["members.tsv"], params):
+        counts[status] += 1
         if status == "included":
-            if (code not in params["evidence"][source] or "NOT" in qualifier.split("|")
-                    or not UNIPROT_ACC.fullmatch(accession) or not TERM[source].fullmatch(term)
-                    or not GENE.fullmatch(genes)):
-                raise ValueError("inconsistent included pathway annotation")
             members[term].add(genes)
+    if (not members or set(params.get("terms", [])) - members.keys() or recipe["annotation_counts"] != dict(counts)
+            or recipe["members"] != sum(map(len, members.values())) or recipe["gene_sets"] != len(members)
+            or record["gene_sets"]["count"] != len(members)
+            or record["gene_sets"]["members_sha256"] != hashlib.sha256(gene_sets).hexdigest()
+            or params["unmapped"] == "review" and (counts["ambiguous"] or counts["unmapped"])):
+        raise ValueError("inconsistent pathway membership counts")
     rows = sorted((k, sorted(v)) for k, v in members.items())
     expected = _table(["pathway", "member_ids"], ((k, ";".join(v)) for k, v in rows))
     gmt = "".join("\t".join([k, "Ensembl", *v]) + "\n" for k, v in rows)
