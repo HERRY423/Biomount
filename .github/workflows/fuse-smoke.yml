@@ -39,14 +39,16 @@ jobs:
           trap 'sudo rm -rf -- "$fixture"' EXIT
           git archive HEAD | tar -x -C "$fixture"
           /usr/bin/python3 -m venv "$fixture/peer"
-          "$fixture/peer/bin/pip" install biomcp-cli==0.9.3
+          "$fixture/peer/bin/pip" install biomcp-cli==0.9.3 pytest
           install -m 755 third_party/mcpfs/target/release/mcpfs-fusefs "$fixture/peer/bin/"
           export PATH="$fixture/peer/bin:$PATH" MCPFS_FUSEFS="$fixture/peer/bin/mcpfs-fusefs"
           cd "$fixture"
           if unshare -Urn true; then
+            unshare -Urn python3 -m pytest tests/test_peer_gateway.py -q
             unshare -Urnm python3 tests/fuse_smoke.py --federation
           else
             sudo chown -hR root:root "$fixture"
+            sudo env PATH="$PATH" unshare --net -- python3 -m pytest tests/test_peer_gateway.py -q
             sudo env PATH="$PATH" MCPFS_FUSEFS="$MCPFS_FUSEFS" unshare --mount --net -- python3 tests/fuse_smoke.py --federation
           fi
       - name: Grade a frozen variant audit through the kernel mount
