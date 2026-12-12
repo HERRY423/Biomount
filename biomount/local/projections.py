@@ -56,10 +56,15 @@ def install(dataset, project, identity, descriptors, release, url):
     if (not rows or len({r["id"] for r in rows}) != len(rows)
             or len({(r[identity]["namespace"], r[identity]["accession"]) for r in rows}) != len(rows)):
         raise ValueError("missing or duplicate " + ("spatial section" if identity == "section_identity" else "RNA study") + " in release")
+    return save(dataset, rows, release, url)
+
+
+def save(dataset, rows, release, url, *, expected_active=None):
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "source.json"
         source.write_bytes(json_bytes(sorted(rows, key=lambda row: row["id"])))
-        return _install(dataset, _release(release), source, _url(dataset, release, url), None, False)
+        return _install(dataset, _release(release), source, _url(dataset, release, url), None, False,
+                        expected_active=expected_active)
 
 
 def build(source, index):
@@ -70,7 +75,14 @@ def build(source, index):
         db.commit()
 
 
-def read(dataset, key, assembly, kind):
+def unpack(value, kind):
+    tables = value.pop("_tables", {})
+    if value.get("tables_sha256", {}) != {k: hashlib.sha256(v.encode()).hexdigest() for k, v in tables.items()}:
+        raise ValueError(f"{kind} table digest mismatch")
+    return value, tables
+
+
+def read(dataset, key, assembly, kind, *, transform=None):
     ds = selected(dataset, local_only=True)
     if ds:
         with closing(ds.connect()) as db:
@@ -79,9 +91,9 @@ def read(dataset, key, assembly, kind):
             value = json.loads(row[0])
             if value["reference"]["assembly"] != assembly:
                 raise ValueError(f"{kind} reference differs from project assembly")
-            tables = value.pop("_tables", {})
-            if value.get("tables_sha256", {}) != {k: hashlib.sha256(v.encode()).hexdigest() for k, v in tables.items()}:
-                raise ValueError(f"{kind} table digest mismatch")
+            value, tables = unpack(value, kind)
+            if transform:
+                value, tables = transform(value, tables)
             ds.record(value)
             return value, tables
         ds.track()

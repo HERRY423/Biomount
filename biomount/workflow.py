@@ -7,7 +7,7 @@ from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from . import execution
+from . import execution, row_evidence
 from .discovery import at
 from .observations import ROW_COLUMNS, ROW_PREFIXES, SPATIAL_FIELDS, row_selection
 from .projects import WINDOWS_DEVICES, json_bytes
@@ -33,7 +33,7 @@ def _table(spec):
         raise ValueError(f"expected {DEPENDENCIES}")
     table = {}
     for step in spec["steps"]:
-        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs"}:
+        if not isinstance(step, dict) or set(step) - {"id", "depends", "after", "claims", "outputs", "claim_text"}:
             raise ValueError("invalid workflow step")
         for key in ("claims", "outputs"):
             values = step.get(key, [])
@@ -42,6 +42,10 @@ def _table(spec):
                 raise ValueError("expected unique claims and output paths")
         for claim in step.get("claims", []):
             claim_id(claim)
+        statements = step.get("claim_text", {})
+        if (not isinstance(statements, dict) or statements.keys() - set(step.get("claims", []))
+                or any(not isinstance(s, str) or not s.strip() or len(s) > 2000 for s in statements.values())):
+            raise ValueError("claim_text requires short statements keyed by declared claims")
         name = _step_id(step.get("id"))
         deps, after = step.get("depends", []), step.get("after", [])
         if name in table or not isinstance(deps, list) or not isinstance(after, list) or not (deps or after):
@@ -98,6 +102,40 @@ def _pathway(snapshot, path, record, field, cell, name):
             "rows": sorted(rows, key=lambda r: r["direction"] or "")}
 
 
+RNA_GROUPS = ("rna.differential", "rna.enrichment", "rna.gsea")
+GROUP_GAPS = ("RNA comparison coverage differs between groups", "different cell vocabulary or assignments")
+
+
+def _local_scope(dep, pointer):
+    if dep["field"] not in RNA_GROUPS:
+        return False
+    if isinstance(pointer, dict):
+        return True
+    return bool(pointer and re.fullmatch("/" + dep["field"][4:] + "/groups/[^/]+", pointer))
+
+
+def _comparable(a, b, cell, field, left, right, path, now):
+    """Never relax an assay, study, vocabulary, model or within-cell coverage guard."""
+    if any(a.get(k) != b.get(k) for k in ("study_identity", "assay", "reference", "pipeline_version", "design")):
+        return False
+    if field != "rna.differential" and any(r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+        return False
+    for r in (a, b):
+        for kind in {"differential", field[4:]}:
+            group = r.get(kind, {}).get("groups", {}).get(cell, {})
+            if not group.get("tested") or not group.get("inputs_sha256") or not group.get("results_sha256"):
+                return False
+    if a.get("cell_types") == b.get("cell_types"):
+        return True
+    from .rna_tools import _rows
+
+    def selected(record, snapshot, filename):
+        vocab = {k: v for k, v in record.get("cell_types", {}).items() if k != "assignments_sha256"}
+        raw = snapshot.read(filename.rpartition("/")[0] + "/cells.tsv")[1]
+        return vocab, sorted((r["barcode"], r["sample_id"]) for r in _rows(raw.decode()) if r["cell_type"] == cell)
+    return selected(a, left, path) == selected(b, right, now)
+
+
 class Comparison:
     def __init__(self, workspace, reads):
         self.report = workspace.verify(replay=True)
@@ -117,13 +155,19 @@ class Comparison:
 
     def selectors(self, dep):
         if not isinstance(dep, dict) or set(dep) - {"record", "entity", "claim", "field", "stratum", "pointer",
-                                                    "material_only", "value_only", "cell_type", "pathway"}:
+                                                    "material_only", "value_only", "cell_type", "pathway",
+                                                    "row", "column", "predicate"}:
             raise ValueError("invalid evidence dependency")
         keys = dep.keys() & {"record", "entity", "claim"}
         if len(keys) != 1 or not isinstance(dep.get("field"), str) or not dep["field"]:
             raise ValueError("dependency requires one record, entity or claim and a drift evidence field")
         if any(not isinstance(dep[k], str) for k in ("stratum", "pointer") if k in dep):
             raise ValueError("dependency stratum and JSON Pointer must be strings")
+        keyed = dep.keys() & {"row", "column", "predicate"}
+        if keyed and "claim" not in keys:
+            dep = {**dep, "pointer": row_evidence.selection_for(dep)}
+        if "row" in dep and "claim" in keys:
+            raise ValueError("claim row keys come from delivered evidence")
         if "pathway" in dep and ("cell_type" not in dep or dep["field"] not in ("rna.gsea", "rna.enrichment")
                                  or not isinstance(dep["pathway"], str) or not dep["pathway"]):
             raise ValueError("pathway requires a cell type and an RNA pathway field")
@@ -145,8 +189,18 @@ class Comparison:
             claim = claim_id(dep["claim"])
             if not self.reads:
                 raise ValueError("claim dependencies require a baseline --read-set")
-            return list(dict.fromkeys((d["path"], d["pointer"]) for k in self.readset["citations"].get(claim, ())
-                                      for d in (self.readset["reads"][k]["selection"],)))
+            selections = []
+            for k in self.readset["citations"].get(claim, ()):
+                d = self.readset["reads"][k]["selection"]
+                if "selector" in d:
+                    item = d["path"], row_evidence.selection_for(dep, d["selector"])
+                elif keyed:
+                    raise ValueError("row dependency requires a delivered table citation")
+                else:
+                    item = d["path"], d["pointer"]
+                if item not in selections:
+                    selections.append(item)
+            return selections
         if "entity" in keys:
             entity = dep["entity"]
             if (not isinstance(entity, dict) or len(entity) != 1 or not all(isinstance(v, str) and v for v in entity.values())
@@ -171,6 +225,10 @@ class Comparison:
         if private and self.baseline.evidence_path(entry) != path:
             return {**result, "reason": "ambiguous private record identity"}
         items = self.report["items"]
+        chosen = pointer if isinstance(pointer, dict) else None
+        scoped = _local_scope(dep, pointer)
+        if chosen:
+            pointer = None
         stratum = dep.get("stratum")
         if pointer is not None and dep["field"] == "gnomad.af":
             match = re.fullmatch(r"/population_frequency/(exome|genome|combined)/af", pointer)
@@ -203,7 +261,8 @@ class Comparison:
                 result["membership_items"] = guards
             if any(self.report["items"][i]["status"] == "NOT_COMPARABLE" for i in guards):
                 return {**result, "reason": "ClinVar record membership is not comparable"}
-        if any(row["current_ref"] is None or row["status"] == "NOT_COMPARABLE" for row in rows):
+        if any(row["current_ref"] is None or (row["status"] == "NOT_COMPARABLE"
+               and not (scoped and row.get("reason") in GROUP_GAPS)) for row in rows):
             return {**result, "reason": "evidence requires manual review"}
         if dep["field"] == "gnomad.af" and not dep.get("value_only"):
             strata = {row.get("stratum") for row in rows}
@@ -221,9 +280,32 @@ class Comparison:
         if now is None:
             return {**result, "reason": "current evidence unavailable"}
         result["current_record"] = ref
+        if dep["field"] in ("rna.gene_sets", "rna.gsea", "rna.enrichment"):
+            from .local import PATHWAY_DATASETS
+            versions = [s.manifest.get("release_lock", {}).get("datasets", {}) for s in (self.baseline, self.current)]
+            if any(versions[0].get(k) != versions[1].get(k) for k in PATHWAY_DATASETS):
+                before, after = json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1])
+                if not after.get("derivation") and before["input_sha256"].get("gmt") == after["input_sha256"].get("gmt"):
+                    return {**result, "reason": "manual GMT, changed upstream release is untracked"}
         changed = any(row["status"] not in ("UNCHANGED", "VERSION_ONLY") and
                       (not dep.get("material_only") or row["material"]) for row in rows)
         changed |= any(dep["field"] == "gnomad.af" or not dep.get("material_only") or items[i]["material"] for i in guards)
+        if chosen or scoped:
+            try:
+                before, after = json.loads(self.baseline.read(path)[1]), json.loads(self.current.read(now)[1])
+                if chosen:
+                    old = row_evidence.resolve(self.baseline, path, before, chosen)
+                    new = row_evidence.resolve(self.current, now, after, chosen)
+                if scoped:
+                    cell = (old["identity"]["cell_type"] if chosen else
+                            pointer.split("/")[-1].replace("~1", "/").replace("~0", "~"))
+                    if not _comparable(before, after, cell, dep["field"], self.baseline, self.current, path, now):
+                        return {**result, "reason": "cell type lacks comparable tested results"}
+                    result["scope"] = "cell_type"
+                if chosen:
+                    return row_evidence.assess(result, old, new, chosen, dep.get("predicate"), private)
+            except (ValueError, KeyError, TypeError):
+                return {**result, "reason": "selected row, context or test coverage unavailable"}
         if pointer is not None:
             if path.startswith("transcriptome/"):
                 if not pointer.startswith("/") or dep["field"] != "rna." + pointer.split("/")[1]:
@@ -335,9 +417,17 @@ def _observations(current, report, chosen):
             item = report["items"][index]
             ref = item["current_ref"]
             if (ref["record"] != path or ref["sha256"] != sha or item["evidence"] != dep["field"]
-                    or item["status"] == "NOT_COMPARABLE"):
+                    or (item["status"] == "NOT_COMPARABLE" and not (
+                        dep.get("scope") == "cell_type" and item.get("reason") in GROUP_GAPS and
+                        dep["field"] in RNA_GROUPS))):
                 raise ValueError("plan selection differs from current evidence")
             obs = {"item": index, "field": dep["field"], "status": item["status"], "ref": ref, "value": item["to"]}
+            if "selector" in dep:
+                obs["value"] = row_evidence.extract(current, path, record, dep, report["contains_sample_data"])
+                obs["selector"] = dep["selector"]
+                obs["evidence"] = dep["current_evidence"]
+                if "predicate" in dep:
+                    obs.update(predicate=dep["predicate"], passed=dep["current_pass"])
             if "pointer" in dep:
                 pointer = dep["pointer"]
                 if dep["field"] in ROW_COLUMNS:

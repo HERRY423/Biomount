@@ -248,6 +248,11 @@ class Snapshot(FrozenResources):
                 required = views
                 if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
                     required = rna_analysis.LEGACY_VIEWS
+                if kind == "transcriptome" and "derivation" in value:
+                    from .local import pathways
+                    required = {**required, **pathways.VIEWS}
+                    pathways.verify_projection(value, {k: self.read(base + k)[1] for k in pathways.VIEWS},
+                                               self.read(base + "gene_sets.tsv")[1], lock)
                 if not isinstance(hashes, dict) or hashes.keys() != required.keys():
                     raise ValueError(f"incomplete {kind} tables")
                 for name, mime in required.items():

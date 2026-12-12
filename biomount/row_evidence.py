@@ -1,0 +1,248 @@
+"""Citable rows in verified scientific tables, keyed by biological identity, never by offset."""
+
+from collections import Counter
+import csv
+import io
+import math
+import operator
+import re
+
+from . import execution, rna_analysis, rna_gsea, spatial_analysis as spatial
+from .projects import json_bytes
+
+
+TABLES = {
+    "rna.differential": ("differential.tsv", rna_analysis.DIFF, ("cell_type", "feature_id")),
+    "rna.gsea": ("gsea.tsv", rna_gsea.FIELDS, ("cell_type", "pathway")),
+    "rna.enrichment": ("enrichment.tsv", rna_analysis.ORA, ("cell_type", "pathway", "direction")),
+    "spatial.expression": ("genes.tsv", [*spatial.GENE, *spatial.MORAN], ("feature_id",)),
+    "spatial.regional_expression": ("expression.tsv", ["region_id", *spatial.GENE], ("region_id", "feature_id")),
+}
+OPS = {"le": operator.le, "lt": operator.lt, "ge": operator.ge, "gt": operator.gt, "eq": operator.eq, "ne": operator.ne}
+SPATIAL_INT = {*spatial.STATS, "gene_umi", "detected", "n", "edges", "isolates"}
+SPATIAL_FLOAT = {"moran_i", "pooled_cp10k", "detection_fraction"}
+
+
+def selector(field, row, column=None, *, hashed=False):
+    if field not in TABLES:
+        raise ValueError("field has no keyed scientific table")
+    _, columns, keys = TABLES[field]
+    if hashed:
+        if not isinstance(row, str) or not re.fullmatch("[0-9a-f]{64}", row):
+            raise ValueError("invalid private row digest")
+    elif (not isinstance(row, dict) or set(row) != set(keys)
+          or not all(isinstance(v, str) and v and v.isprintable() for v in row.values())):
+        raise ValueError("expected exact row keys " + ", ".join(keys))
+    if column is not None and (column not in columns or column in keys):
+        raise ValueError("expected a measured column of the selected table")
+    return {"field": field, "row_sha256" if hashed else "row": row, "column": column}
+
+
+def from_path(path, row, column):
+    base, _, name = path.rpartition("/")
+    for field, (table, _, _) in TABLES.items():
+        if table == name and base.startswith("transcriptome/" if field.startswith("rna.") else "spatial/"):
+            return base + "/record.json", selector(field, row, column)
+    raise ValueError("select a supported frozen TSV path with --row")
+
+
+def predicate(rule):
+    from .rna_tools import INTEGER, NUMBER
+    if (not isinstance(rule, dict) or set(rule) != {"op", "value", "column"}
+            or not isinstance(rule["op"], str) or rule["op"] not in OPS or not isinstance(rule["column"], str)):
+        raise ValueError("expected a column, comparison op and value")
+    col, target = rule["column"], rule["value"]
+    if col in INTEGER | NUMBER | SPATIAL_INT | SPATIAL_FLOAT:
+        if type(target) not in (float, int) or not math.isfinite(target):
+            raise ValueError("predicate requires a finite number")
+        if col in ("p_value", "q_value") and not 0 <= target <= 1:
+            raise ValueError("probability threshold outside [0, 1]")
+    elif rule["op"] not in ("eq", "ne") or not isinstance(target, str) or not target:
+        raise ValueError("text fields allow only eq and ne on nonempty values")
+    return rule
+
+
+def _typed(raw, is_rna):
+    from .rna_tools import _typed as rna_row
+    if is_rna:
+        row = rna_row(raw)
+    else:
+        row = {k: None if not v else int(v) if k in SPATIAL_INT else float(v) if k in SPATIAL_FLOAT else v
+               for k, v in raw.items()}
+    if any(isinstance(v, float) and not math.isfinite(v) for v in row.values()):
+        raise ValueError("non-finite value in evidence table")
+    return row
+
+
+def _read(snapshot, path, record, name, fields):
+    table = path.rpartition("/")[0] + "/" + name
+    if table not in snapshot.files or record["tables_sha256"].get(name) != snapshot.files[table]["sha256"]:
+        raise ValueError("incomplete or inconsistent evidence table")
+    raw = snapshot.read(table)[1]
+    stream = io.StringIO(raw.decode())
+    if path.startswith("spatial/"):
+        rows = csv.reader(stream, delimiter="\t", strict=True)
+    else:
+        rows = (line.rstrip("\n").split("\t") for line in stream)
+    if not raw.endswith(b"\n") or next(rows, []) != fields:
+        raise ValueError("incomplete table or unrecognized schema")
+    for values in rows:
+        if len(values) != len(fields):
+            raise ValueError("incomplete evidence row")
+        yield dict(zip(fields, values))
+
+
+def _context(snapshot, path, record, field, key):
+    if field.startswith("spatial."):
+        names = ["section_identity", "reference", "frame", "geometry_sha256", "tissue_mask_sha256", "pipeline_version"]
+        if field == "spatial.regional_expression":
+            names.append("regions")
+        return [record.get(n) for n in names]
+    kind = field[4:]
+    cell = key["cell_type"]
+    group = record["differential"]["groups"][cell]
+    context = [record["study_identity"], record["reference"], record["assay"], record["design"],
+               group["inputs_sha256"], record["mapping"]]
+    if kind == "differential":
+        return context
+    matches = [r["member_ids"] for r in _read(snapshot, path, record, "gene_sets.tsv", ["pathway", "member_ids"])
+               if r["pathway"] == key["pathway"]]
+    if len(matches) != 1 or not matches[0]:
+        raise ValueError("missing or ambiguous pathway")
+    context.extend([record["gene_sets"]["name"], sorted(matches[0].split(";"))])
+    if kind == "gsea":
+        context.extend([record["gsea"]["settings"], record["gsea"]["groups"][cell]["ranks_sha256"]])
+    else:
+        fields = ["cell_type", "gene_id", "eligible", "selected_direction"]
+        context.extend([{k: v for k, v in record["selection"].items() if k != "selected_sha256"},
+                        sorted((r["gene_id"], r["selected_direction"]) for r in _read(
+                            snapshot, path, record, "background.tsv", fields)
+                               if r["cell_type"] == cell and r["eligible"] == "1")])
+    return context
+
+
+def resolve(snapshot, path, record, chosen):
+    field = chosen["field"]
+    expected = selector(field, chosen.get("row", chosen.get("row_sha256")), chosen["column"],
+                        hashed="row_sha256" in chosen)
+    if expected != chosen:
+        raise ValueError("unexpected row selector fields")
+    name, fields, keys = TABLES[field]
+    is_rna = field.startswith("rna.")
+    if not path.startswith("transcriptome/" if is_rna else "spatial/"):
+        raise ValueError("field and table type differ")
+    target = chosen.get("row")
+    seen, counts, tested, family = set(), Counter(), Counter(), {}
+    selected = key = None
+    for raw in _read(snapshot, path, record, name, fields):
+        identify = tuple(raw[k] for k in keys)
+        if not all(identify) or identify in seen:
+            raise ValueError("missing or duplicate biological row key")
+        seen.add(identify)
+        if target is None and execution.digest(dict(zip(keys, identify))) == chosen["row_sha256"]:
+            target = dict(zip(keys, identify))
+        if is_rna:
+            cell = raw["cell_type"]
+            counts[cell] += 1
+            if raw["status"] == "tested":
+                p, q = float(raw["p_value"]), float(raw["q_value"])
+                if not (0 <= p <= 1 and 0 <= q <= 1):
+                    raise ValueError("invalid probability in tested family")
+                tested[cell] += 1
+                family[identify] = p
+        if target and all(target[k] == raw[k] for k in keys):
+            selected, key = _typed(raw, is_rna), target
+    if selected is None:
+        raise ValueError("selected row missing from the table")
+    if is_rna:
+        info = record[field[4:]]
+        expected = (record["expression"]["features"] if field == "rna.differential" else
+                    record["gene_sets"]["count"] * (2 if field == "rna.enrichment" else 1))
+        if (counts.keys() != info["groups"].keys() or sum(tested.values()) != info["tested"]
+                or any(counts[c] != expected or tested[c] != g["tested"] for c, g in info["groups"].items())):
+            raise ValueError("incomplete scientific table or statistical family")
+    column = chosen["column"]
+    context = _context(snapshot, path, record, field, key)
+    family = sorted((k, v) for k, v in family.items() if k[0] == key.get("cell_type"))
+    evidence = {"table": name, "table_sha256": record["tables_sha256"][name],
+                "schema_sha256": execution.digest(fields), "row_sha256": execution.digest(selected),
+                "context_sha256": execution.digest(context), "family_sha256": execution.digest(family),
+                "family_size": len(family)}
+    return {"identity": key, "row": selected, "value": selected[column] if column else selected, "evidence": evidence}
+
+
+def public_selector(chosen, private):
+    if private and "row" in chosen:
+        return selector(chosen["field"], execution.digest(chosen["row"]), chosen["column"], hashed=True)
+    return chosen
+
+
+def read(snapshot, path, record, chosen, private):
+    selected = resolve(snapshot, path, record, chosen)
+    return {"selector": public_selector(chosen, private), **selected["evidence"]}, json_bytes(selected["value"])
+
+
+def decision(selection, rule):
+    row, value = selection["row"], selection["value"]
+    if (row.get("cell_type") and row.get("status") != "tested") or value is None:
+        raise ValueError("untested or undefined observation")
+    if rule:
+        value = OPS[rule["op"]](value, rule["value"])
+    return execution.digest([selection["identity"], selection["evidence"]["context_sha256"], rule, value]), value
+
+
+def assess(result, before, after, chosen, rule, private):
+    old, left = decision(before, rule)
+    new, right = decision(after, rule)
+    change = "reuse" if old == new else "rerun"
+    family_changed = before["evidence"]["family_sha256"] != after["evidence"]["family_sha256"]
+    same_context = before["evidence"]["context_sha256"] == after["evidence"]["context_sha256"]
+    details = {"selector": public_selector(chosen, private), "selection_sha256": new,
+               "baseline_evidence": before["evidence"], "current_evidence": after["evidence"],
+               "family_changed": family_changed, "context_changed": not same_context}
+    if not private:
+        details.update(before=before["value"], after=after["value"])
+        if rule:
+            details.update(predicate=rule, baseline_pass=left, current_pass=right)
+    if not same_context:
+        reason = "selected hypothesis or analysis inputs changed"
+    elif rule:
+        reason = "predicate changed" if left != right else "predicate unchanged"
+    elif family_changed and before["row"].get("p_value") == after["row"].get("p_value") and (
+            before["row"].get("q_value") != after["row"].get("q_value")):
+        reason = "BH family changed, raw p unchanged and adjusted q changed"
+    else:
+        reason = "selected value unchanged" if change == "reuse" else "selected value changed"
+    return {**result, **details, "action": change, "reason": reason}
+
+
+def selection_for(dep, cited=None):
+    """A rule may narrow a delivered whole row, never move to an undelivered column."""
+    if dep.keys() & {"stratum", "pointer", "cell_type", "pathway", "material_only", "value_only"}:
+        raise ValueError("use only one table selector")
+    rule = predicate(dep["predicate"]) if "predicate" in dep else None
+    if "column" in dep and (rule or not isinstance(dep["column"], str)):
+        raise ValueError("choose one numeric/text predicate or one raw column")
+    column = rule["column"] if rule else dep.get("column")
+    if cited is not None:
+        if ("row" in dep or cited["field"] != dep["field"] or
+                (column and cited["column"] is not None and column != cited["column"])):
+            raise ValueError("dependency differs from the cited table or column")
+        return selector(dep["field"], cited.get("row", cited.get("row_sha256")), column or cited["column"],
+                        hashed="row_sha256" in cited)
+    return selector(dep["field"], dep.get("row"), column)
+
+
+def extract(current, path, record, dep, private):
+    path = current.evidence_path(path)
+    if path is None:
+        raise ValueError("ambiguous or absent table source")
+    selection = resolve(current, path, record, dep["selector"])
+    if selection["evidence"] != dep["current_evidence"]:
+        raise ValueError("selected table observation differs from the plan")
+    if private:
+        return "recorded"
+    observed, _ = decision(selection, dep.get("predicate"))
+    if observed != dep["selection_sha256"]:
+        raise ValueError("selected decision differs from the plan")
+    return selection["value"]

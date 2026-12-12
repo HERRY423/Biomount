@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from . import drift, execution, impact_report, policy, snapshots, workflow, workspace
+from . import drift, execution, impact_report, impact_views, policy, snapshots, workflow, workspace
 from .config import CONFIG
 from .local import _hash, _stamp, updates
 from .projects import Project, json_bytes
@@ -62,7 +62,10 @@ class ImpactView(workspace.Workspace):
         self.resources["impact.json"] = workspace.JSON, len(self.raw_manifest)
         self.views = report["files"]
         required = {"README.md", "steps.tsv", "claims.tsv", "artifacts.tsv", "tables.tsv", "event-drift.json"}
-        if set(self.views) not in (required, required | {"plan.json"}):
+        if "tracking" in report["summary"]:
+            required.update(impact_views.FIXED)
+        if not required <= self.views.keys() or any(not impact_views.PAGES.fullmatch(p)
+                                                    for p in self.views.keys() - required - {"plan.json"}):
             raise ValueError("unexpected impact files")
         for name in self.views:
             mime, data = self.read(name)
@@ -87,8 +90,10 @@ class ImpactView(workspace.Workspace):
         return self.inner.verify(replay=replay)
 
 
-def _freeze(tmp, project, state):
-    with policy.mount("offline", project), updates.exact(state):
+def _freeze(tmp, project, state, *, candidate=False):
+    from contextlib import nullcontext
+    from .local.pathways import candidates
+    with policy.mount("offline", project), updates.exact(state), (candidates() if candidate else nullcontext()):
         result = snapshots.freeze(tmp, project=project, allow_local_miss=True, data_origin="local-knowledge")
     snap = Snapshot(result["directory"])
     snap.verify()
@@ -134,6 +139,8 @@ def _bind(spec, baseline, external):
             else:
                 raise ValueError("output absent from the snapshot. Use --artifacts-root for local files")
         bindings[name] = {"claims": sorted(set(claims)), "outputs": outputs}
+        if step.get("claim_text"):
+            bindings[name]["claim_text"] = step["claim_text"]
     return {"format": workflow.DEPENDENCIES, "steps": graph}, bindings
 
 
@@ -241,7 +248,7 @@ def _build(root, reg, baseline, previous, steps, event, parent, dest):
         tmp = Path(directory)
         stage = tmp / "report"
         stage.mkdir(mode=0o700)
-        current = _freeze(tmp / "store", project, event["state"])
+        current = _freeze(tmp / "store", project, event["state"], candidate=True)
         for key in ("vep", "clinvar_counts_source_sha256", "fallback_gene_table_sha256"):
             if (key == "vep" and not project.variants) or (key != "vep" and not project.genes):
                 continue
@@ -254,7 +261,9 @@ def _build(root, reg, baseline, previous, steps, event, parent, dest):
         observed = dict(_observed(reg, baseline))
         summary, rows, files = _files(root, reg, view, previous, steps, event, observed)
         for path, data in files.items():
-            (stage / path).write_bytes(data)
+            target = safe_path(stage, path)
+            target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            target.write_bytes(data)
         receipt = _seal({"format": "biomount.impact.v1", "parent": parent, "subscription": reg["id"],
                          "summary": summary, "steps": rows, "observed": {
                              impact_report._label(k, reg["contains_sample_data"]): v for k, v in observed.items()},

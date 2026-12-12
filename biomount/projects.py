@@ -174,8 +174,10 @@ class Project:
             yield "spatial", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in VIEWS.items()}}
         for ident in self.transcriptomes:
             from .rna_analysis import VIEWS
+            from .local.pathways import VIEWS as DERIVED
             base = f"transcriptome/{ident}/"
-            yield "transcriptome", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in VIEWS.items()}}
+            yield "transcriptome", ident, {base + "record.json": JSON,
+                                           **{base + p: mime for p, mime in {**VIEWS, **DERIVED}.items()}}
         for ident in self.papers:
             yield "paper", ident, {f"paper/{ident}/record.json": JSON}
         from .local.literature import MIME

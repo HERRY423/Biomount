@@ -59,7 +59,7 @@ def _null(weights, size, params):
     return [_walk(weights, hit)[0] for hit in draws], exact
 
 
-def analyze(rows, allowed, sets, params):
+def analyze(rows, allowed, sets, params, *, reusable=None):
     cell = rows[0]["cell_type"]
     ranks = sorted(((r["gene_id"], _score(r, params["metric"])) for r in rows
                     if r["gene_id"] in allowed and r["status"] == "tested"), key=lambda x: (-x[1], x[0]))
@@ -68,6 +68,10 @@ def analyze(rows, allowed, sets, params):
     distinct = len({score for _, score in ranks})
     results, nulls = [], {}
     for name, members in sorted(sets.items()):
+        if reusable and name in reusable:
+            # Only the unadjusted hypothesis is reusable across family changes.
+            results.append({**reusable[name], "q_value": None})
+            continue
         hits = sorted(index[g] for g in members if g in index)
         m = len(hits)
         row = dict(cell_type=cell, pathway=name, direction="", universe_size=len(ranks), set_size=len(members),

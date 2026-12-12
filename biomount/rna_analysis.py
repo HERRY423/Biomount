@@ -2,6 +2,8 @@
 
 from collections import Counter, defaultdict
 from contextlib import closing
+from copy import deepcopy
+from itertools import groupby
 import hashlib
 import io
 from importlib import resources
@@ -46,6 +48,32 @@ class Reuse:
     def __init__(self, dataset):
         self.dataset = dataset
         self.reused = Counter()
+        self.unadjusted = Counter()
+
+    @classmethod
+    def from_record(cls, record, tables):
+        cache = cls(None)
+        cache.old = deepcopy(record)
+        cache.tables = tables.copy()
+        return cache
+
+    def hypotheses(self, kind, cell, context, gene_sets):
+        """Rerun BH jointly even when just one hypothesis has changed."""
+        from .rna_tools import _rows, _typed
+        old = self.old.get(kind, {}).get("groups", {}).get(cell, {})
+        if old.get("context_sha256") != context:
+            return {}
+        unchanged = {r["pathway"] for r in _rows(self.tables["gene_sets.tsv"])
+                     if r["pathway"] in gene_sets and set(r["member_ids"].split(";")) == gene_sets[r["pathway"]]}
+        cache = {}
+        for r in _rows(self.tables[kind + ".tsv"]):
+            if r["cell_type"] == cell and r["pathway"] in unchanged:
+                key = r["pathway"] if kind == "gsea" else (r["pathway"], r["direction"])
+                if key in cache:
+                    raise ValueError("ambiguous cached pathway hypothesis")
+                cache[key] = _typed(r)
+        self.unadjusted[kind] += len(cache)
+        return cache
 
     def select(self, key):
         with closing(self.dataset.connect()) as db:
@@ -158,11 +186,92 @@ def _pathways(record, allowed, gene_sets, backgrounds, results, tables):
     record["enrichment"] = {"test": "hypergeometric upper tail", "correction": "BH across both directions within cell type",
                             "tested": tested, "status": "tested" if tested else "no_testable_sets",
                             "results_sha256": _sha(tables["enrichment.tsv"]),
-                            "inputs_sha256": _digest([record[k] for k in ("mapping", "gene_sets", "background", "selection")])}
+                            "inputs_sha256": execution.digest([record[k] for k in ("mapping", "gene_sets", "background", "selection")])}
 
 
-def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse=None):
-    tables = {}
+class _Pathways:
+    """Single implementation for full import and release-driven rematerialization."""
+
+    def __init__(self, record, allowed, gene_sets, reuse):
+        self.record, self.allowed, self.gene_sets, self.reuse = record, allowed, gene_sets, reuse
+        self.backgrounds, self.results, self.ora = {}, [], {}
+        self.ranks, self.tests, self.groups = [], [], {}
+        if not gene_sets:
+            return
+        self.members = execution.digest({k: sorted(v) for k, v in gene_sets.items()})
+        self.context = execution.digest([record["gene_sets"]["name"], record["mapping"], sorted(allowed)])
+        source = resources.files("biomount")
+        self.code = [_sha(source.joinpath(name).read_text(encoding="utf-8")) for name in ("rna_stats.py", "rna_gsea.py")]
+        self.selection = {k: v for k, v in record["selection"].items() if k != "selected_sha256"}
+
+    def add(self, cell, summary, rows):
+        if not self.gene_sets:
+            return
+        base = [self.context, summary]
+        context = execution.digest([self.code[0], base, self.selection])
+        key = execution.digest([context, self.members])
+        reusable = self.reuse and self.reuse.hypotheses("enrichment", cell, context, self.gene_sets)
+        universe, hits = rna_stats.enrichment(rows, self.gene_sets, self.allowed, self.selection, reusable=reusable)
+        self.backgrounds[cell] = universe
+        self.results.extend(hits)
+        tested = sum(r["status"] == "tested" for r in hits)
+        self.ora[cell] = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
+                          "inputs_sha256": key, "context_sha256": context,
+                          "results_sha256": _sha(_records(ORA, hits))}
+        if "gsea" not in self.record:
+            return
+        params = self.record["gsea"]["settings"]
+        context = execution.digest([self.code, base, params])
+        key = execution.digest([context, self.members])
+        cached = self.reuse and self.reuse.get("gsea", cell, key)
+        if cached:
+            info, ranks, tests = cached
+        else:
+            reusable = self.reuse and self.reuse.hypotheses("gsea", cell, context, self.gene_sets)
+            info, ranks, tests = rna_gsea.analyze(rows, self.allowed, self.gene_sets, params, reusable=reusable)
+        info.update(inputs_sha256=key, context_sha256=context, ranks_sha256=_sha(_table(rna_gsea.RANKS, ranks)),
+                    results_sha256=_sha(_records(rna_gsea.FIELDS, tests)))
+        self.groups[cell] = info
+        self.ranks.extend(ranks)
+        self.tests.extend(tests)
+
+    def write(self, tables):
+        tables["ranks.tsv"] = _table(rna_gsea.RANKS, self.ranks)
+        tables["gsea.tsv"] = _records(rna_gsea.FIELDS, self.tests)
+        tables["gsea.svg"] = rna_plots.gsea(self.tests)
+        if "gsea" in self.record:
+            self.record["gsea"].update(groups=self.groups, tested=sum(g["tested"] for g in self.groups.values()),
+                                       results_sha256=_sha(tables["gsea.tsv"]), ranks_sha256=_sha(tables["ranks.tsv"]))
+        _pathways(self.record, self.allowed, self.gene_sets, self.backgrounds, self.results, tables)
+        if self.gene_sets:
+            self.record["enrichment"]["groups"] = self.ora
+
+
+def recompute_pathways(record, tables, gene_sets, cache):
+    from .rna_tools import _rows, _typed
+    allowed = {r["gene_id"] for r in _rows(tables["background.tsv"])}
+    if len(allowed) != record["background"]["candidates"]:
+        raise ValueError("incomplete gene background for pathway refresh")
+    pathway = _Pathways(record, allowed, gene_sets, cache)
+    groups = record["differential"]["groups"]
+    for cell, group in groupby(_rows(tables["differential.tsv"]), key=lambda r: r["cell_type"]):
+        rows = [_typed(r) for r in group]
+        if cell in pathway.ora or cell not in groups or _sha(_records(DIFF, rows)) != groups[cell]["results_sha256"]:
+            raise ValueError("differential results disagree with the group being reused")
+        pathway.add(cell, groups[cell], rows)
+    if pathway.ora.keys() != groups.keys():
+        raise ValueError("missing differential group for pathway refresh")
+    pathway.write(tables)
+
+
+def finish(record, tables):
+    tables["summary.md"] = _summary(record)
+    record["tables_sha256"] = {k: _sha(v) for k, v in tables.items()}
+    return record, tables
+
+
+def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed, gene_sets, reuse=None, extra=None):
+    tables = dict(extra or {})
     groups, libraries = _libraries(record, samples, cells, qc, counts, tables)
     tables["qc.svg"] = rna_plots.qc(cells, qc)
     tables["features.tsv"] = _table(["feature_id", "symbol", "gene_id"], features)
@@ -173,20 +282,14 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
                             "usable": sum(r["status"] == "ok" for r in libraries),
                             "features_sha256": _digest((f, symbol) for f, symbol, _ in features),
                             "libraries_sha256": _sha(tables["libraries.tsv"]), "counts_sha256": _sha(tables["counts.tsv"])}
-    summaries, backgrounds, results, plots = {}, {}, [], []
-    ora_groups, rank_groups = {}, {}
-    rank_rows, rank_results = [], []
+    summaries, plots = {}, []
+    pathway = _Pathways(record, allowed, gene_sets, reuse)
     diff = io.StringIO()
     diff.write("\t".join(DIFF) + "\n")
     if record["design"]:
         context = _model_context(record, qc, features)
         if reuse:
             reuse.select(record["id"])
-        sets = execution.digest([record.get("gene_sets"), record["mapping"],
-                                 {k: sorted(v) for k, v in gene_sets.items()}, sorted(allowed)])
-        gsea = record.get("gsea")
-        if gsea:
-            implementation = _sha(resources.files("biomount").joinpath("rna_gsea.py").read_text(encoding="utf-8"))
         for cell_type, group in groups.items():
             key = _group_input(context, group)
             cached = reuse and reuse.get("differential", cell_type, key)
@@ -202,39 +305,13 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
             summaries[cell_type] = summary
             if summary["tested"] and len(plots) < 6:
                 plots.append(rna_plots.effects(cell_type, rows, record["design"]))
-            if gene_sets:
-                universe, hits = rna_stats.enrichment(rows, gene_sets, allowed, record["selection"])
-                backgrounds[cell_type] = universe
-                results.extend(hits)
-                tested = sum(r["status"] == "tested" for r in hits)
-                ora_groups[cell_type] = {"tested": tested, "status": "tested" if tested else "no_testable_sets",
-                                         "inputs_sha256": execution.digest([sets, summary, record["selection"]]),
-                                         "results_sha256": _sha(_records(ORA, hits))}
-            if gsea:
-                key = execution.digest([implementation, sets, summary, gsea["settings"]])
-                cached = reuse and reuse.get("gsea", cell_type, key)
-                info, ranks, tests = cached or rna_gsea.analyze(rows, allowed, gene_sets, gsea["settings"])
-                info.update(inputs_sha256=key, ranks_sha256=_sha(_table(rna_gsea.RANKS, ranks)),
-                            results_sha256=_sha(_records(rna_gsea.FIELDS, tests)))
-                rank_groups[cell_type] = info
-                rank_rows.extend(ranks)
-                rank_results.extend(tests)
+            pathway.add(cell_type, summary, rows)
         record["differential"] = {"groups": summaries, "results_sha256": _sha(diff.getvalue()),
                                   "tested": sum(r["tested"] for r in summaries.values())}
-    tables["ranks.tsv"] = _table(rna_gsea.RANKS, rank_rows)
-    tables["gsea.tsv"] = _records(rna_gsea.FIELDS, rank_results)
-    tables["gsea.svg"] = rna_plots.gsea(rank_results)
-    if "gsea" in record:
-        record["gsea"].update(groups=rank_groups, tested=sum(g["tested"] for g in rank_groups.values()),
-                              results_sha256=_sha(tables["gsea.tsv"]), ranks_sha256=_sha(tables["ranks.tsv"]))
     tables["differential.tsv"] = diff.getvalue()
     tables["differential.svg"] = rna_plots.differential(plots, summaries)
-    _pathways(record, allowed, gene_sets, backgrounds, results, tables)
-    if gene_sets:
-        record["enrichment"]["groups"] = ora_groups
-    tables["summary.md"] = _summary(record)
-    record["tables_sha256"] = {k: _sha(v) for k, v in tables.items()}
-    return tables
+    pathway.write(tables)
+    return finish(record, tables)[1]
 
 
 def _md(label):
@@ -249,6 +326,16 @@ def _summary(r):
              f'个计数列。{expr["usable"]}/{expr["libraries"]} 个供体分组达到覆盖要求。', "",
              "[样本质控](samples.tsv) · [供体与分组](libraries.tsv) · [原始汇总计数](counts.tsv) · "
              "[基因映射](features.tsv) · [参数与来源](record.json)", ""]
+    if "derivation" in r:
+        d = r["derivation"]
+        lines += [f'通路来源策略 {_md(d["recipe"]["parameters"]["mode"])}，当前状态 {_md(d["status"])}。',
+                  "[版本与派生规则](recipe.json) · [映射与排除原因](members.tsv) · [基因集](pathways.gmt)", ""]
+        if d["status"] == "blocked":
+            lines += [f'**本次更新无法核对，下方沿用已采纳的通路结果。** {_md(d["reason"])}', ""]
+        if d["status"] == "candidate":
+            lines += ["**以下为候选通路结果，尚未采纳。**", ""]
+    elif "gene_sets" in r:
+        lines += ["外部 GMT 版本已固定，上游数据库更新尚未追踪。", ""]
     if r["assay"] == "single-cell":
         lines += ["[逐细胞质控](cells.tsv)保留未通过的条码。通过质控的细胞按供体、条件、细胞类型汇总。"
                   "缺少细胞的组在计数矩阵中留空。细胞注释、双细胞与环境 RNA 处理由输入方提供。", ""]

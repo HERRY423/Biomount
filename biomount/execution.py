@@ -16,7 +16,7 @@ FORMAT = "biomount.execution.v1"
 RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_records.py", "drift.py",
               "scientific.py", "variants.py", "reference.py", "clinvar_variants.py", "local/sites.py", "local/spatial.py",
               "local/projections.py", "local/tenx.py", "local/rna.py", "rna_analysis.py", "rna_stats.py", "rna_plots.py",
-              "local/rna_objects.py", "rna_native.R", "rna_native.py", "rna_gsea.py",
+              "local/rna_objects.py", "local/pathways.py", "row_evidence.py", "rna_native.R", "rna_native.py", "rna_gsea.py",
               "local/spatial_counts.py", "spatial_analysis.py", "local/callability.py", "data/clinvar-review-stars.v1.tsv")
 
 

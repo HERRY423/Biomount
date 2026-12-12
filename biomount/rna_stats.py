@@ -116,7 +116,7 @@ def upper_tail(population, members, draws, hits):
     return tail / math.comb(population, draws)
 
 
-def enrichment(rows, gene_sets, allowed, params):
+def enrichment(rows, gene_sets, allowed, params, *, reusable=None):
     """One BH family covers both directions and all mapped pathways in this stratum."""
     genes = {r["gene_id"]: r for r in rows if r["gene_id"] in allowed and r["status"] == "tested"}
     results, directions = [], {}
@@ -125,6 +125,9 @@ def enrichment(rows, gene_sets, allowed, params):
                     and sign * effect(r) > 0 and sign * effect(r) >= params["min_delta"]}
         directions.update(dict.fromkeys(selected, direction))
         for key, members in sorted(gene_sets.items()):
+            if reusable and (key, direction) in reusable:
+                results.append({**reusable[key, direction], "q_value": None})
+                continue
             overlap = genes.keys() & members
             hits = sorted(selected & overlap)
             status = "tested" if overlap else ("no_overlap" if genes else "no_background")

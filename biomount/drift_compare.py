@@ -509,6 +509,9 @@ def transcriptome(pair):
                     a["differential"]["groups"][k]["status"] != b["differential"]["groups"][k]["status"]
                     for k in a["differential"]["groups"]):
                 blocked = "RNA comparison coverage differs between groups"
+        if name in ("derivation", "gene_sets", "enrichment", "gsea", "background", "selection") and any(
+                r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
+            blocked = "pathway source update unresolved"
         if blocked and old is not None and new is not None:
             coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in ("differential", "enrichment", "gsea") else {}
             pair.emit(rule, rule, old, new, status="NOT_COMPARABLE", reason=blocked, **coverage)
