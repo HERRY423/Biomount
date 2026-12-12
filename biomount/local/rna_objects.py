@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from . import arrays
 from .projections import _label
 from .rna import _fields, _id, _metadata
 
@@ -25,11 +26,8 @@ def _self_contained(group, h5py, seen):
 
 def _anndata(path, tmp, options, columns):
     try:
-        import anndata
         import h5py
-        import numpy as np
         from importlib.metadata import version
-        from scipy import sparse
         from anndata.io import read_elem
     except ImportError:
         raise ValueError("install biomount[anndata] for local H5AD import") from None
@@ -40,8 +38,9 @@ def _anndata(path, tmp, options, columns):
         with h5py.File(path, "r") as f:
             _self_contained(f, h5py, set())
             obs, var = read_elem(f["obs"]), read_elem(f["var"])
-            matrix = read_elem(f["X"] if layer == "X" else f["layers"][layer])
-        if not obs.index.is_unique or not var.index.is_unique or matrix.shape != (len(obs), len(var)):
+            matrix = f["X"] if layer == "X" else f["layers"][layer]
+            storage = arrays.layout(matrix, len(obs), len(var))
+        if not obs.index.is_unique or not var.index.is_unique:
             raise ValueError("AnnData requires unique cell and feature IDs matching the matrix")
         labels = [obs[options[k]] for k in columns]
         symbols = var[options["symbol"]] if "symbol" in options else var.index
@@ -54,20 +53,9 @@ def _anndata(path, tmp, options, columns):
         with (tmp / "features.tsv").open("w", encoding="utf-8") as out:
             for gene, symbol in zip(var.index, symbols):
                 out.write(_id(str(gene)) + "\t" + _id(str(symbol)) + "\n")
-        # Preserve duplicate coordinates for the shared MEX validator. Never densify a sparse layer.
-        coo = sparse.coo_matrix(matrix)
-        data = coo.data
-        if (data.dtype.kind not in "iuf" or not np.isfinite(data).all() or (data < 0).any()
-                or (data >= 2**63).any() or (data.dtype.kind == "f" and (data != np.floor(data)).any())):
-            raise ValueError("expected raw nonnegative integer counts in AnnData")
-        with (tmp / "matrix.mtx").open("w") as out:
-            out.write("%%MatrixMarket matrix coordinate integer general\n")
-            out.write(f"{len(var)} {len(obs)} {coo.nnz}\n")
-            for i, j, v in zip(coo.col, coo.row, data):
-                out.write(f"{int(i)+1} {int(j)+1} {int(v)}\n")
     except (KeyError, OSError, TypeError, AttributeError, IndexError):
         raise ValueError("invalid H5AD, missing raw layer or missing metadata column") from None
-    return {"packages": {key: version(key) for key in ("anndata", "scipy", "numpy", "pandas", "h5py")}}
+    return {"storage": storage, "packages": {key: version(key) for key in ("anndata", "scipy", "numpy", "pandas", "h5py")}}
 
 
 def convert(paths, spec, record, directory):
@@ -100,4 +88,15 @@ def convert(paths, spec, record, directory):
     (tmp / "barcodes.tsv").write_text("\n".join(metadata) + "\n", encoding="utf-8")
     record["input_adapter"] = {"kind": kind, "fields": options, **runtime}
     return {**paths, **{k: tmp / (k + ".tsv") for k in ("samples", "cells", "barcodes", "features")},
-            "matrix": tmp / "matrix.mtx"}
+            **({"h5ad_layer": options["layer"]} if kind == "h5ad" else {"matrix": tmp / "matrix.mtx"})}
+
+
+def visit(paths, consume):
+    import h5py
+    from .tenx import _lines
+    features = [(f, label, "Gene Expression") for f, label in _lines(paths["features"])]
+    barcodes = [b for b, in _lines(paths["barcodes"])]
+    layer = paths["h5ad_layer"]
+    with h5py.File(paths["h5ad"], "r") as handle:
+        matrix = handle["X"] if layer == "X" else handle["layers"][layer]
+        return consume(features, barcodes, arrays.entries(matrix, len(barcodes), len(features)))

@@ -100,18 +100,31 @@ def read(paths, assembly, consume):
     raise ValueError("provide matrix, barcodes and features together or a single matrix_h5")
 
 
-def coordinates(dims, entries):
+def coordinates(dims, entries, *, ordered=False):
     nf, nb, size = dims
-    # Bit sets detect repeated coordinates even for unsorted MEX, with one bit per cell.
-    seen = [0] * nf
+    # CSC exports need only one column's worth of state. Unordered MEX uses sparse pages.
+    last = -1
+    seen = set() if ordered else {}
     n = 0
     for i, j, count in entries:
         if not (0 <= i < nf and 0 <= j < nb and 0 <= count < 2**63):
             raise ValueError("invalid expression matrix index or UMI count")
-        bit = 1 << j
-        if seen[i] & bit:
-            raise ValueError("duplicate expression matrix coordinate")
-        seen[i] |= bit
+        if ordered:
+            if j < last:
+                raise ValueError("unsorted CSC coordinates")
+            if j != last:
+                last = j
+                seen.clear()
+            if i in seen:
+                raise ValueError("duplicate expression matrix coordinate")
+            seen.add(i)
+        else:
+            page, offset = divmod(j * nf + i, 4096)
+            bit = 1 << offset
+            old = seen.get(page, 0)
+            if old & bit:
+                raise ValueError("duplicate expression matrix coordinate")
+            seen[page] = old | bit
         n += 1
         yield i, j, count
     if n != size:

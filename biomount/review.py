@@ -24,6 +24,8 @@ LABELS = {"rna.qc": "样本与细胞质控", "rna.expression": "供体表达计�
           "rna.mapping": "基因标识映射", "rna.design": "供体与比较设计", "rna.differential": "差异表达",
           "rna.gene_sets": "通路成员", "rna.background": "富集背景", "rna.enrichment": "通路富集", "rna.gsea": "预排序 GSEA",
           "rna.selection": "基因筛选条件", "rna.reference": "RNA 参考注释", "rna.pipeline_version": "定量流程版本",
+          "rna.derivation": "通路来源与派生规则", "rna.sensitivity": "方法与供体敏感性",
+          "rna.interactions": "条件和细胞类型交互", "rna.interaction_gsea": "交互效应通路富集",
           "clinvar.classification": "临床分类", "clinvar.review_status": "审核星级",
           "clinvar.membership": "收录状态", "clinvar.gene_counts": "基因计数",
           "gnomad.af": "等位基因频率", "gnomad.af.context": "频率判定依据", "literature.retraction": "撤稿标记",

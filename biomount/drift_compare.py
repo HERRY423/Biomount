@@ -488,6 +488,7 @@ def transcriptome(pair):
     """Keep incompatible measurement contexts separate from changed pathway inputs."""
     from .drift_schema import RNA_FIELDS
     a, b = pair.left.data, pair.right.data
+    statistical = {"differential", "enrichment", "gsea", "sensitivity", "interactions", "interaction_gsea"}
     different = {k for k in RNA_FIELDS if a.get(k) != b.get(k)}
     for name in RNA_FIELDS:
         rule = "rna." + name
@@ -495,25 +496,34 @@ def transcriptome(pair):
         if old is None and new is None:
             continue
         blocked = None
-        if name in ("qc", "expression", "differential", "enrichment", "gsea"):
+        if name in statistical | {"qc", "expression"}:
             if different & {"assay", "reference", "pipeline_version"}:
                 blocked = "different RNA assay, annotation reference or processing pipeline"
             elif name != "qc" and different & {"cell_types"}:
                 blocked = "different cell vocabulary or assignments"
-        if name in ("differential", "enrichment", "gsea"):
-            if "design" in different:
+        if name in statistical:
+            if "design" in different or (name == "sensitivity" and any(
+                    (old or {}).get(k) != (new or {}).get(k) for k in ("settings", "designs"))):
                 blocked = "different RNA contrast or test design"
+            elif name in ("interactions", "interaction_gsea") and (
+                    a.get("interactions", {}).get("pairs") != b.get("interactions", {}).get("pairs")
+                    or (old or {}).get("settings") != (new or {}).get("settings")):
+                blocked = "different RNA interaction design"
             elif any(not (r.get(name) or {}).get("tested") for r in (a, b)):
                 blocked = "no testable observations in one or both studies"
+            elif name in ("interactions", "interaction_gsea", "sensitivity") and (
+                    {k for k, v in old["groups"].items() if v["tested"]} !=
+                    {k for k, v in new["groups"].items() if v["tested"]}):
+                blocked = "RNA comparison coverage differs between groups"
             elif a["differential"]["groups"].keys() != b["differential"]["groups"].keys() or any(
                     a["differential"]["groups"][k]["status"] != b["differential"]["groups"][k]["status"]
                     for k in a["differential"]["groups"]):
                 blocked = "RNA comparison coverage differs between groups"
-        if name in ("derivation", "gene_sets", "enrichment", "gsea", "background", "selection") and any(
+        if name in ("derivation", "gene_sets", "enrichment", "gsea", "interaction_gsea", "background", "selection") and any(
                 r.get("derivation", {}).get("status") == "blocked" for r in (a, b)):
             blocked = "pathway source update unresolved"
         if blocked and old is not None and new is not None:
-            coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in ("differential", "enrichment", "gsea") else {}
+            coverage = coverage_change(bool(old.get("tested")), bool(new.get("tested"))) if name in statistical else {}
             pair.emit(rule, rule, old, new, status="NOT_COMPARABLE", reason=blocked, **coverage)
         else:
             field(pair, rule, rule, old, new, status="IDENTITY_CHANGED" if name in ("assay", "reference") else "CHANGED")

@@ -248,6 +248,10 @@ class Snapshot(FrozenResources):
                 required = views
                 if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
                     required = rna_analysis.LEGACY_VIEWS
+                if kind == "transcriptome":
+                    for k, extra in rna_analysis.OPTIONAL.items():
+                        if k in value:
+                            required = {**required, **extra}
                 if kind == "transcriptome" and "derivation" in value:
                     from .local import pathways
                     required = {**required, **pathways.VIEWS}

@@ -84,9 +84,13 @@ ROW_FIELDS = {
     "scrna_composition": ("results", object_schema(donor_id=STRING, condition=STRING, cell_type=STRING, status=STRING,
                                                   retained_units=INTEGER, cell_fraction=NULLABLE_NUMBER)),
     "rna_differential": ("results", object_schema(feature_id=STRING, symbol=STRING, cell_type=STRING, status=STRING,
+                                                 comparison=STRING, other_cell_type=STRING, engine=STRING, omitted_donor=STRING,
+                                                 delta_delta_log2_cpm=NULLABLE_NUMBER, effect=NULLABLE_NUMBER,
+                                                 primary_q=NULLABLE_NUMBER, passes=NULLABLE_NUMBER, tested=INTEGER,
                                                  delta_log2_cpm=NULLABLE_NUMBER, log2_fold_change=NULLABLE_NUMBER,
                                                  statistic=NULLABLE_NUMBER, p_value=NULLABLE_NUMBER, q_value=NULLABLE_NUMBER)),
     "pathway_enrichment": ("results", object_schema(pathway=STRING, cell_type=STRING, direction=NULLABLE_STRING, status=STRING,
+                                                   comparison=STRING, other_cell_type=STRING,
                                                    es=NULLABLE_NUMBER, nes=NULLABLE_NUMBER, leading_edge=NULLABLE_STRING,
                                                    hits=INTEGER, universe_size=INTEGER, q_value=NULLABLE_NUMBER)),
     **{k: ("results", object_schema(barcode=STRING, region_id=NULLABLE_STRING, x=INTEGER, y=INTEGER,
@@ -216,6 +220,8 @@ def compact(name, value, provenance, project):
         summary["contrast"]["engine"] = value["design"].get("engine", "permutation")
         if name == "pathway_enrichment":
             summary["method"] = value["method"]
+        elif "analysis" in value:
+            summary["analysis"] = value["analysis"]
     if name == "rna_qc" and project and value["study"] in project.transcriptomes:
         steps.append({"uri": project.prefix + "transcriptome/" + value["study"] + "/summary.md"})
     if name == "spatial_qc":

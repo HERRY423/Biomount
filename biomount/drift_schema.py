@@ -8,7 +8,8 @@ RNA_FIELDS = {"assay": "identity", "reference": "identity", "pipeline_version": 
               "mapping": "annotation", "qc": "count", "expression": "expression", "design": "identity",
               "differential": "expression", "gene_sets": "membership", "background": "membership",
               "selection": "annotation", "enrichment": "enrichment", "gsea": "enrichment",
-              "derivation": "annotation"}
+              "derivation": "annotation", "sensitivity": "expression",
+              "interactions": "expression", "interaction_gsea": "enrichment"}
 
 # Rule ID -> evidence axis, source, and default materiality when the rule matches.
 RULES = {

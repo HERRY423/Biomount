@@ -170,7 +170,12 @@ def _source_filename(name):
     return "source.fa" if name in REFERENCES else "source.tsv"
 
 
-def _build(name, raw, index, *, complete_release=False):
+def _build(name, raw, index, *, complete_release=False, index_format=None):
+    if name == "rna-studies" and index_format:
+        from . import rna_index
+        if index_format != rna_index.FORMAT:
+            raise ValueError("unsupported RNA index format")
+        return rna_index.build(raw, index)
     if name in PATHWAY_DATASETS and name != "reactome":
         from .pathways import build
         return build(name, raw, index)
@@ -334,7 +339,8 @@ def verify(dataset, rebuild=True):
     if rebuild:
         with tempfile.TemporaryDirectory() as tmp:
             index = Path(tmp) / "index.sqlite"
-            _build(meta["dataset"], source, index, complete_release=meta.get("complete_release", False))
+            _build(meta["dataset"], source, index, complete_release=meta.get("complete_release", False),
+                   index_format=meta["index"].get("format"))
             if _hash(index) != meta["index"]["sha256"]:
                 raise ValueError(f"{meta['dataset']} {meta['release']}: index rebuild digest mismatch")
 
@@ -360,13 +366,17 @@ def _install(name, release, source, url, expected, downloaded, complete_release=
         if expected and digest != "sha256:" + expected.removeprefix("sha256:").lower():
             raise ValueError("input SHA-256 does not match the expected digest")
         index = stage / "index.sqlite"
-        _build(name, raw, index, complete_release=complete_release)
+        from . import rna_index
+        index_format = rna_index.FORMAT if name == "rna-studies" else None
+        _build(name, raw, index, complete_release=complete_release, index_format=index_format)
         with closing(sqlite3.connect(index)) as db:
             table = "contigs" if name in REFERENCES else "variants" if name == "clinvar-variants" else "records"
             count = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         meta = {"records": count, "dataset": name, "release": release, "source_url": url, "files": {filename: digest},
                 "index": {"sha256": _hash(index), "builder": "biomount " + __version__, "sqlite": sqlite3.sqlite_version},
                 "terms": usage_notices({PROVIDERS[name]}), "installed_at": datetime.now(timezone.utc).isoformat()}
+        if index_format:
+            meta["index"]["format"] = index_format
         if name == "clinvar-variants" or name in PATHWAY_DATASETS:
             meta["complete_release"] = complete_release
         if downloaded:

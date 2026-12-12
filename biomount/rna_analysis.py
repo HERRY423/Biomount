@@ -1,13 +1,11 @@
 """Canonical, human-readable views of one RNA study. Tables also serve the read-only MCP tools."""
 
 from collections import Counter, defaultdict
-from contextlib import closing
 from copy import deepcopy
 from itertools import groupby
 import hashlib
 import io
 from importlib import resources
-import json
 
 from . import execution, rna_gsea, rna_stats, rna_plots
 from .local.projections import _digest
@@ -17,6 +15,10 @@ LEGACY_VIEWS = {"summary.md": "text/markdown", **{k + ".svg": "image/svg+xml" fo
          **{k + ".tsv": TSV for k in ("samples", "cells", "libraries", "features", "counts", "differential",
                                        "background", "gene_sets", "enrichment")}}
 VIEWS = {**LEGACY_VIEWS, "gsea.tsv": TSV, "ranks.tsv": TSV, "gsea.svg": "image/svg+xml"}
+SENSITIVITY = {k: TSV for k in ("methods.tsv", "leave-one-out.tsv", "stability.tsv")}
+INTERACTION = {"interactions.tsv": TSV}
+INTERACTION_GSEA = {"interaction-gsea.tsv": TSV, "interaction-ranks.tsv": TSV}
+OPTIONAL = {"sensitivity": SENSITIVITY, "interactions": INTERACTION, "interaction_gsea": INTERACTION_GSEA}
 CELL = ["barcode", "sample_id", "donor_id", "condition", "cell_type", "total_counts", "detected_genes", "mt_fraction", "status"]
 LIBRARY = ["library_id", "donor_id", "condition", "cell_type", "input_units", "retained_units", "cell_fraction",
            "total_counts", "detected_genes", "status"]
@@ -66,9 +68,10 @@ class Reuse:
         unchanged = {r["pathway"] for r in _rows(self.tables["gene_sets.tsv"])
                      if r["pathway"] in gene_sets and set(r["member_ids"].split(";")) == gene_sets[r["pathway"]]}
         cache = {}
-        for r in _rows(self.tables[kind + ".tsv"]):
-            if r["cell_type"] == cell and r["pathway"] in unchanged:
-                key = r["pathway"] if kind == "gsea" else (r["pathway"], r["direction"])
+        group_key = "comparison" if kind == "interaction_gsea" else "cell_type"
+        for r in _rows(self.tables[kind.replace("_", "-") + ".tsv"]):
+            if r[group_key] == cell and r["pathway"] in unchanged:
+                key = r["pathway"] if kind != "enrichment" else (r["pathway"], r["direction"])
                 if key in cache:
                     raise ValueError("ambiguous cached pathway hypothesis")
                 cache[key] = _typed(r)
@@ -76,12 +79,8 @@ class Reuse:
         return cache
 
     def select(self, key):
-        with closing(self.dataset.connect()) as db:
-            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
-        self.old = json.loads(row[0]) if row else {}
-        self.tables = self.old.pop("_tables", {})
-        if self.old.get("tables_sha256", {}) != {k: _sha(v) for k, v in self.tables.items()}:
-            raise ValueError("invalid cached RNA tables")
+        from .local.projections import lookup
+        self.old, self.tables = lookup(self.dataset, key, "RNA") or ({}, {})
 
     def get(self, kind, cell, fingerprint):
         from .rna_tools import _rows, _typed
@@ -262,6 +261,9 @@ def recompute_pathways(record, tables, gene_sets, cache):
     if pathway.ora.keys() != groups.keys():
         raise ValueError("missing differential group for pathway refresh")
     pathway.write(tables)
+    if "interaction_gsea" in record:
+        from . import rna_interaction
+        rna_interaction.pathways(record, tables, allowed, gene_sets, cache)
 
 
 def finish(record, tables):
@@ -284,6 +286,10 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
                             "libraries_sha256": _sha(tables["libraries.tsv"]), "counts_sha256": _sha(tables["counts.tsv"])}
     summaries, plots = {}, []
     pathway = _Pathways(record, allowed, gene_sets, reuse)
+    sensitivity = None
+    if "sensitivity" in record:
+        from .rna_sensitivity import Sensitivity
+        sensitivity = Sensitivity(record, features, reuse)
     diff = io.StringIO()
     diff.write("\t".join(DIFF) + "\n")
     if record["design"]:
@@ -306,11 +312,20 @@ def materialize(record, samples, cells, qc, features, mt_genes, counts, allowed,
             if summary["tested"] and len(plots) < 6:
                 plots.append(rna_plots.effects(cell_type, rows, record["design"]))
             pathway.add(cell_type, summary, rows)
+            if sensitivity:
+                sensitivity.add(cell_type, group, summary, rows)
         record["differential"] = {"groups": summaries, "results_sha256": _sha(diff.getvalue()),
                                   "tested": sum(r["tested"] for r in summaries.values())}
     tables["differential.tsv"] = diff.getvalue()
     tables["differential.svg"] = rna_plots.differential(plots, summaries)
     pathway.write(tables)
+    if sensitivity:
+        sensitivity.write(tables)
+    if "interactions" in record:
+        from . import rna_interaction
+        rna_interaction.analyze(record, groups, features, tables, reuse)
+        if "interaction_gsea" in record:
+            rna_interaction.pathways(record, tables, allowed, gene_sets, reuse)
     return finish(record, tables)[1]
 
 
@@ -368,6 +383,36 @@ def _summary(r):
         if g.get("incomplete_pairs"):
             lines += [f'- {_md(key)} 有 {g["incomplete_pairs"]} 名供体仅一侧达到覆盖要求，未纳入配对检验。']
     lines += ["", "![效应量与校正后的显著性](differential.svg)", ""]
+    if "sensitivity" in r:
+        options = r["sensitivity"]["settings"]
+        lines += ["## 方法与供体敏感性", "",
+                  f'采用 {_md(options["methods"])}，每种方法与每次拟合分别做组内 BH 校正，'
+                  f'判定阈值为 q ≤ {options["max_q"]}。不同效应尺度只比较方向，未检验不视为阴性。', "",
+                  "[完整拟合](methods.tsv) · [逐基因稳定性](stability.tsv)", ""]
+        if options["leave_one_donor_out"]:
+            lines += ["[逐次去掉一名供体](leave-one-out.tsv)，配对设计同时移除两侧。", ""]
+        lines += ["| 分组 | 完整数据共同参检 | 各方法均过线 | 其中全程参检 | 其中方向稳定 | 其中始终过线 |",
+                  "|---|---:|---:|---:|---:|---:|"]
+        for cell, g in r["sensitivity"]["groups"].items():
+            lines += [f'| {_md(cell)} | {g["common_tested"]} | {g["shared_significant"]} | {g["shared_all_tested"]} | '
+                      f'{g["shared_direction_retained"]} | {g["shared_significance_retained"]} |']
+        lines.append("")
+    if "interactions" in r:
+        info = r["interactions"]
+        lines += ["## 条件与细胞类型交互", "",
+                  "对同一供体同一条件的两类细胞计算 log₂(1 + CPM) 差值，再比较条件。"
+                  "置换以供体为单位，所有预设比较和受检基因共同做 BH 校正。", "",
+                  "[差中之差、标准误与检验](interactions.tsv)", "",
+                  "| 比较 | 左侧 | 右侧 | 分子组供体 | 分母组供体 | 受检基因 | 状态 |",
+                  "|---|---|---|---:|---:|---:|---|"]
+        for name, (left, right) in info["pairs"].items():
+            g = info["groups"][name]
+            lines.append(f'| {_md(name)} | {_md(left)} | {_md(right)} | {g["n_numerator"]} | '
+                         f'{g["n_denominator"]} | {g["tested"]} | {_md(g["status"])} |')
+        lines.append("")
+        if "interaction_gsea" in r:
+            lines += ["用[交互效应排序](interaction-ranks.tsv)做[预排序通路分析](interaction-gsea.tsv)，"
+                      "对所有比较和受检通路联合做 BH 校正。此处检验基因集富集，零分布按基因集大小匹配。", ""]
     if "gene_sets" in r:
         params = r["selection"]
         lines += [f'## {_md(r["gene_sets"]["name"])} · {_md(r["gene_sets"]["release"])}', "",

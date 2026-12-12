@@ -7,7 +7,7 @@ import math
 import operator
 import re
 
-from . import execution, rna_analysis, rna_gsea, spatial_analysis as spatial
+from . import execution, rna_analysis, rna_gsea, rna_interaction, rna_sensitivity, spatial_analysis as spatial
 from .projects import json_bytes
 
 
@@ -15,6 +15,9 @@ TABLES = {
     "rna.differential": ("differential.tsv", rna_analysis.DIFF, ("cell_type", "feature_id")),
     "rna.gsea": ("gsea.tsv", rna_gsea.FIELDS, ("cell_type", "pathway")),
     "rna.enrichment": ("enrichment.tsv", rna_analysis.ORA, ("cell_type", "pathway", "direction")),
+    "rna.sensitivity": ("stability.tsv", rna_sensitivity.STABILITY, ("cell_type", "feature_id")),
+    "rna.interactions": ("interactions.tsv", rna_interaction.FIELDS, ("comparison", "feature_id")),
+    "rna.interaction_gsea": ("interaction-gsea.tsv", rna_interaction.PATHWAYS, ("comparison", "pathway")),
     "spatial.expression": ("genes.tsv", [*spatial.GENE, *spatial.MORAN], ("feature_id",)),
     "spatial.regional_expression": ("expression.tsv", ["region_id", *spatial.GENE], ("region_id", "feature_id")),
 }
@@ -99,19 +102,22 @@ def _context(snapshot, path, record, field, key):
             names.append("regions")
         return [record.get(n) for n in names]
     kind = field[4:]
-    cell = key["cell_type"]
-    group = record["differential"]["groups"][cell]
+    pair = "comparison" in key
+    cell = key["comparison"] if pair else key["cell_type"]
+    group = record["interactions" if pair else "differential"]["groups"][cell]
     context = [record["study_identity"], record["reference"], record["assay"], record["design"],
                group["inputs_sha256"], record["mapping"]]
-    if kind == "differential":
+    if kind == "sensitivity":
+        return [*context, record[kind]["groups"][cell]["inputs_sha256"]]
+    if kind in ("differential", "interactions"):
         return context
     matches = [r["member_ids"] for r in _read(snapshot, path, record, "gene_sets.tsv", ["pathway", "member_ids"])
                if r["pathway"] == key["pathway"]]
     if len(matches) != 1 or not matches[0]:
         raise ValueError("missing or ambiguous pathway")
     context.extend([record["gene_sets"]["name"], sorted(matches[0].split(";"))])
-    if kind == "gsea":
-        context.extend([record["gsea"]["settings"], record["gsea"]["groups"][cell]["ranks_sha256"]])
+    if kind in ("gsea", "interaction_gsea"):
+        context.extend([record[kind]["settings"], record[kind]["groups"][cell]["ranks_sha256"]])
     else:
         fields = ["cell_type", "gene_id", "eligible", "selected_direction"]
         context.extend([{k: v for k, v in record["selection"].items() if k != "selected_sha256"},
@@ -142,13 +148,14 @@ def resolve(snapshot, path, record, chosen):
         if target is None and execution.digest(dict(zip(keys, identify))) == chosen["row_sha256"]:
             target = dict(zip(keys, identify))
         if is_rna:
-            cell = raw["cell_type"]
+            cell = raw[keys[0]]
             counts[cell] += 1
             if raw["status"] == "tested":
-                p, q = float(raw["p_value"]), float(raw["q_value"])
-                if not (0 <= p <= 1 and 0 <= q <= 1):
-                    raise ValueError("invalid probability in tested family")
                 tested[cell] += 1
+            if raw["status"] == "tested" and field != "rna.sensitivity":
+                p, q = float(raw["p_value"]), float(raw["q_value"])
+                if not (0 <= p <= q <= 1):
+                    raise ValueError("invalid probability in tested family")
                 family[identify] = p
         if target and all(target[k] == raw[k] for k in keys):
             selected, key = _typed(raw, is_rna), target
@@ -156,14 +163,16 @@ def resolve(snapshot, path, record, chosen):
         raise ValueError("selected row missing from the table")
     if is_rna:
         info = record[field[4:]]
-        expected = (record["expression"]["features"] if field == "rna.differential" else
+        expected = (record["expression"]["features"] if "feature_id" in keys else
                     record["gene_sets"]["count"] * (2 if field == "rna.enrichment" else 1))
         if (counts.keys() != info["groups"].keys() or sum(tested.values()) != info["tested"]
                 or any(counts[c] != expected or tested[c] != g["tested"] for c, g in info["groups"].items())):
             raise ValueError("incomplete scientific table or statistical family")
     column = chosen["column"]
     context = _context(snapshot, path, record, field, key)
-    family = sorted((k, v) for k, v in family.items() if k[0] == key.get("cell_type"))
+    family = sorted((k, v) for k, v in family.items() if "comparison" in key or k[0] == key.get("cell_type"))
+    if field == "rna.sensitivity":
+        family = [fit["results_sha256"] for fit in info["groups"][key["cell_type"]]["fits"]]
     evidence = {"table": name, "table_sha256": record["tables_sha256"][name],
                 "schema_sha256": execution.digest(fields), "row_sha256": execution.digest(selected),
                 "context_sha256": execution.digest(context), "family_sha256": execution.digest(family),

@@ -205,6 +205,7 @@ def refresh(record, tables, versions, *, accept=False):
             if _source(load(name, tag)) != recipe["sources"][name]:
                 raise ValueError("same release tag now identifies different pathway data")
         return record, tables
+    tables = dict(tables)
     try:
         if None in tags.values():
             raise Unresolved("missing active pathway source")

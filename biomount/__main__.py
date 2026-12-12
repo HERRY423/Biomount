@@ -75,6 +75,8 @@ def _parse_tool_args(argv: list[str], schema: dict) -> dict:
                 value = argv[i]
         if kind == "integer":
             out[name] = int(value)
+        elif kind == "array":
+            out[name] = json.loads(value)
         elif kind == "boolean":
             out[name] = value.lower() in ("1", "true", "yes")
         else:

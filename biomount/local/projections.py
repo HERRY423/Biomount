@@ -82,16 +82,26 @@ def unpack(value, kind):
     return value, tables
 
 
+def lookup(ds, key, kind):
+    from . import rna_index
+    with closing(ds.connect()) as db:
+        row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
+    if not row:
+        return None
+    value = json.loads(row[0])
+    if ds.meta["index"].get("format") == rna_index.FORMAT:
+        return value, rna_index.Tables(ds, value)
+    return unpack(value, kind)
+
+
 def read(dataset, key, assembly, kind, *, transform=None):
     ds = selected(dataset, local_only=True)
     if ds:
-        with closing(ds.connect()) as db:
-            row = db.execute("SELECT data FROM records WHERE id=?", (key,)).fetchone()
+        row = lookup(ds, key, kind)
         if row:
-            value = json.loads(row[0])
+            value, tables = row
             if value["reference"]["assembly"] != assembly:
                 raise ValueError(f"{kind} reference differs from project assembly")
-            value, tables = unpack(value, kind)
             if transform:
                 value, tables = transform(value, tables)
             ds.record(value)

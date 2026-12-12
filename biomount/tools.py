@@ -1532,6 +1532,11 @@ def validate_local(tool, args):
         if spec["type"] == "integer":
             if type(value) is not int or not spec["minimum"] <= value <= spec["maximum"]:
                 raise ToolInputError(f"invalid --{name} range")
+        elif spec["type"] == "array":
+            if (not isinstance(value, list) or not spec["minItems"] <= len(value) <= spec["maxItems"]
+                    or not all(isinstance(v, str) and v.strip() and v.isprintable() for v in value)
+                    or len(set(value)) != len(value)):
+                raise ToolInputError(f"invalid --{name} list")
         elif not isinstance(value, str) or not value.strip() or not value.isprintable():
             raise ToolInputError(f"invalid --{name} value")
         if "enum" in spec and value not in spec["enum"]:
@@ -1561,7 +1566,9 @@ _spatial("spatial_autocorrelation", "Descriptive global Moran's I on log1p(CP10K
 STUDY = {"study": {"type": "string", "description": "Local RNA study ID."}, "build": BUILD}
 RNA_ROWS = {**STUDY, **PAGE, "cell_type": {"type": "string"}, "offset": {**PAGE["offset"], "maximum": 2**53 - 1}}
 DONOR = {"donor_id": {"type": "string"}, "condition": {"type": "string"}}
-RNA_GENE = {"gene": {"type": "string", "description": "Feature ID or unique symbol."}}
+RNA_GENE = {"gene": {"type": "string", "description": "Feature ID or unique symbol."},
+            "genes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 256,
+                      "uniqueItems": True, "description": "Feature IDs or unique symbols, returned in table order."}}
 
 
 def _rna(name, desc, props):
@@ -1578,8 +1585,11 @@ _rna("scrna_cells", "Annotated barcodes, counts, detected genes, mitochondrial f
      {**RNA_ROWS, **DONOR, "barcode": {"type": "string"}, "sample_id": {"type": "string"}})
 _rna("scrna_composition", "Cell fractions and pseudobulk coverage per donor and condition, including missing types.",
      {**RNA_ROWS, **DONOR})
-_rna("rna_differential", "Donor DESeq2, edgeR or log-CPM permutation results, BH by cell type. Includes untested rows.",
-     {**RNA_ROWS, **RNA_GENE})
-_rna("pathway_enrichment", "Directional ORA (default) or preranked GSEA with leading edges. BH per cell type.",
-     {**RNA_ROWS, "method": {"type": "string", "enum": ["ora", "gsea"]},
+_rna("rna_differential", "Donor models, method sensitivity, donor omissions and cell-type interactions. Includes untested rows.",
+     {**RNA_ROWS, **RNA_GENE, "comparison": {"type": "string"}, "omitted_donor": {"type": "string"},
+      "analysis": {"type": "string", "enum": ["primary", "methods", "leave-one-out", "stability", "interactions"]},
+      "engine": {"type": "string", "enum": ["permutation", "DESeq2", "edgeR"]}})
+_rna("pathway_enrichment", "Directional ORA or preranked GSEA within cell types, or GSEA ranked by interaction effects.",
+     {**RNA_ROWS, "method": {"type": "string", "enum": ["ora", "gsea", "interaction-gsea"]},
+      "comparison": {"type": "string"},
       "pathway": {"type": "string"}, "direction": {"type": "string", "enum": ["up", "down"]}})

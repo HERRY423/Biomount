@@ -102,7 +102,7 @@ def _pathway(snapshot, path, record, field, cell, name):
             "rows": sorted(rows, key=lambda r: r["direction"] or "")}
 
 
-RNA_GROUPS = ("rna.differential", "rna.enrichment", "rna.gsea")
+RNA_GROUPS = ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity")
 GROUP_GAPS = ("RNA comparison coverage differs between groups", "different cell vocabulary or assignments")
 
 
@@ -173,7 +173,7 @@ class Comparison:
             raise ValueError("pathway requires a cell type and an RNA pathway field")
         if "cell_type" in dep:
             if (not isinstance(dep["cell_type"], str) or not dep["cell_type"] or
-                    dep["field"] not in ("rna.differential", "rna.enrichment", "rna.gsea") or
+                    dep["field"] not in ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity") or
                     dep.keys() & {"pointer", "stratum", "claim", "material_only"}):
                 raise ValueError("select a cell type on a single RNA result field and study")
             cell = dep["cell_type"].replace("~", "~0").replace("/", "~1")
@@ -280,7 +280,7 @@ class Comparison:
         if now is None:
             return {**result, "reason": "current evidence unavailable"}
         result["current_record"] = ref
-        if dep["field"] in ("rna.gene_sets", "rna.gsea", "rna.enrichment"):
+        if dep["field"] in ("rna.gene_sets", "rna.gsea", "rna.enrichment", "rna.interaction_gsea"):
             from .local import PATHWAY_DATASETS
             versions = [s.manifest.get("release_lock", {}).get("datasets", {}) for s in (self.baseline, self.current)]
             if any(versions[0].get(k) != versions[1].get(k) for k in PATHWAY_DATASETS):
@@ -330,7 +330,7 @@ class Comparison:
                     result["pointer"] = current_pointer
                 else:
                     old, new = pointer_pair(before, after, pointer)
-                    if (dep["field"] in ("rna.differential", "rna.enrichment", "rna.gsea")
+                    if (dep["field"] in ("rna.differential", "rna.enrichment", "rna.gsea", "rna.sensitivity")
                             and re.fullmatch(r"/[^/]+/groups/[^/]+", pointer)):
                         if any(not isinstance(g, dict) or not g.get("tested") or not g.get("inputs_sha256")
                                or not g.get("results_sha256") for g in (old, new)):

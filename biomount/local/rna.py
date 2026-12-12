@@ -126,11 +126,15 @@ def _matrix(paths, assembly, columns, qc):
     def visit(fn):
         if "counts" in paths:
             return _tsv_counts(paths["counts"], fn)
+        if "h5ad" in paths:
+            from . import rna_objects
+            return rna_objects.visit(paths, fn)
 
         def sparse(features, barcodes, dims, entries):
             if len(dims) != 3 or dims[:2] != (len(features), len(barcodes)) or not 0 <= dims[2] <= dims[0] * dims[1]:
                 raise ValueError("matrix dimensions must match features and barcodes")
-            return fn(features, barcodes, tenx.coordinates(dims, entries))
+            ordered = "seurat_rds" in paths or "matrix_h5" in paths
+            return fn(features, barcodes, tenx.coordinates(dims, entries, ordered=ordered))
         return tenx.read(paths, assembly, sparse)
 
     def measure(features, barcodes, entries):
@@ -214,7 +218,7 @@ def project(spec, root, *, reuse=None):
     from . import rna_objects
     _fields(spec, ("format", "id", "study_identity", "reference", "assay", "pipeline_version", "files"),
             ("contrast", "qc", "mapping", "cell_vocabulary", "gene_sets", "selection", "object", "gsea",
-             "pathway_recipe"))
+             "pathway_recipe", "sensitivity", "interactions"))
     if spec["format"] != FORMAT or spec["assay"] not in ("bulk", "single-cell"):
         raise ValueError(f"expected {FORMAT} with a bulk or single-cell assay")
     single = spec["assay"] == "single-cell"
@@ -275,11 +279,17 @@ def _analyze(spec, record, paths, single, reuse):
         reference["gtf_sha256"] = h.hexdigest()
     samples = _metadata(paths["samples"], ["sample_id", "donor_id", "condition"], "batch")
     record["design"] = _design(spec.get("contrast"), samples)
+    if "sensitivity" in spec:
+        from ..rna_sensitivity import configure
+        configure(spec, record, samples)
     if record["design"] is None and "selection" in record:
         raise ValueError("pathway analysis requires an explicit contrast")
     if "gsea" in spec:
         from ..rna_gsea import settings
         record["gsea"] = {"settings": settings(spec["gsea"], record["design"].get("engine", "permutation"))}
+    if "interactions" in spec:
+        from ..rna_interaction import configure
+        configure(spec["interactions"], record)
     if single:
         record["cell_types"] = _labels(spec["cell_vocabulary"], "name", "release")
         cells = _metadata(paths["cells"], ["barcode", "sample_id", "cell_type"])
