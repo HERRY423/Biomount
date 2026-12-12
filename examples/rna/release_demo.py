@@ -189,8 +189,12 @@ def prepare(work):
     cli("data", "refresh-rna", "--from", "a", "--release", "b", "--source-url", URL + "rna")
     cli("data", "use", "rna-studies", "a")
     cli("data", "use", "reactome", "a")
-    gap(root)
-    reuse = cli("data", "import-rna", "--release", "gap", *study, "--reuse", "a")["reuse"]
+    # Leave the original input bytes intact so the registered analysis can also be rebuilt from scratch.
+    altered = work / "coverage-gap"
+    shutil.copytree(root, altered)
+    gap(altered)
+    reuse = cli("data", "import-rna", "--release", "gap", "--input", altered / "study.json",
+                "--source-url", URL + "rna", "--reuse", "a")["reuse"]
     cli("data", "use", "rna-studies", "a")
     result = cli("impact", "verify", "--name", "release")
     events = result["events"]

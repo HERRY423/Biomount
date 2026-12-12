@@ -159,6 +159,9 @@ def check_spatial(mount, env):
     assert json.loads(call("qc"))["expression"]["tissue_qc"]["missing"] == 1
     assert json.loads(call("spots", "--gene", "MBP", "--limit", "2"))["next_offset"] == 2
     assert json.loads(call("neighbors", "--barcode", "C"))["count"] == 3
+    point = json.loads(call("neighbors", "--barcode", "A", "--coordinates", "registered"))
+    assert point["units"] == "micrometer" and point["results"][0]["distance"] == 30
+    assert (root / "coordinates.tsv").read_text().splitlines()[1] == "A\t100\t50\t30.25\t-12.875"
     tsv = call("expression", "--gene", "MBP", "--group", "region", "--format", "tsv")
     rows = list(csv.DictReader(tsv.splitlines(), delimiter="\t"))
     assert [r["gene_umi"] for r in rows] == ["0", "16", "0"]
@@ -184,6 +187,13 @@ def check_rna(mount, env):
     assert json.loads(call("scrna_cells", "--barcode", "bad01"))["results"][0]["status"] == "high_mt"
     assert json.loads(call("scrna_composition", "--limit", "1"))["total_matches"] == 20
     assert json.loads(call("rna_differential", "--cell_type", "Alpha", "--gene", "f01"))["results"][0]["p_value"] == 2/252
+    panel = json.loads(call("rna_differential", "--cell_type", "Alpha", "--analysis", "stability",
+                            "--genes", '["f01","SYN02"]'))
+    assert {r["feature_id"] for r in panel["results"]} == {"f01", "f02"}
+    pair = json.loads(call("rna_differential", "--analysis", "interactions", "--comparison", "a-b", "--gene", "f01"))
+    assert pair["results"][0]["status"] == "tested"
+    pathways = json.loads(call("pathway_enrichment", "--method", "interaction-gsea", "--comparison", "a-b"))
+    assert {r["comparison"] for r in pathways["results"]} == {"a-b"}
     tsv = call("pathway_enrichment", "--cell_type", "Alpha", "--pathway", "module-one", "--direction", "up", "--format", "tsv")
     row, = csv.DictReader(tsv.splitlines(), delimiter="\t")
     assert row["hits"] == "3" and row["q_value"] == "0.2"
@@ -223,6 +233,8 @@ def smoke(literature=False, federation=False, workspace_view=False, release_mode
             inputs = shutil.copytree(example, work / "studies")
             spec = json.loads((inputs / "cells-current.json").read_bytes())
             spec["gsea"] = {"min_size": 2, "seed": 17}
+            spec["sensitivity"] = {"leave_one_donor_out": True}
+            spec["interactions"] = {"pairs": [{"id": "a-b", "left": "Alpha", "right": "Beta"}], "gsea": True}
             (inputs / "ranked.json").write_text(json.dumps(spec))
             subprocess.run([*cli, "data", "import-rna", "--input", example / "bulk.json", "--input", inputs / "ranked.json",
                             "--release", "test", "--source-url", "https://example.org/synthetic-rna"], cwd=ROOT, env=env,
@@ -232,7 +244,12 @@ def smoke(literature=False, federation=False, workspace_view=False, release_mode
             env.update(BIOMOUNT_DATA_DIR=str(work / "data"), BIOMOUNT_EGRESS_LEDGER=str(work / "egress.jsonl"))
             cli = [sys.executable, "-m", "biomount", "--mode", "offline"]
             example = ROOT / "examples/spatial-expression"
-            subprocess.run([*cli, "data", "import-spatial", "--input", example / "section.json", "--release", "test",
+            inputs = shutil.copytree(example, work / "section")
+            spec = json.loads((inputs / "section.json").read_bytes())
+            spec["registration"] = {"target": "atlas", "units": "micrometer", "version": "v1",
+                                    "affine": [[0.3, 0, 0.25], [0, -0.5, 12.125], [0, 0, 1]]}
+            (inputs / "registered.json").write_text(json.dumps(spec))
+            subprocess.run([*cli, "data", "import-spatial", "--input", inputs / "registered.json", "--release", "test",
                             "--source-url", "https://example.org/visium"], cwd=ROOT, env=env, check=True,
                            stdout=subprocess.DEVNULL)
             command = [*cli, "mount", str(mount), "--project", str(example / "project.json")]
@@ -249,7 +266,8 @@ def smoke(literature=False, federation=False, workspace_view=False, release_mode
             ident = json.loads((directory / "workspace.json").read_bytes())["workspace_id"]
             command = [sys.executable, "-m", "biomount", "mount", str(mount), "--workspace", str(directory)]
         if impact:
-            setup = [sys.executable, str(ROOT / "examples/rna/impact_demo.py"), "--work", str(work / "impact")]
+            demo = "release_demo.py" if impact == "tracked" else "impact_demo.py"
+            setup = [sys.executable, str(ROOT / "examples/rna" / demo), "--work", str(work / "impact")]
             event = json.loads(subprocess.check_output(setup, cwd=ROOT, env=env))["events"][0]
             directory, ident = Path(event["directory"]), event["impact_id"]
             command = [sys.executable, "-m", "biomount", "mount", str(mount), "--workspace", str(directory)]
@@ -278,12 +296,19 @@ def smoke(literature=False, federation=False, workspace_view=False, release_mode
                     for name in ("impact.json", "claims.tsv", "steps.tsv", "artifacts.tsv", "README.md", "plan.json", "event-drift.json",
                                  "workspace/review/README.md", "workspace/snapshots/current/transcriptome/cells-demo/gsea.tsv"):
                         assert (root / name).read_bytes() == (directory / name).read_bytes()
+                    if impact == "tracked":
+                        for name in ("review/by-claim/figure-2a.md", "review/by-output/figure-2a.svg.md",
+                                     "review/unresolved.tsv", "review/tracking.tsv", "sources/cells-demo/reactome/manifest.json",
+                                     "derivations/cells-demo/membership.diff.tsv", "derivations/cells-demo/statistics.diff.tsv",
+                                     "workspace/snapshots/current/transcriptome/cells-demo/recipe.json"):
+                            assert (root / name).read_bytes() == (directory / name).read_bytes()
+                        assert "adjusted_q_only" in (root / "derivations/cells-demo/statistics.diff.tsv").read_text()
                     assert not (root / "registration.json").exists() and not (mount / "tools").exists()
                     print("Verified activation report, claims, artifacts, plan and nested GSEA evidence through FUSE.")
                     return 0
                 if spatial:
                     check_spatial(mount, env)
-                    print("Verified five local Visium tools, both tool pages and all six section views through FUSE.")
+                    print("Verified five local Visium tools, both tool pages and all seven section views through FUSE.")
                     return 0
                 if workspace_view:
                     root = mount / "resources/bio/workspace" / ident
@@ -363,7 +388,7 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["--rna"]:
         raise SystemExit(smoke(rna=True))
     elif sys.argv[1:] == ["--impact"]:
-        raise SystemExit(smoke(impact=True))
+        raise SystemExit(smoke(impact=True) or smoke(impact="tracked"))
     elif sys.argv[1:] == ["--spatial"]:
         raise SystemExit(smoke(spatial=True))
     elif sys.argv[1:] == ["--release-switch"]:
