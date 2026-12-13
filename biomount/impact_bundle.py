@@ -27,6 +27,8 @@ def _index(result, artifacts, runs, files):
              "已附登记时的外部产物。" if artifacts else "未附外部产物。工作区中的表格与图仍可直接查阅。", "",
              "`biomount impact verify --bundle .` 可离线重放比较和计划。用 `--expect` 核对独立保存的包摘要。"
              "重放不执行外部软件，不重新拟合模型。", ""]
+    if "claim_rules_sha256" in result:
+        lines += ["**包含原始规则、结论标识和研究阈值。请将完整移交包保存在受限环境。**", ""]
     if result["contains_sample_data"]:
         lines += ["**内含样本数据，请限定访问范围。**", ""]
     elif artifacts:
@@ -37,8 +39,13 @@ def _index(result, artifacts, runs, files):
     lines += ["## 版本变化与运行回执", ""]
     for item in result["events"]:
         path = Path(item["directory"]).name
+        scope = "项目和工作流中 " if "evaluation" in item else ""
         lines.append(f'- [第 {item["sequence"]} 次切换](events/{path}/README.md) · {review._md(item["dataset"])}'
-                     f' · {item["affected_claims"]} 条结论和 {item["affected_outputs"]} 个产物待处理')
+                     f' · {scope}{item["affected_claims"]} 条结论和 {item["affected_outputs"]} 个产物待处理')
+        if "evaluation" in item:
+            counts = item["evaluation"]["summary"]
+            pending = sum(v for k, v in counts.items() if k != "still_holds")
+            lines.append(f'  - [另有 {pending} 条研究规则需复核](events/{path}/evaluation/review.tsv)')
         if "tracking" in item:
             lines.append(f'  - [结论与产物索引](events/{path}/review/index.tsv) · '
                          f'[待解决项](events/{path}/review/unresolved.tsv)（{item["unresolved"]} 项）')

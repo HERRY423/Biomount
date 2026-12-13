@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ClinVar 历史核查 · Biomount</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f5;color:#173337;font:15px/1.65 system-ui,sans-serif}main{max-width:1080px;margin:0 auto;padding:28px 22px}
+header,section{background:#fff;border:1px solid #d5e0de;margin-bottom:16px;padding:22px 26px;border-radius:15px}header{background:#103939;color:#fff}
+small{letter-spacing:1.3px;font-weight:700;color:#9de7cc}h1{font-size:clamp(24px,4vw,33px);margin:8px 0}h2{margin:0;font-size:19px}p{margin:7px 0;color:#496468}
+header p{color:#deefea}select{font:inherit;background:white;color:#153138;border-radius:8px;padding:7px 12px;max-width:100%;border:1px solid #9eb7b3}
+.flex{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}#stats{font-size:14px;margin:15px 0}#grid{display:grid;grid-template-columns:44px repeat(12,minmax(30px,1fr));min-width:520px;gap:5px;text-align:center;font:13px/23px ui-monospace,monospace}
+.scroll{overflow:auto;padding:4px}button{font:inherit;cursor:pointer;border-radius:5px;border:0;color:#14322f;background:#e2e8e7;position:relative;min-height:24px}
+button:hover,button[aria-pressed=true]{outline:2px solid #0d3c46;outline-offset:1px}button.high{background:#106b61;color:#fff}button.low{background:#bce1d9}button.other{background:#f3e7cd}
+button.changed:after{content:"";width:7px;height:7px;border-radius:6px;background:#fb772c;border:1px solid white;position:absolute;top:1px;right:2px}
+label{font-weight:600}dl{display:grid;grid-template-columns:minmax(90px,17%) 1fr;margin-bottom:0}dt,dd{margin:0;padding:6px 0;border-top:1px solid #e6eeec}dt{color:#486463}dd{overflow-wrap:anywhere}
+code{font-size:13px;color:#435b60}footer{font-size:13px;color:#50686a;padding:0 6px}.tag{color:#ab430a;font-weight:650}
+</style>
+<main><header><small>BIOMOUNT　/　G3　·　GRCh38</small><h1>ClinVar 的历史记录怎样变化？</h1>
+<p>按档案文件名排布。数字是审核星级。选中任一格，核对该期原文、实际发布日和本机收录时间。</p></header>
+<section><div class="flex"><label for="key">选择 AlleleID</label><select id="key"></select></div>
+<p id="stats"></p><div class="scroll"><div id="grid"></div></div>
+<p>深绿 ≥ 2 星，浅绿 &lt; 2 星，灰色横线表示该期未检出，问号表示多行或星级未知。橙点标记相邻两期可比时的分类变化或跨两星分组。</p></section>
+<section aria-live="polite"><div class="flex"><h2 id="title"></h2><span id="event" class="tag"></span></div><dl id="details"></dl></section>
+<footer>来源为 NCBI ClinVar 的 variant_summary。单格仅代表一次发布观察，文件名月份与发布日期可能不同。缺行不代表撤回。2018 年 5 月以前未使用明确的 VariationID，早期记录不据此推断分类翻转。不同时间点的审核星级变化不能解释为致病性升降。本页只在本机读取内嵌数据。</footer></main>
+<script id="archive" type="application/json">HISTORY_PAYLOAD</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), {dates,samples}=JSON.parse(el("archive").textContent);
+const node=(tag,text)=>{let n=document.createElement(tag);n.textContent=text;return n};
+const events={both:"分类及星级分组改变",classification:"分类改变",review_group:"星级跨过两星界限"};
+const state={observed:"唯一记录",ambiguous:"多行记录，无法唯一确定",missing_record:"未在此期 GRCh38 表中检出"};
+for(const [k,values] of Object.entries(samples)){
+ const row=values.slice().reverse().find(r=>r[1]),op=node("option",k+"　"+(row?row[1]:"未检出"));op.value=k;el("key").append(op)
+}
+if(samples.A33127)el("key").value="A33127";
+let picked=dates.findIndex(d=>d[0]==="2020-06");if(picked<0)picked=dates.length-1;
+function select(i){
+ picked=i;
+ const r=samples[el("key").value][i],d=dates[i];
+ el("grid").querySelectorAll("button").forEach(n=>n.setAttribute("aria-pressed",String(Number(n.dataset.pos)===i)));
+ el("title").textContent=d[0]+" 档案　·　"+state[r[0]];
+ el("event").textContent=events[r[7]]||"";
+ let box=el("details");box.replaceChildren();
+ const local=d[2].slice(0,10)>d[1]?"当日尚未收录":"当日已收录";
+ for(const [k,v] of [["目录发布日期",d[1]],["收录时间",d[2]+"　"+local],["VariationID",r[2]],["分类原文",r[3]],["审核原文",r[5]],["提交者数",r[6]],["原件网址",d[3]],["SHA-256",d[4]]]){
+ box.append(node("dt",k));const val=node("dd","");val.append(node(v.length>60?"code":"span",v||"无可用值"));box.append(val)}
+}
+function show(){
+ const rows=samples[el("key").value],grid=el("grid");grid.replaceChildren();
+ el("stats").textContent=dates.length+" 期　·　"+rows.filter(r=>r[0]==="observed").length+" 期有唯一记录　·　"+rows.filter(r=>r[7]).length+" 次可比条件改变";
+ grid.append(node("span","年份"));for(let m=1;m<=12;m++)grid.append(node("span",m+"月"));
+ let last="",year=1;
+ dates.forEach(([month,day],i)=>{
+  const y=month.slice(0,4),r=rows[i];if(y!==last){last=y;year++;const label=node("span",y);label.style.gridArea=year+" / 1";grid.append(label)}
+  const b=node("button",r[0]==="missing_record"?"–":r[4]||"?");b.dataset.pos=i;
+  b.style.gridArea=year+" / "+(1+Number(month.slice(5)));b.className=(r[0]==="missing_record"?"":!r[4]?"other":Number(r[4])>=2?"high":"low")+(r[7]?" changed":"");
+  b.title=day+" "+(r[3]||state[r[0]])+" "+(r[5]||"");b.setAttribute("aria-label",b.title);b.onclick=()=>select(i);grid.append(b)
+ });select(picked)
+}
+el("key").onchange=show;show();
+</script></html>

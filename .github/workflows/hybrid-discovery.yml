@@ -82,6 +82,14 @@ jobs:
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report"
             cat "$RUNNER_TEMP/public-report/DRIFT.md" >> "$GITHUB_STEP_SUMMARY"
             now=$(jq -er '.current.snapshot_id' "$RUNNER_TEMP/public-report/drift.json")
+            gate=0
+            sudo unshare --net -- "$py" -m biomount --mode offline audit claims \
+              --baseline "$RUNNER_TEMP/$base" --current "$work/monitor/snapshots/$now" \
+              --rules "$CASE/claims.json" --out "$RUNNER_TEMP/public-report/evaluation" \
+              --fail-on any >> "$GITHUB_STEP_SUMMARY" || gate=$?
+            if [ "$gate" -gt 1 ]; then exit "$gate"; fi
+            if [ "$gate" -eq 1 ]; then rc=1; fi
+            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report/evaluation"
             sudo unshare --net -- "$py" -m biomount advisory build --public --stream app \
               --baseline "$RUNNER_TEMP/$base" --current "$work/monitor/snapshots/$now" \
               --observed "$(date -u +%F)" --out "$RUNNER_TEMP/app-candidate"

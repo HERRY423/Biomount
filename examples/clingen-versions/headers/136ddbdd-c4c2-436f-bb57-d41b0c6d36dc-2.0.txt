@@ -1,0 +1,84 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc?version=2.0
+Published: 2026-07-14
+
+Evidence Repository - Clinical Genome Resources
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC computed assertion could be determined for this classification!
+
+### Variant: NM_000018.4(ACADVL):c.1001T>G (p.Met334Arg)
+
+Gene: ACADVL (HGNC:37)
+
+Condition: very long chain acyl-CoA dehydrogenase deficiency (MONDO:0008723)
+
+Inheritance Mode: Autosomal recessive inheritance
+
+UUID: 136ddbdd-c4c2-436f-bb57-d41b0c6d36dc
+
+Approved on: 2026/7/14
+
+Published on: 2026/7/14
+
+### HGVS expressions
+
+NM_000018.4(ACADVL):c.1001T>G (p.Met334Arg)
+
+NM_000018.4:c.1001T>G
+
+NC_000017.11:g.7222789T>G
+
+CM000679.2:g.7222789T>G
+
+NC_000017.10:g.7126108T>G
+
+CM000679.1:g.7126108T>G
+
+NC_000017.9:g.7066832T>G
+
+NG_007975.1:g.7956T>G
+
+NG_008391.2:g.2262A>C
+
+ENST00000356839.10:c.1001T>G
+
+ENST00000322910.9:c.*956T>G
+
+ENST00000350303.9:c.935T>G
+
+ENST00000356839.9:c.1001T>G
+
+ENST00000543245.6:c.1070T>G
+
+ENST00000578824.5:n.150T>G
+
+ENST00000581378.5:c.719T>G
+
+ENST00000582379.1:n.385T>G
+
+ENST00000583858.5:c.30T>G
+
+NM_000018.3:c.1001T>G
+
+NM_001033859.2:c.935T>G
+
+NM_001270447.1:c.1070T>G
+
+NM_001270448.1:c.773T>G
+
+NM_001033859.3:c.935T>G
+
+NM_001270447.2:c.1070T>G
+
+NM_001270448.2:c.773T>G
+
+### Likely Pathogenic
+
+Met criteria codes 5 PP3 PP4 PM3 PM2_Supporting PP1_Moderate
+
+Not Met criteria codes 3 PM5 BA1 BS1
+
+#### Expert Panel
+
+ACADVL VCEP

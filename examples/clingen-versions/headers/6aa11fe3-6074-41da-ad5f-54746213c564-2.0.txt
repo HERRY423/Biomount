@@ -1,0 +1,86 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/6aa11fe3-6074-41da-ad5f-54746213c564?version=2.0
+Published: 2023-05-09
+
+Evidence Repository - Clinical Genome Resources
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC related information was provided by the message!
+- No CSPEC computed assertion could be determined for this classification!
+
+- No Criteria Specification was provided in the publication event for the variant classifaction.
+- The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date.
+
+### Variant: NM_000018.4(ACADVL):c.753-2A>C
+
+#### 92290 (ClinVar)
+
+Gene: ACADVL (HGNC:37)
+
+Condition: very long chain acyl-CoA dehydrogenase deficiency (MONDO:0008723)
+
+Inheritance Mode: Autosomal recessive inheritance
+
+UUID: 6aa11fe3-6074-41da-ad5f-54746213c564
+
+Approved on: 2023/5/9
+
+Published on: 2023/5/9
+
+### HGVS expressions
+
+NM_000018.4(ACADVL):c.753-2A>C
+
+NM_000018.4:c.753-2A>C
+
+NC_000017.11:g.7222175A>C
+
+CM000679.2:g.7222175A>C
+
+NC_000017.10:g.7125494A>C
+
+CM000679.1:g.7125494A>C
+
+NC_000017.9:g.7066218A>C
+
+NG_007975.1:g.7342A>C
+
+NG_008391.2:g.2876T>G
+
+ENST00000356839.10:c.753-2A>C
+
+ENST00000322910.9:c.*708-2A>C
+
+ENST00000350303.9:c.687-2A>C
+
+ENST00000356839.9:c.753-2A>C
+
+ENST00000543245.6:c.822-2A>C
+
+ENST00000577191.5:n.923A>C
+
+ENST00000581378.5:c.471-2A>C
+
+ENST00000582379.1:n.137-2A>C
+
+NM_000018.3:c.753-2A>C
+
+NM_001033859.2:c.687-2A>C
+
+NM_001270447.1:c.822-2A>C
+
+NM_001270448.1:c.525-2A>C
+
+NM_001033859.3:c.687-2A>C
+
+NM_001270447.2:c.822-2A>C
+
+NM_001270448.2:c.525-2A>C
+
+### Likely Pathogenic
+
+Met criteria codes 4 PM2_Supporting PP4_Moderate PM3 PVS1_Moderate
+
+#### Expert Panel
+
+ACADVL VCEP

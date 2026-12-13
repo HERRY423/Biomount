@@ -107,7 +107,7 @@ def _views(baseline, previous, current, private):
                    transition="unchanged" if old == new else "restored" if base == new else "changed")
 
 
-def derive(view, previous, prior_steps, plan, bindings, observed, event, delta):
+def derive(view, previous, prior_steps, plan, bindings, observed, event, delta, *, has_rules=False):
     report = json.loads(view.read("diff/drift.json")[1])
     baseline, current = (view.snapshots[k] for k in ("baseline", "current"))
     private = report["contains_sample_data"]
@@ -144,9 +144,10 @@ def derive(view, previous, prior_steps, plan, bindings, observed, event, delta):
     overview.update(counts)
     if not private:
         change += ' · ' + (event["from"] or {}).get("release", "∅") + " → " + event["to"]["release"]
+    scope = "项目和工作流声明中，" if has_rules else ""
     lines = [f'# 第 {event["sequence"]} 次版本切换 · {review._md(change)}', "",
              f'与上次相比，{overview["event_material"]} 项证据实质变化，{overview["table_changes"]} 个研究视图发生变化。'
-             f'与登记基线相比，{len(affected)} 条结论、{outputs} 个已登记产物仍需处理。', "",
+             f'与登记基线相比，{scope}{len(affected)} 条结论、{outputs} 个已登记产物仍需处理。', "",
              "[研究结论](claims.tsv) · [计算产物](artifacts.tsv) · [步骤依赖](steps.tsv) · [研究视图](tables.tsv)", "",
              "[按结论或产物查阅](review/index.tsv) · [通路发布追踪](review/tracking.tsv) · "
              f'[缺失、不可比和未追踪项](review/unresolved.tsv)（{counts["unresolved"]} 项）', "",

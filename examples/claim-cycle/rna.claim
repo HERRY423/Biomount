@@ -1,0 +1,6 @@
+claim alpha_demo:
+  rna.differential(study=cells-demo, gene=f01, cell_type=Alpha, engine=permutation).q < 0.05,
+  rna.differential(study=cells-demo, gene=f01, cell_type=Alpha, engine=permutation).delta_log2_cpm > 1.
+
+claim bulk_demo:
+  rna.differential(study=bulk-demo, gene=f01, cell_type=bulk, engine=permutation).q < 0.05.

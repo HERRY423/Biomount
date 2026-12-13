@@ -1,0 +1,57 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=1.0
+
+Evidence Repository - Clinical Genome Resources
+
+- No Criteria Specification was provided in the publication event for the variant classifaction.
+- The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date.
+
+### Variant: NM_000257.4(MYH7):c.728G>A (p.Arg243His)
+
+#### 14126 (ClinVar)
+
+Gene: MYH7 (HGNC:4625)
+
+Condition: cardiomyopathy (MONDO:0004994)
+
+Inheritance Mode: Autosomal dominant inheritance
+
+UUID: 19ebffaf-dafb-4bb1-929f-9bc09049f137
+
+Approved on: 2021/6/16
+
+Published on: 2021/6/16
+
+### HGVS expressions
+
+NM_000257.4:c.728G>A
+
+NM_000257.4(MYH7):c.728G>A (p.Arg243His)
+
+NC_000014.9:g.23431589C>T
+
+CM000676.2:g.23431589C>T
+
+NC_000014.8:g.23900798C>T
+
+CM000676.1:g.23900798C>T
+
+NC_000014.7:g.22970638C>T
+
+NG_007884.1:g.9073G>A
+
+ENST00000355349.4:c.728G>A
+
+ENST00000355349.3:c.728G>A
+
+NM_000257.3:c.728G>A
+
+### Uncertain Significance
+
+Met criteria codes 3 PP3 PM2 PS4_Supporting
+
+Not Met criteria codes 14 PS1 PS2 PS3 PP1 BA1 PM5 PM6 PM1 BS1 BS4 BS3 BP4 BP2 BP5
+
+#### Expert Panel
+
+Cardiomyopathy VCEP

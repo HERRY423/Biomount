@@ -1,0 +1,69 @@
+name: Weekly public observatory candidates
+
+on:
+  schedule:
+    - cron: '37 7 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-observatory
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main' && vars.BIOMOUNT_OBSERVATORY_ROOT != ''
+    runs-on: [self-hosted, linux, x64, biomount-observatory]
+    timeout-minutes: 720
+    env:
+      ROOT: ${{ vars.BIOMOUNT_OBSERVATORY_ROOT }}
+      RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      BIOMOUNT_MODE: offline
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Set up the isolated columnar CLI
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/observatory-env"
+          . "$RUNNER_TEMP/observatory-env/bin/activate"
+          python -m pip install '.[columnar]' pyarrow==21.0.0
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+      - name: Collect only the fixed public inputs
+        id: collect
+        run: |
+          set -euo pipefail
+          day=$(date -u +%F)
+          previous=$(python scripts/observatory_inputs.py capture --root "$ROOT" --run "$RUN" --observed "$day")
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+      - name: Validate the initial baseline or build and verify the full candidate
+        env:
+          PREVIOUS: ${{ steps.collect.outputs.previous }}
+          DAY: ${{ steps.collect.outputs.day }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/observatory-candidate"
+          if [[ -n "$PREVIOUS" ]]; then
+            bm --mode offline admin observatory build --scope full --baseline "$ROOT/$PREVIOUS" \
+              --current "$ROOT/$RUN" --observed "$DAY" --out "$dest" > "$RUNNER_TEMP/build.json"
+            release=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_id"])' "$RUNNER_TEMP/build.json")
+            bm --mode offline admin observatory verify "$dest" --require-full --expect "$release" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python scripts/observatory_inputs.py validate --root "$ROOT" --run "$RUN" --candidate "$dest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.collect.outputs.previous != ''
+        with:
+          name: observatory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/observatory-candidate/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+      - name: Advance only after successful checks and artifact storage
+        run: python scripts/observatory_inputs.py promote --root "$ROOT" --run "$RUN"

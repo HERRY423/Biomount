@@ -1,0 +1,73 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.0
+
+Evidence Repository - Clinical Genome Resources
+
+- No Criteria Specification was provided in the publication event for the variant classifaction.
+- The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date.
+
+### Variant: NM_000152.5(GAA):c.393del (p.Ser132fs)
+
+Gene: GAA (HGNC:2548)
+
+Condition: glycogen storage disease II (MONDO:0009290)
+
+Inheritance Mode: Autosomal recessive inheritance
+
+UUID: fad4b958-eef9-4b84-96cf-9fa7bee3e3eb
+
+Approved on: 2020/6/15
+
+Published on: 2020/11/11
+
+### HGVS expressions
+
+NM_000152.5(GAA):c.393del (p.Ser132fs)
+
+NM_000152.5:c.393del
+
+NC_000017.11:g.80104979del
+
+CM000679.2:g.80104979del
+
+NC_000017.10:g.78078778del
+
+NG_009822.1:g.8424del
+
+ENST00000572080.2:c.393del
+
+ENST00000577106.6:c.393del
+
+ENST00000302262.8:c.393del
+
+ENST00000302262.7:c.393del
+
+ENST00000390015.7:c.393del
+
+ENST00000570803.5:c.393del
+
+ENST00000577106.5:c.393del
+
+NM_000152.3:c.393del
+
+NM_001079803.1:c.393del
+
+NM_001079804.1:c.393del
+
+NM_000152.4:c.393del
+
+NM_001079803.2:c.393del
+
+NM_001079804.2:c.393del
+
+NM_001079803.3:c.393del
+
+NM_001079804.3:c.393del
+
+### Likely Pathogenic
+
+Met criteria codes 2 PVS1 PM2
+
+#### Expert Panel
+
+Lysosomal Diseases VCEP

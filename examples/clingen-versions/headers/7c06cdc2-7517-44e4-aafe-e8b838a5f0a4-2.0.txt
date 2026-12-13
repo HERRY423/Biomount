@@ -1,0 +1,79 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4?version=2.0
+
+Evidence Repository - Clinical Genome Resources
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC computed assertion could be determined for this classification!
+
+### Variant: NM_001754.5(RUNX1):c.505A>G (p.Arg169Gly)
+
+#### 1684391 (ClinVar)
+
+Gene: RUNX1 (HGNC:861)
+
+Condition: hereditary thrombocytopenia and hematologic cancer predisposition syndrome (MONDO:0011071)
+
+Inheritance Mode: Autosomal dominant inheritance
+
+UUID: 7c06cdc2-7517-44e4-aafe-e8b838a5f0a4
+
+Approved on: 2026/4/29
+
+Published on: 2026/4/29
+
+### HGVS expressions
+
+NM_001754.5(RUNX1):c.505A>G (p.Arg169Gly)
+
+NM_001754.5:c.505A>G
+
+NC_000021.9:g.34880560T>C
+
+CM000683.2:g.34880560T>C
+
+NC_000021.8:g.36252857T>C
+
+CM000683.1:g.36252857T>C
+
+NC_000021.7:g.35174727T>C
+
+NG_011402.2:g.1109152A>G
+
+ENST00000675419.1:c.505A>G
+
+ENST00000300305.7:c.505A>G
+
+ENST00000344691.8:c.424A>G
+
+ENST00000358356.9:c.424A>G
+
+ENST00000399237.6:c.469A>G
+
+ENST00000399240.5:c.424A>G
+
+ENST00000437180.5:c.505A>G
+
+ENST00000482318.5:c.*95A>G
+
+NM_001001890.2:c.424A>G
+
+NM_001122607.1:c.424A>G
+
+NM_001754.4:c.505A>G
+
+NM_001001890.3:c.424A>G
+
+NM_001122607.2:c.424A>G
+
+### Likely Pathogenic
+
+Met criteria codes 3 PM1_Strong PP3 PM2_Supporting
+
+Not Met criteria codes 23
+
+BS2 BS1 BS4 BS3 BP4 BP3 BP1 BP2 BP5 BP7 PS1 PS2 PS3 PS4 PVS1 PP1 PP2 PP4 PM3 PM5 PM4 PM6 BA1
+
+#### Expert Panel
+
+Myeloid Malignancy VCEP

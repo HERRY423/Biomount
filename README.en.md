@@ -2,7 +2,11 @@
 
 [中文说明](README.md) · [Native RNA validation](examples/rna/validation.md) · [Publisher verification](docs/verified-handoff.md)
 
+The [infrastructure guide in Chinese](docs/round4-infrastructure.md) covers weekly deltas, release signatures, the Rust claim engine, columnar queries and distribution checks.
+
 Biomount records which evidence reached a researcher, which conclusions cite it and what to revisit after a database release. It runs as a Python CLI or an MCP server. On Linux, [mcpfs](https://github.com/openai/mcpfs) exposes the same evidence as files and tools as commands.
+
+The short commands are `bm watch`, `bm claim`, `bm verify` and `bm serve`. Run `python examples/public-drift/claims.py --work ./claim-replay` in a fresh directory under the checkout to compare 50 archived pairs offline. See `claim-replay/evaluation/review.tsv` for the premises that failed. The [claim evaluator](docs/claims.md) checks declared conditions on frozen fields. A failed condition requires research review and does not constitute a clinical reclassification.
 
 ## Three-minute offline walkthrough
 

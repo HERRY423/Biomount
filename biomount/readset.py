@@ -57,7 +57,8 @@ def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False,
 
 class ReadSet:
     def __init__(self, snapshot, path, *, private=False):
-        self.snapshot, self.path = snapshot, Path(path).resolve()
+        self.snapshot = snapshot
+        self.path = Path(path).resolve() if path is not None else None
         self.private = private or snapshot.contains_sample_data
 
     def load(self, value=None):
@@ -71,12 +72,14 @@ class ReadSet:
             raise ValueError("read set does not match the baseline snapshot or schema")
         return value
 
+    def empty(self):
+        return {"format": FORMAT, "snapshot_id": self.snapshot.id, "contains_sample_data": self.private,
+                "reads": {}, "citations": {}}
+
     def edit(self, change):
         _safe_output(self.path)
         with locked(self.path.with_name(self.path.name + ".lock")):
-            value = self.load() if self.path.exists() else {
-                "format": FORMAT, "snapshot_id": self.snapshot.id, "contains_sample_data": self.private,
-                "reads": {}, "citations": {}}
+            value = self.load() if self.path.exists() else self.empty()
             change(value)
             atomic_json(self.path, value)
 
@@ -317,6 +320,11 @@ def command(argv):
         reads.cite(args.path, args.pointer, args.claim, row=args.row, column=args.column)
     else:
         data = reads.path.read_bytes()
+        # Mixed comparisons redact both sides, even a public snapshot. Only
+        # tighten verification here. Private snapshots always require redaction.
+        raw = json.loads(data)
+        if isinstance(raw, dict) and raw.get("format") == FORMAT and raw.get("contains_sample_data") is True:
+            reads.private = True
         required = set(args.require_claim)
         if args.require_claims_from:
             from .workflow import declared_claims

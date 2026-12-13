@@ -1,0 +1,86 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/65500b97-e3f4-4f6a-a495-6a030c5a7eba?version=2.0
+Published: 2026-03-03
+
+Evidence Repository - Clinical Genome Resources
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC computed assertion could be determined for this classification!
+
+### Variant: NM_000152.5(GAA):c.1843G>A (p.Gly615Arg)
+
+Gene: GAA (HGNC:2548)
+
+Condition: glycogen storage disease II (MONDO:0009290)
+
+Inheritance Mode: Autosomal recessive inheritance
+
+UUID: 65500b97-e3f4-4f6a-a495-6a030c5a7eba
+
+Approved on: 2026/3/3
+
+Published on: 2026/3/3
+
+### HGVS expressions
+
+NM_000152.5(GAA):c.1843G>A (p.Gly615Arg)
+
+NM_000152.5:c.1843G>A
+
+NC_000017.11:g.80112666G>A
+
+CM000679.2:g.80112666G>A
+
+NC_000017.10:g.78086465G>A
+
+CM000679.1:g.78086465G>A
+
+NC_000017.9:g.75701060G>A
+
+NG_009822.1:g.16111G>A
+
+ENST00000570803.6:c.1843G>A
+
+ENST00000572080.2:c.1843G>A
+
+ENST00000577106.6:c.1843G>A
+
+ENST00000302262.8:c.1843G>A
+
+ENST00000302262.7:c.1843G>A
+
+ENST00000390015.7:c.1843G>A
+
+ENST00000570716.1:n.283G>A
+
+ENST00000572080.1:c.231G>A
+
+ENST00000572803.1:n.457G>A
+
+NM_000152.3:c.1843G>A
+
+NM_001079803.1:c.1843G>A
+
+NM_001079804.1:c.1843G>A
+
+NM_000152.4:c.1843G>A
+
+NM_001079803.2:c.1843G>A
+
+NM_001079804.2:c.1843G>A
+
+NM_001079803.3:c.1843G>A
+
+NM_001079804.3:c.1843G>A
+
+### Pathogenic
+
+Met criteria codes 5
+
+PM2_Supporting PP4_Moderate PM3_Very Strong PP3 PS3_Supporting
+
+Not Met criteria codes 1 PM5
+
+#### Expert Panel
+
+Lysosomal Diseases VCEP

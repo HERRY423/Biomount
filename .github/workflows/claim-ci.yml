@@ -1,0 +1,84 @@
+name: Claim CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check both sides of each public claim without network access
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" examples/public-drift/claims.py --work "$RUNNER_TEMP/claim-replay"
+      - name: Build and test the native dependency index without downloading crates
+        working-directory: rust/claim-engine
+        run: |
+          cargo test --locked --offline
+          cargo build --locked --offline --release
+          target/release/biomount-claim-engine --benchmark
+      - name: Compare sparse updates and rollback with full Python replay
+        run: |
+          case_dir="$RUNNER_TEMP/claim-replay"
+          report="$case_dir/evaluation/claims.json"
+          baseline="$case_dir/frozen/$(jq -er .snapshots.baseline "$report")"
+          current="$case_dir/drift/snapshots/$(jq -er .snapshots.current "$report")"
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" -m biomount.brief_cli admin incremental --baseline "$baseline" \
+              --current "$current" --current "$current" --current "$baseline" --rules "$case_dir/rules.json" \
+              --engine rust/claim-engine/target/release/biomount-claim-engine --check-full > "$RUNNER_TEMP/check.json"
+          jq -e --arg id "$(jq -er .evaluation_id "$report")" \
+            '.batches[0].checked_evaluation_id == $id and ([.batches[].rechecked] == [17,0,17])' "$RUNNER_TEMP/check.json"
+
+      - name: Replay signed results, temporal views, badges and drafts offline
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" examples/claim-cycle/demo.py --work "$RUNNER_TEMP/claim-cycle"
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" examples/claim-cycle/verify.py --work "$RUNNER_TEMP/claim-cycle"
+      - name: Compare the archived text independently and verify the ClinGen excerpts
+        run: |
+          python examples/independent-vcv/reference.py --archive-only \
+            --evaluation "$RUNNER_TEMP/claim-replay/evaluation/claims.json" --out "$RUNNER_TEMP/independent.json"
+          python examples/clingen-versions/extract.py --check
+
+  observatory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        dependencies: [minimum, current]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install optional columnar packages
+        env:
+          SET: ${{ matrix.dependencies }}
+        run: |
+          if [[ "$SET" = minimum ]]; then
+            python -m pip install pytest '.[columnar]' pyarrow==17.0.0 duckdb==1.2.0
+          else
+            python -m pip install pytest '.[columnar]'
+          fi
+      - name: Test local releases, channel metadata, and public deltas
+        run: |
+          python -m pytest -q tests/test_observatory*.py tests/test_columnar.py tests/test_distribution.py tests/test_incremental.py
+          python -m pytest -q examples/clinvar-months/test_clinvar_fetch.py tests/test_clinvar_history.py
+          python examples/observatory/demo.py --work "$RUNNER_TEMP/public-inputs"

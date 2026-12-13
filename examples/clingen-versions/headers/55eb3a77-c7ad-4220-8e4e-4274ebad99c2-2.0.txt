@@ -1,0 +1,83 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/55eb3a77-c7ad-4220-8e4e-4274ebad99c2?version=2.0
+
+Evidence Repository - Clinical Genome Resources
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC computed assertion could be determined for this classification!
+
+### Variant: NM_194248.2(OTOF):c.5193-1G>A
+
+Gene: OTOF (HGNC:9381)
+
+Condition: nonsyndromic genetic deafness (MONDO:0019497)
+
+Inheritance Mode: Autosomal recessive inheritance
+
+UUID: 55eb3a77-c7ad-4220-8e4e-4274ebad99c2
+
+Approved on: 2024/9/24
+
+Published on: 2024/9/30
+
+### HGVS expressions
+
+NM_194248.2(OTOF):c.5193-1G>A
+
+NC_000002.12:g.26462182C>T
+
+CM000664.2:g.26462182C>T
+
+NC_000002.11:g.26685050C>T
+
+CM000664.1:g.26685050C>T
+
+NC_000002.10:g.26538554C>T
+
+NG_009937.1:g.101517G>A
+
+ENST00000272371.7:c.5193-1G>A
+
+ENST00000339598.8:c.2892-1G>A
+
+ENST00000402415.8:c.2952-1G>A
+
+ENST00000272371.6:c.5193-1G>A
+
+ENST00000338581.10:c.2892-1G>A
+
+ENST00000339598.7:c.2892-1G>A
+
+ENST00000402415.7:c.3123-1G>A
+
+ENST00000403946.7:c.5193-1G>A
+
+NM_001287489.1:c.5193-1G>A
+
+NM_004802.3:c.2892-1G>A
+
+NM_194248.2:c.5193-1G>A
+
+NM_194322.2:c.3123-1G>A
+
+NM_194323.2:c.2892-1G>A
+
+NM_001287489.2:c.5193-1G>A
+
+NM_004802.4:c.2892-1G>A
+
+NM_194248.3:c.5193-1G>A
+
+NM_194322.3:c.3123-1G>A
+
+NM_194323.3:c.2892-1G>A
+
+### Likely Pathogenic
+
+Met criteria codes 4 PVS1_Moderate PM2_Supporting PP4 PM3
+
+Not Met criteria codes 3 PS1 PP3 PM5
+
+#### Expert Panel
+
+Hearing Loss VCEP

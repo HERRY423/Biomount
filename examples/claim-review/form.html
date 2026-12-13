@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_DIGEST'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>ClinVar 记录独立判读 · Biomount</title>
+<style>
+* {box-sizing:border-box}
+:root {--ink:#173148;--muted:#506577;--accent:#006c60;--soft:#e4f5f0;--line:#d6e0e6}
+body {margin:0;color:var(--ink);font:14px/1.6 system-ui,"Noto Sans CJK SC",sans-serif;background:#f3f6f7}
+header {background:#123247;color:white}
+.wrap {max-width:1230px;padding:0 24px;margin:auto}
+header .wrap,.row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header .wrap {min-height:60px;gap:20px}
+h1,h2,p {margin:0}
+h1 {font-size:17px;font-weight:550;border-left:1px solid #73919c;padding-left:20px}
+h2 {font-size:21px;line-height:1.35}
+.brand {font-size:20px;letter-spacing:-.6px}
+.brand::before {content:"";display:inline-block;width:10px;height:16px;background:#76d8ba;transform:skew(-18deg);margin-right:9px}
+.tag {margin-left:auto;color:#bce9db;font-size:13px}
+.push {margin-left:auto}
+.bar {margin:18px auto 0;gap:16px}
+input,button {font:inherit;color:inherit}
+button,input[type=text] {background:white;border:1px solid #c4d1da;border-radius:7px;min-height:36px;padding:6px 13px}
+button {cursor:pointer;font-weight:550}
+button:disabled {opacity:.45;cursor:default}
+button:enabled:hover {background:var(--soft);border-color:var(--accent)}
+button.primary {color:white;background:var(--accent);border-color:var(--accent)}
+button.primary:enabled:hover {background:#005248}
+:focus-visible {outline:3px solid #3787dc;outline-offset:2px}
+input[type=text] {width:155px;margin-left:6px}
+progress {display:block;accent-color:var(--accent);height:9px;width:144px;margin-top:3px}
+#notice {margin:9px 0 14px;color:var(--muted);font-size:13px}
+#notice.error {font-weight:bold;color:#a33921}
+.grid {display:grid;grid-template-columns:267px 1fr;gap:18px;align-items:start}
+aside,article {border:1px solid var(--line);border-radius:11px;background:white;min-width:0}
+aside {overflow:hidden}
+#list {max-height:min(66vh,660px);overflow:auto}
+table {width:100%;border-collapse:collapse;text-align:left}
+th {font-weight:550;font-size:13px;color:var(--muted);background:#f4f7f9}
+td,th {padding:12px 15px;vertical-align:top;border-bottom:1px solid var(--line)}
+aside th {position:sticky;top:0;padding:10px 8px;background:#e9eff2;text-align:center}
+aside td {padding:0;vertical-align:middle;text-align:center;font-size:13px;color:var(--muted)}
+aside button {display:block;border:0;border-radius:0;width:100%;background:none;text-align:left;padding:9px 3px;color:var(--ink)}
+aside button:focus-visible {outline-offset:-3px}
+aside span {display:block;font-size:12px;font-weight:450;color:var(--muted)}
+aside tr.current {background:var(--soft);box-shadow:inset 4px 0 var(--accent)}
+aside tr.current button,aside td.done {color:var(--accent)}
+article {padding:20px 24px}
+#gene {padding:2px 9px;background:#edf2f6;font-weight:600;border-radius:5px}
+#count,small,footer,details p {color:var(--muted);font-size:13px}
+#evidence {table-layout:fixed;margin:17px 0 8px;overflow-wrap:anywhere}
+#evidence th:first-child {width:24%}
+#evidence tbody th {background:white;color:inherit;vertical-align:middle;font-size:14px}
+#evidence b {display:block;font-weight:550;margin-top:4px;color:#224952}
+#evidence td {font-size:15px}
+#evidence td b {font-size:13px}
+summary {cursor:pointer;font-size:13px;color:var(--accent);width:fit-content}
+details p {margin:7px 0}
+fieldset {border:none;min-width:0;padding:0;margin:18px 0 0}
+legend {font-size:16px;font-weight:bold;padding:0;margin-bottom:10px}
+#choices {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#choices label {display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#choices label:hover,#choices label:has(:checked) {border-color:var(--accent);background:var(--soft)}
+#choices input {margin:4px 0;accent-color:var(--accent);width:16px;height:16px;flex-shrink:0}
+#choices b {display:block}
+.actions {margin-top:18px}
+footer {padding:14px 0 35px;overflow-wrap:anywhere}
+footer summary {color:var(--muted)}
+@media(max-width:920px) {
+  .wrap {padding:0 14px}
+  .grid {grid-template-columns:1fr}
+  #list {max-height:154px}
+  aside button,aside span {display:inline;width:auto;padding:9px}
+  article {padding:16px}
+  header .wrap,.bar {gap:8px}
+  h1 {padding-left:8px}
+}
+@media(max-width:620px) {
+  .wrap {padding:0 9px}
+  .tag {margin:0}
+  header .wrap {padding:10px}
+  .push {margin-left:0}
+  button {padding:6px 9px;font-size:13px}
+  article {padding:12px}
+  #choices {grid-template-columns:1fr}
+  td,th {padding:8px 5px}
+  #evidence td,#evidence tbody th {font-size:13px}
+  input[type=text] {width:126px}
+  progress {width:106px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <strong class="brand">Biomount</strong><h1>ClinVar 记录独立判读</h1>
+  <span class="tag" id="slot">离线表单</span>
+</div></header>
+<main class="wrap">
+  <noscript>请启用本地 JavaScript 查看此离线表单。</noscript>
+  <div class="row bar">
+    <div><b id="progressLabel"></b><progress id="progress" aria-labelledby="progressLabel"></progress></div>
+    <label for="reviewer">个人代号 <input id="reviewer" type="text" placeholder="请输入代号" autocomplete="off" spellcheck="false"></label>
+    <div class="row push">
+      <input type="file" id="file" accept=".tsv" hidden>
+      <button id="load">导入 TSV</button><button id="draft">下载草稿</button>
+      <button class="primary" id="export">导出完整答案</button>
+    </div>
+  </div>
+  <p id="notice" role="status">请独立核对两版存档与字段值。页面不联网、不自动保存，关闭前请下载草稿。结果仅用于研究复核。</p>
+  <div class="grid">
+    <aside aria-label="案例清单">
+      <div id="list"><table>
+        <thead><tr><th>序号</th><th>记录与基因</th><th>进度</th></tr></thead>
+        <tbody id="cases"></tbody>
+      </table></div>
+    </aside>
+    <article aria-labelledby="claim">
+      <div class="row">
+        <h2 id="claim"></h2><span id="gene"></span><span id="count" aria-live="polite"></span>
+        <div class="row push"><button id="prev">上一条</button><button id="next">下一条</button></div>
+      </div>
+      <table id="evidence" aria-label="NCBI ClinVar 原文与字段值对照">
+        <thead><tr><th>条件须同时满足</th><th>基线 A<b id="aId"></b></th><th>较新修订 B<b id="bId"></b></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">分类代码<b id="classRule"></b></th>
+            <td><span id="aClass"></span><b id="aCode"></b></td><td><span id="bClass"></span><b id="bCode"></b></td></tr>
+          <tr><th scope="row">审核星级<b id="starRule"></b></th>
+            <td><span id="aReview"></span><b id="aStars"></b></td><td><span id="bReview"></span><b id="bStars"></b></td></tr>
+        </tbody>
+      </table>
+      <details>
+        <summary>查看分类代码、星级与判读说明</summary>
+        <p>英文为 NCBI ClinVar 存档原文，字段值来自待核对的转换结果。句点后的数字表示 VCV 版本号，方括号中的日期表示归档目录的发布日期。新版无匹配行或有多条候选时无法列出唯一原文。先核对记录身份与原文，再逐项比对转换值和条件。请勿据此推断临床风险。</p>
+        <p>B 为 Benign，LB 为 Likely benign，VUS 为 Uncertain significance，LP 为 Likely pathogenic，P 为 Pathogenic。B/LB 和 P/LP 分别保留为组合分类。Conflicting interpretations of pathogenicity 与 Conflicting classifications of pathogenicity 均按 conflicting 比较。</p>
+        <p>未提供判断标准为 0 星。提供标准的单一提交者或有分类冲突为 1 星。提供标准的多提交者无冲突为 2 星，专家组评审为 3 星，实践指南为 4 星。若原文与字段值不符、身份有疑问或资料不全，请选择无法判定，并另存疑点供复核。</p>
+      </details>
+      <fieldset><legend>你的判读</legend>
+        <div id="choices">
+          <label><input type="radio" name="decision" value="still_holds" autocomplete="off"><span><b>仍满足</b><small>两版均满足全部条件</small></span></label>
+          <label><input type="radio" name="decision" value="now_false" autocomplete="off"><span><b>新版不满足</b><small>基线满足，新版至少一项不满足</small></span></label>
+          <label><input type="radio" name="decision" value="baseline_false" autocomplete="off"><span><b>基线不满足</b><small>证据完整可比，基线至少一项不满足</small></span></label>
+          <label><input type="radio" name="decision" value="undetermined" autocomplete="off"><span><b>无法判定</b><small>原文与字段值不符、证据缺失或不可比</small></span></label>
+        </div>
+      </fieldset>
+      <div class="row actions">
+        <button id="clear">清除此项判读</button>
+        <button id="unanswered" class="push">下一条未判读</button>
+      </div>
+    </article>
+  </div>
+  <footer>
+    <details><summary>表单标识与保存说明</summary>
+      <p>每份表只由一人填写。若你已看过本批程序结果或他人的答案，请先告知组织者。请仅导入本表单中你自己保存的 TSV，保持原有顺序。完整答案为未签名 TSV，请按组织者要求独立交回。代号无法验证身份。</p>
+      <p>面板 ID　<code id="panel"></code><br>空表 SHA-256　<code id="form"></code><br>原文 SHA-256　<code id="source"></code></p>
+    </details>
+  </footer>
+</main>
+<script id="data" type="application/json">FORM_DATA</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("data").textContent);
+const rows = data.rows;
+const reviewer = el("reviewer");
+const options = Array.from(document.querySelectorAll("input[name=decision]"));
+const values = options.map(o => o.value);
+const validId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
+const header = "panel_id\tclaim\treviewer\tdecision";
+let choices = rows.map(() => ""), current = 0, dirty = false;
+reviewer.value = "";
+el("slot").textContent = "本地离线  /  " + {first:"独立判读 A", second:"独立判读 B", arbitrate:"独立仲裁"}[data.slot];
+for (const key of ["form", "panel", "source"]) el(key).textContent = data[key];
+const items = rows.map((row, i) => {
+  const tr = el("cases").insertRow();
+  tr.insertCell().textContent = i + 1;
+  const button = document.createElement("button");
+  button.textContent = row.id;
+  const symbol = document.createElement("span");
+  symbol.textContent = row.gene;
+  button.append(symbol);
+  button.addEventListener("click", () => show(i));
+  tr.insertCell().append(button);
+  return {tr, button, state:tr.insertCell()};
+});
+function notice(message, error=false) {
+  el("notice").textContent = message;
+  el("notice").classList.toggle("error", error);
+}
+function update() {
+  const n = choices.filter(Boolean).length;
+  el("progressLabel").textContent = "已判读 " + n + " / " + rows.length;
+  el("progress").max = rows.length;
+  el("progress").value = n;
+  el("clear").disabled = !choices[current];
+  el("unanswered").disabled = n === rows.length;
+  for (const option of options) option.checked = choices[current] === option.value;
+  items.forEach(({tr, button, state}, i) => {
+    tr.classList.toggle("current", i === current);
+    button.setAttribute("aria-current", String(i === current));
+    state.textContent = choices[i] ? "已判读" : "待判读";
+    state.classList.toggle("done", Boolean(choices[i]));
+  });
+}
+function show(index) {
+  current = index;
+  const row = rows[index];
+  el("claim").textContent = row.id;
+  el("gene").textContent = row.gene;
+  el("count").textContent = "第 " + (index + 1) + " / " + rows.length + " 条";
+  el("prev").disabled = index === 0;
+  el("next").disabled = index === rows.length - 1;
+  el("classRule").textContent = "= " + row.classification;
+  el("starRule").textContent = (row.review === "<" ? "<" : "≥") + " 2";
+  for (const s of ["a", "b"]) {
+    const side = row[s];
+    el(s+"Id").textContent = side.accession;
+    el(s+"Class").textContent = side.classification || "无唯一原文";
+    el(s+"Review").textContent = side.review || "无唯一原文";
+    el(s+"Code").textContent = "字段值  " + (side.code ?? "缺失");
+    el(s+"Stars").textContent = "字段值  " + (side.stars ?? "缺失");
+  }
+  update();
+  const list = el("list"), tr = items[index].tr;
+  const y = tr.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (y < list.querySelector("thead").offsetHeight || y + tr.offsetHeight > list.clientHeight) {
+    list.scrollTop += y - (list.clientHeight - tr.offsetHeight) / 2;
+  }
+}
+function record(value) {
+  choices[current] = value;
+  dirty = true;
+  update();
+  notice("进度只保留在当前页面，关闭前请下载草稿或导出完整答案。");
+}
+options.forEach(o => o.addEventListener("change", () => record(o.value)));
+reviewer.addEventListener("input", () => {dirty = true;});
+el("clear").onclick = () => record("");
+el("prev").onclick = () => show(current - 1);
+el("next").onclick = () => show(current + 1);
+el("unanswered").onclick = () => {
+  const next = choices.findIndex((v, i) => !v && i > current);
+  show(next === -1 ? choices.indexOf("") : next);
+};
+function download(draft) {
+  if (!validId.test(reviewer.value)) {
+    notice("请填写 1 至 96 位个人代号，以英文字母或数字开头，仅可含英文字母、数字、点、下划线与短横线。", true);
+    reviewer.focus();
+    return;
+  }
+  if (!draft && choices.includes("")) {
+    notice("还有 " + choices.filter(v => !v).length + " 条未判读，无法导出完整答案。已定位至第一条未判读记录。", true);
+    show(choices.indexOf(""));
+    return;
+  }
+  const lines = rows.map((row,i) => [data.panel, row.id, reviewer.value, choices[i]].join("\t"));
+  const blob = new Blob([[header, ...lines, ""].join("\n")], {type:"text/tab-separated-values;charset=utf-8"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = data.slot + "-" + data.panel.slice(0,12) + (draft ? "-draft" : "-answers") + ".tsv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  dirty = false;
+  notice(draft ? "请确认草稿已下载。下次打开本表后，导入自己的 TSV 继续判读。" : "请确认完整答案已下载。文件尚未签名，未发送。");
+}
+el("draft").onclick = () => download(true);
+el("export").onclick = () => download(false);
+el("load").onclick = () => el("file").click();
+el("file").onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 1048576) throw Error();
+    const lines = (await file.text()).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    if (lines.shift() !== header || lines.length !== rows.length) throw Error();
+    const author = lines[0].split("\t")[2];
+    if (!author || !validId.test(author) || (reviewer.value && reviewer.value !== author)) throw Error();
+    const restored = lines.map((line,i) => {
+      const cells = line.split("\t");
+      if (cells.length !== 4 || cells[0] !== data.panel || cells[1] !== rows[i].id || cells[2] !== author ||
+          (cells[3] !== "" && !values.includes(cells[3]))) throw Error();
+      return cells[3];
+    });
+    if (choices.some(Boolean) && !confirm("导入会替换本页已有的判读。确认已保存当前进度并继续吗？")) return;
+    choices = restored;
+    reviewer.value = author;
+    dirty = false;
+    show(Math.max(0, choices.indexOf("")));
+    notice("已恢复个人 TSV。请确认代号与进度。");
+  } catch {
+    notice("导入失败，当前判读已保留。请核对面板、行序、个人代号与判定列。", true);
+  }
+};
+window.addEventListener("beforeunload", event => {
+  if (dirty) {event.preventDefault(); event.returnValue = "";}
+});
+show(0);
+</script>
+</body>
+</html>
