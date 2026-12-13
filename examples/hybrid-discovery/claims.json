@@ -1,0 +1,24 @@
+{
+  "format": "biomount.claim.v2",
+  "claims": [
+    {
+      "id": "app-review-and-frequency",
+      "all": [
+        {
+          "record": "variant/GRCh38/21-25891784-C-T/annotation.json",
+          "variation_id": 18088,
+          "field": "clinvar.review_status",
+          "op": ">=",
+          "value": 2
+        },
+        {
+          "record": "variant/GRCh38/21-25891784-C-T/annotation.json",
+          "field": "gnomad.af",
+          "stratum": "exome",
+          "op": "<",
+          "value": 0.0001
+        }
+      ]
+    }
+  ]
+}

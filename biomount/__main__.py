@@ -8,8 +8,12 @@
     biomount attest sign DIRECTORY --key FILE --identity NAME --out RECEIPT
     biomount attest verify DIRECTORY --allowed-signers FILE --identity NAME --receipt RECEIPT
     biomount audit egress [--since ISO_TIMESTAMP] [--check-variant INPUT]
-    biomount advisory build | verify | install | list
+    biomount advisory build | verify | install | list | delta
+    biomount observatory build | verify
+    biomount columnar export | verify | query
+    biomount incremental --baseline DIR --current DIR --rules FILE --engine BINARY
     biomount audit advisories --stream STREAM [--snapshot DIR | --project FILE | --name NAME | --all]
+    biomount audit claims --baseline DIR --current DIR --rules FILE --out DIR [--fail-on any]
     biomount audit FILE_OR_SNAPSHOT --stream STREAM
     biomount data list | install | pull | use | verify
     biomount tools               # list tools
@@ -28,7 +32,9 @@
     biomount evidence read --workspace DIRECTORY --side baseline --item N --read-set FILE
     biomount evidence read --snapshot DIRECTORY --read-set FILE [--pointer /field] PATH
     biomount workflow plan --workspace DIRECTORY --dependencies FILE [--read-set FILE]
-    biomount impact register --name NAME --project FILE --dependencies FILE
+    biomount impact register --name NAME --project FILE [--dependencies FILE] [--rules FILE]
+    biomount impact evaluate --workspace DIR --rules FILE --out DIR
+    biomount impact compile | adjudicate | cache | timeline | fragility | badge | contribute | incremental
     biomount impact history | sync | trace | verify
     biomount serve --workspace DIRECTORY
     biomount serve --snapshot DIRECTORY
@@ -141,10 +147,22 @@ def main(argv: list[str] | None = None) -> int:
         return 77
     except (ValueError, OSError, KeyError) as exc:
         print(f"biomount: {exc}", file=sys.stderr)
-        return 2 if cmd == "recheck" or (cmd == "audit" and argv[:1] != ["egress"]) else 1
+        from .claim_operations import OPERATIONS
+        evidence = cmd == "impact" and argv and (argv[0] == "evaluate" or argv[0] in OPERATIONS)
+        return 2 if (cmd in ("recheck", "observatory", "incremental", "columnar") or
+                     (cmd == "audit" and argv[:1] != ["egress"]) or evidence) else 1
 
 
 def _main(cmd, argv, selected_project, prefix):
+    if cmd == "observatory":
+        from .observatory import command
+        return command(argv)
+    if cmd == "columnar":
+        from .columnar import command
+        return command(argv)
+    if cmd == "incremental":
+        from .incremental import command
+        return command(argv)
     if cmd == "advisory":
         from .advisory_cli import command
         return command(argv)
@@ -197,12 +215,15 @@ def _main(cmd, argv, selected_project, prefix):
         return command(argv)
 
     if cmd == "audit":
+        if argv[:1] == ["claims"]:
+            from .claims import command
+            return command(argv[1:])
         if argv and argv[0] != "egress" and not argv[0].startswith("-"):
             from .advisory_cli import audit
             return audit(argv)
         from .ledger import report
         parser = argparse.ArgumentParser(prog="biomount audit")
-        parser.add_argument("kind", choices=["egress", "advisories"])
+        parser.add_argument("kind", choices=["egress", "advisories", "claims"])
         parser.add_argument("--since")
         parser.add_argument("--check-variant")
         parser.add_argument("--expect-head")

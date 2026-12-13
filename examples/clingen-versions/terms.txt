@@ -1,0 +1,7 @@
+Clinical Genome Resource (ClinGen)
+https://clinicalgenome.org/docs/terms-of-use/
+Accessed 2026-12-12 (America/Los_Angeles)
+Retrieved HTML SHA-256 bf208bb6ab7e44ec20fbf9efc9c87cd73a683e52fb6104b8d4dbf22dece5593d
+Excerpt, with HTML tags removed and whitespace collapsed
+
+Citing ClinGen & Terms of Use Curated content (e.g. gene-disease validity, dosage sensitivity and clinical actionability) distributed on the ClinGen website is released openly for the benefit of the wider community. You can freely capture the data and we encourage the use and publication of results generated from these data. All curated content published by ClinGen is available free of restriction under the CC0 1.0 Universal (CC0 1.0) Public Domain Dedication . However, ClinGen requests that you give attribution to ClinGen and provide the date accessed whenever possible and appropriate.

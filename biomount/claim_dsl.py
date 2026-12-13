@@ -1,0 +1,223 @@
+"""Compile a finite list of positive conjunctions to biomount.claim.v2 without evaluating code."""
+
+import argparse
+from collections import defaultdict
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+from . import advisory_store, claims, execution, policy
+from .projects import json_bytes
+from .recheck import _safe_output
+from .snapshots import Snapshot
+
+TOKEN = re.compile(
+    r'\s+|#[^\n]*|"(?:[^"\\\n]|\\.)*"|==|!=|<=|>=|[=<>():,{}]|'
+    r'(?:VRS:)?ga4gh:VA\.[A-Za-z0-9_-]{32}|sha256:[a-f0-9]{64}|'
+    r'[A-Za-z0-9_+/-]+(?:\.[A-Za-z0-9_+/-]+)*|\.'
+)
+NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+CLINVAR = {"clinvar.classification": claims.CLASS, "clinvar.review_stars": "clinvar.review_status",
+           "clinvar.review_status": "clinvar.review_status", "clinvar.submitters": "clinvar.submitters"}
+
+
+def _tokens(text):
+    offset, line = 0, 1
+    while offset < len(text):
+        match = TOKEN.match(text, offset)
+        if not match:
+            raise ValueError(f"unexpected claim syntax on line {line}")
+        token = match[0]
+        if not token.isspace() and not token.startswith("#"):
+            yield token, line
+        line += token.count("\n")
+        offset = match.end()
+    yield None, line
+
+
+def _number(token):
+    if not NUMBER.fullmatch(token):
+        raise ValueError("expected a JSON number")
+    return json.loads(token, parse_float=claims.parse_float)
+
+
+def _catalog(baseline):
+    """Bare identifiers have to resolve to one record in an independently verified snapshot."""
+    index = defaultdict(set)
+    if baseline is not None:
+        snap = Snapshot(baseline)
+        snap.verify()
+        for path in snap.manifest["evidence"]:
+            if not path.startswith(("gene/", "variant/")):
+                continue
+            record = json.loads(snap.read(path)[1])
+            for row in (record.get("clinvar_variants") or {}).get("rows") or ():
+                index[row["variation_id"]].add(path)
+            for row in record.get("results") or ():
+                if row.get("vrs_id"):
+                    index[row["vrs_id"]].add(path)
+    return index
+
+
+class _Compiler:
+    def __init__(self, text, baseline):
+        self.catalog = _catalog(baseline)
+        self.stream = _tokens(text)
+        self.token, self.line = next(self.stream)
+
+    def take(self, expected=None):
+        token = self.token
+        if token is None or (expected is not None and token != expected):
+            raise ValueError("unexpected token or missing terminator")
+        self.token, self.line = next(self.stream)
+        return token
+
+    def accept(self, token):
+        if self.token == token:
+            self.take()
+            return True
+        return False
+
+    def atom(self):
+        token = self.take()
+        if token.startswith('"'):
+            value = json.loads(token)
+            if not value or not value.isprintable():
+                raise ValueError("expected a printable label")
+            return value
+        if not re.match(r"[A-Za-z0-9_+/-]", token):
+            raise ValueError("expected a label")
+        return token
+
+    def arguments(self):
+        args, options = [], {}
+        self.take("(")
+        while True:
+            name = self.atom()
+            if self.accept("="):
+                if name in options:
+                    raise ValueError("duplicate named argument")
+                options[name] = self.atom()
+            elif options:
+                raise ValueError("put positional arguments before named arguments")
+            else:
+                args.append(name)
+            if not self.accept(","):
+                break
+        self.take(")")
+        return args, options
+
+    def resolve(self, identifier):
+        candidates = self.catalog.get(identifier, ())
+        if len(candidates) != 1:
+            raise ValueError("bare identifier requires one matching --baseline record or an explicit record")
+        return next(iter(candidates))
+
+    def condition(self):
+        name = self.take()
+        args, options = self.arguments()
+        record = options.pop("record", None)
+        if name in CLINVAR:
+            if len(args) != 1 or not re.fullmatch(r"VCV[0-9]{9,}", args[0]):
+                raise ValueError("expected one unversioned VCV accession")
+            vid = int(args[0][3:])
+            if "gene" in options and record is None:
+                record = "gene/" + options.pop("gene") + "/record.json"
+            term = {"field": CLINVAR[name], "variation_id": vid, "record": record or self.resolve(vid)}
+        elif name == "rna.differential":
+            self.take(".")
+            column = self.take()
+            if args or record or "study" not in options or "gene" not in options or "engine" not in options:
+                raise ValueError("RNA requires study, gene, engine and optional cell_type")
+            term = {"field": name + "." + column, "record": "transcriptome/" + options.pop("study") + "/record.json",
+                    "feature_id": options.pop("gene"), "cell_type": options.pop("cell_type", "bulk"),
+                    "engine": options.pop("engine")}
+        elif name in ("PP3", "PS4"):
+            if args or not record or options:
+                raise ValueError("unsupported evidence type requires only an explicit record")
+            return {"field": "criterion." + name, "record": record}
+        elif name == claims.AF or name in claims.TEMPLATES:
+            term = {"field": claims.AF}
+            if args and re.fullmatch(r"(?:VRS:)?ga4gh:VA\.[A-Za-z0-9_-]{32}", args[0]):
+                term["vrs_id"] = args.pop(0).removeprefix("VRS:")
+                record = record or self.resolve(term["vrs_id"])
+            if len(args) > 1 or (args and "stratum" in options) or not record:
+                raise ValueError("expected a unique variant record and one stratum")
+            term["record"] = record
+            stratum = args[0] if args else options.pop("stratum", None)
+            if name in claims.TEMPLATES:
+                if set(options) != {"dataset", "min_an", "threshold"}:
+                    raise ValueError("frequency templates require dataset, min_an and threshold")
+                return {**term, "template": name, "dataset": options["dataset"], "stratum": stratum,
+                        "min_an": _number(options["min_an"]), "value": _number(options["threshold"]),
+                        "op": claims.TEMPLATES[name]}
+            if stratum == "popmax":
+                term["field"] = claims.POPMAX
+            else:
+                term["stratum"] = stratum
+        else:
+            raise ValueError("unknown claim predicate")
+        if options:
+            raise ValueError("unknown argument for this predicate")
+
+        def literal():
+            token = self.atom()
+            if term["field"] == claims.CLASS:
+                return claims.CLASSES.get(token.lower().replace("_", " "), token)
+            return _number(token)
+
+        op = self.take()
+        if op == "in":
+            self.take("{")
+            value = [literal()]
+            while self.accept(","):
+                value.append(literal())
+            self.take("}")
+        else:
+            value = literal()
+        return {**term, "op": op, "value": value}
+
+    def rules(self):
+        rows = []
+        while self.token is not None:
+            self.take("claim")
+            name = self.take()
+            self.take(":")
+            terms = [self.condition()]
+            while self.accept(","):
+                terms.append(self.condition())
+            self.take(".")
+            rows.append({"id": name, "all": terms})
+        return claims.parse(json_bytes({"format": claims.FORMAT, "claims": rows}))
+
+
+def compile_rules(text, baseline=None):
+    compiler = _Compiler(text, baseline)
+    try:
+        return compiler.rules()
+    except (ValueError, OverflowError) as exc:
+        raise ValueError(f"invalid claim language near line {compiler.line}: {exc}") from None
+
+
+def command(argv):
+    parser = argparse.ArgumentParser(prog="bm claim compile", description=__doc__, allow_abbrev=False)
+    parser.add_argument("--input", type=Path, required=True, help="local UTF-8 claim source")
+    parser.add_argument("--out", type=Path, required=True, help="new private JSON rules file")
+    parser.add_argument("--baseline", type=Path, help="resolve bare VCV and VRS identities against a verified snapshot")
+    args = parser.parse_args(argv)
+    with policy.mount("offline"):
+        out = args.out.resolve()
+        _safe_output(out)
+        if args.out.is_symlink() or out.exists() or advisory_store._root() in (out, *out.parents):
+            raise ValueError("choose a new private rules file outside the public feed store")
+        spec = compile_rules(args.input.read_text(encoding="utf-8-sig"), args.baseline)
+        out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+            stage = Path(tmp) / "rules.json"
+            stage.write_bytes(json_bytes(spec))
+            stage.chmod(0o600)
+            os.link(stage, out)
+    print(json.dumps({"claims": len(spec["claims"]), "rules_sha256": execution.digest(spec)}, indent=2))
+    return 0

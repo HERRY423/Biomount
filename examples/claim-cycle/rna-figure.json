@@ -1,0 +1,16 @@
+{
+  "format": "biomount.dependencies.v1",
+  "steps": [
+    {
+      "id": "alpha",
+      "depends": [{"claim": "alpha_demo", "field": "rna.differential"}],
+      "claims": ["alpha_demo"]
+    },
+    {
+      "id": "plot",
+      "after": ["alpha"],
+      "outputs": ["transcriptome/cells-demo/differential.svg"],
+      "illustrates": ["alpha_demo"]
+    }
+  ]
+}

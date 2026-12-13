@@ -1,0 +1,410 @@
+{
+  "accessed_on": "2026-12-12",
+  "comparisons": [
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc?version=1.0",
+      "classification_changed": true,
+      "excluded_fields": []
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=1.0",
+      "classification_changed": null,
+      "excluded_fields": [
+        "condition",
+        "mondo"
+      ]
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/55eb3a77-c7ad-4220-8e4e-4274ebad99c2?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/55eb3a77-c7ad-4220-8e4e-4274ebad99c2?version=1.0",
+      "classification_changed": null,
+      "excluded_fields": [
+        "gene"
+      ]
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/65500b97-e3f4-4f6a-a495-6a030c5a7eba?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/65500b97-e3f4-4f6a-a495-6a030c5a7eba?version=1.0",
+      "classification_changed": true,
+      "excluded_fields": []
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/6aa11fe3-6074-41da-ad5f-54746213c564?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/6aa11fe3-6074-41da-ad5f-54746213c564?version=1.0",
+      "classification_changed": true,
+      "excluded_fields": []
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4?version=2.0",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4?version=1.0",
+      "classification_changed": true,
+      "excluded_fields": []
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.1",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.0",
+      "classification_changed": false,
+      "excluded_fields": []
+    },
+    {
+      "after": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.2",
+      "before": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.1",
+      "classification_changed": false,
+      "excluded_fields": []
+    }
+  ],
+  "reports": [
+    {
+      "approved_on": "2024-08-13",
+      "classification": "Uncertain Significance",
+      "condition": "very long chain acyl-CoA dehydrogenase deficiency",
+      "displayed_clinvar_id": "92270",
+      "gene": "ACADVL (HGNC:37)",
+      "genomic_hgvs": "NC_000017.11:g.7222789T>G",
+      "header": "headers/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc-1.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0008723",
+      "panel": "ACADVL VCEP",
+      "published_on": "2025-01-28",
+      "sha256": "071b169946343311e00f2878f25348d114e14ff7f08e78bb1889f33f6854ff48",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc?version=1.0",
+      "uuid": "136ddbdd-c4c2-436f-bb57-d41b0c6d36dc",
+      "variant": "NM_000018.4(ACADVL):c.1001T>G (p.Met334Arg)",
+      "version": "1.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC related information was provided by the message!",
+        "No CSPEC computed assertion could be determined for this classification!",
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2026-07-14",
+      "classification": "Likely Pathogenic",
+      "condition": "very long chain acyl-CoA dehydrogenase deficiency",
+      "displayed_clinvar_id": null,
+      "gene": "ACADVL (HGNC:37)",
+      "genomic_hgvs": "NC_000017.11:g.7222789T>G",
+      "header": "headers/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc-2.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0008723",
+      "panel": "ACADVL VCEP",
+      "published_on": "2026-07-14",
+      "sha256": "23cf8fa06e477022c40ca39c1f4bd0720e9ad5ff333a1a9a7927926e49360803",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/136ddbdd-c4c2-436f-bb57-d41b0c6d36dc?version=2.0",
+      "uuid": "136ddbdd-c4c2-436f-bb57-d41b0c6d36dc",
+      "variant": "NM_000018.4(ACADVL):c.1001T>G (p.Met334Arg)",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2021-06-16",
+      "classification": "Uncertain Significance",
+      "condition": "cardiomyopathy",
+      "displayed_clinvar_id": "14126",
+      "gene": "MYH7 (HGNC:4625)",
+      "genomic_hgvs": "NC_000014.9:g.23431589C>T",
+      "header": "headers/19ebffaf-dafb-4bb1-929f-9bc09049f137-1.0.txt",
+      "inheritance": "Autosomal dominant inheritance",
+      "mondo": "MONDO:0004994",
+      "panel": "Cardiomyopathy VCEP",
+      "published_on": "2021-06-16",
+      "sha256": "cec23326fc14d5ccbb4b1c2a582177796fd53ce5d0d5b61e3d19ed89e7d7d1e3",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=1.0",
+      "uuid": "19ebffaf-dafb-4bb1-929f-9bc09049f137",
+      "variant": "NM_000257.4(MYH7):c.728G>A (p.Arg243His)",
+      "version": "1.0",
+      "warnings": [
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2025-11-11",
+      "classification": "Uncertain Significance",
+      "condition": "hypertrophic cardiomyopathy",
+      "displayed_clinvar_id": "14126",
+      "gene": "MYH7 (HGNC:4625)",
+      "genomic_hgvs": "NC_000014.9:g.23431589C>T",
+      "header": "headers/19ebffaf-dafb-4bb1-929f-9bc09049f137-2.0.txt",
+      "inheritance": "Autosomal dominant inheritance",
+      "mondo": "MONDO:0005045",
+      "panel": "Cardiomyopathy VCEP",
+      "published_on": "2026-06-04",
+      "sha256": "5709348203955f9283b7314fe4ce99a82125b996c654aacf4fbac269f7f04b82",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=2.0",
+      "uuid": "19ebffaf-dafb-4bb1-929f-9bc09049f137",
+      "variant": "NM_000257.4(MYH7):c.728G>A (p.Arg243His)",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2021-07-08",
+      "classification": "Likely Pathogenic",
+      "condition": "nonsyndromic genetic deafness",
+      "displayed_clinvar_id": "48256",
+      "gene": "N/A",
+      "genomic_hgvs": "NC_000002.12:g.26462182C>T",
+      "header": "headers/55eb3a77-c7ad-4220-8e4e-4274ebad99c2-1.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0019497",
+      "panel": "Hearing Loss VCEP",
+      "published_on": "2022-05-13",
+      "sha256": "ddcc46d9d35f885fc31746f2f7da83fb06cbf12f631fedc64b64d75d6eb3a4b3",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/55eb3a77-c7ad-4220-8e4e-4274ebad99c2?version=1.0",
+      "uuid": "55eb3a77-c7ad-4220-8e4e-4274ebad99c2",
+      "variant": "NM_194248.2(OTOF):c.5193-1G>A",
+      "version": "1.0",
+      "warnings": [
+        "There was no gene found in the curated document received from the VCI/VCEP",
+        "No CSPEC related information was provided by the message!",
+        "No CSPEC computed assertion could be determined for this classification!",
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2024-09-24",
+      "classification": "Likely Pathogenic",
+      "condition": "nonsyndromic genetic deafness",
+      "displayed_clinvar_id": null,
+      "gene": "OTOF (HGNC:9381)",
+      "genomic_hgvs": "NC_000002.12:g.26462182C>T",
+      "header": "headers/55eb3a77-c7ad-4220-8e4e-4274ebad99c2-2.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0019497",
+      "panel": "Hearing Loss VCEP",
+      "published_on": "2024-09-30",
+      "sha256": "508d91ea15904395baec125f784fd9d59bf58e7175ec1bb42b4c7638e8dc2a38",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/55eb3a77-c7ad-4220-8e4e-4274ebad99c2?version=2.0",
+      "uuid": "55eb3a77-c7ad-4220-8e4e-4274ebad99c2",
+      "variant": "NM_194248.2(OTOF):c.5193-1G>A",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2022-09-06",
+      "classification": "Likely Pathogenic",
+      "condition": "glycogen storage disease II",
+      "displayed_clinvar_id": "188786",
+      "gene": "GAA (HGNC:2548)",
+      "genomic_hgvs": "NC_000017.11:g.80112666G>A",
+      "header": "headers/65500b97-e3f4-4f6a-a495-6a030c5a7eba-1.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0009290",
+      "panel": "Lysosomal Diseases VCEP",
+      "published_on": "2022-09-19",
+      "sha256": "faf233bb53e73e3f9b61a1f166fdd94c516b00301e0a71e0dc9e5071e304f610",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/65500b97-e3f4-4f6a-a495-6a030c5a7eba?version=1.0",
+      "uuid": "65500b97-e3f4-4f6a-a495-6a030c5a7eba",
+      "variant": "NM_000152.5(GAA):c.1843G>A (p.Gly615Arg)",
+      "version": "1.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC related information was provided by the message!",
+        "No CSPEC computed assertion could be determined for this classification!",
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2026-03-03",
+      "classification": "Pathogenic",
+      "condition": "glycogen storage disease II",
+      "displayed_clinvar_id": null,
+      "gene": "GAA (HGNC:2548)",
+      "genomic_hgvs": "NC_000017.11:g.80112666G>A",
+      "header": "headers/65500b97-e3f4-4f6a-a495-6a030c5a7eba-2.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0009290",
+      "panel": "Lysosomal Diseases VCEP",
+      "published_on": "2026-03-03",
+      "sha256": "377013a18e2cda705673e794e7ae911154d353667cef049ecf1911922fbf70e8",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/65500b97-e3f4-4f6a-a495-6a030c5a7eba?version=2.0",
+      "uuid": "65500b97-e3f4-4f6a-a495-6a030c5a7eba",
+      "variant": "NM_000152.5(GAA):c.1843G>A (p.Gly615Arg)",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2022-12-14",
+      "classification": "Pathogenic",
+      "condition": "very long chain acyl-CoA dehydrogenase deficiency",
+      "displayed_clinvar_id": "92290",
+      "gene": "ACADVL (HGNC:37)",
+      "genomic_hgvs": "NC_000017.11:g.7222175A>C",
+      "header": "headers/6aa11fe3-6074-41da-ad5f-54746213c564-1.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0008723",
+      "panel": "ACADVL VCEP",
+      "published_on": "2022-12-14",
+      "sha256": "736ab1c5709493070e48d32e8e1b5f28582812ff01e014c4251121bda00cf19c",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/6aa11fe3-6074-41da-ad5f-54746213c564?version=1.0",
+      "uuid": "6aa11fe3-6074-41da-ad5f-54746213c564",
+      "variant": "NM_000018.4(ACADVL):c.753-2A>C",
+      "version": "1.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC related information was provided by the message!",
+        "No CSPEC computed assertion could be determined for this classification!",
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2023-05-09",
+      "classification": "Likely Pathogenic",
+      "condition": "very long chain acyl-CoA dehydrogenase deficiency",
+      "displayed_clinvar_id": "92290",
+      "gene": "ACADVL (HGNC:37)",
+      "genomic_hgvs": "NC_000017.11:g.7222175A>C",
+      "header": "headers/6aa11fe3-6074-41da-ad5f-54746213c564-2.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0008723",
+      "panel": "ACADVL VCEP",
+      "published_on": "2023-05-09",
+      "sha256": "c2c424ec9e524ef32bdbc1d9893456aa19c0676d37a33405a881dafe219ea18a",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/6aa11fe3-6074-41da-ad5f-54746213c564?version=2.0",
+      "uuid": "6aa11fe3-6074-41da-ad5f-54746213c564",
+      "variant": "NM_000018.4(ACADVL):c.753-2A>C",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC related information was provided by the message!",
+        "No CSPEC computed assertion could be determined for this classification!",
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2025-01-15",
+      "classification": "Uncertain Significance",
+      "condition": "hereditary thrombocytopenia and hematologic cancer predisposition syndrome",
+      "displayed_clinvar_id": "1684391",
+      "gene": "RUNX1 (HGNC:861)",
+      "genomic_hgvs": "NC_000021.9:g.34880560T>C",
+      "header": "headers/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4-1.0.txt",
+      "inheritance": "Autosomal dominant inheritance",
+      "mondo": "MONDO:0011071",
+      "panel": "Myeloid Malignancy VCEP",
+      "published_on": "2025-01-15",
+      "sha256": "8911be56c1b9bfd50dc01061075cb8ddfda6b184b67217f3cd87680f6b4f19ca",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4?version=1.0",
+      "uuid": "7c06cdc2-7517-44e4-aafe-e8b838a5f0a4",
+      "variant": "NM_001754.5(RUNX1):c.505A>G (p.Arg169Gly)",
+      "version": "1.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2026-04-29",
+      "classification": "Likely Pathogenic",
+      "condition": "hereditary thrombocytopenia and hematologic cancer predisposition syndrome",
+      "displayed_clinvar_id": "1684391",
+      "gene": "RUNX1 (HGNC:861)",
+      "genomic_hgvs": "NC_000021.9:g.34880560T>C",
+      "header": "headers/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4-2.0.txt",
+      "inheritance": "Autosomal dominant inheritance",
+      "mondo": "MONDO:0011071",
+      "panel": "Myeloid Malignancy VCEP",
+      "published_on": "2026-04-29",
+      "sha256": "dc0bd72c396745e3a858ca76b416cc315a057ef1ac9b973efa23cccf394af205",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/7c06cdc2-7517-44e4-aafe-e8b838a5f0a4?version=2.0",
+      "uuid": "7c06cdc2-7517-44e4-aafe-e8b838a5f0a4",
+      "variant": "NM_001754.5(RUNX1):c.505A>G (p.Arg169Gly)",
+      "version": "2.0",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2020-06-15",
+      "classification": "Likely Pathogenic",
+      "condition": "glycogen storage disease II",
+      "displayed_clinvar_id": null,
+      "gene": "GAA (HGNC:2548)",
+      "genomic_hgvs": "NC_000017.11:g.80104979del",
+      "header": "headers/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb-1.0.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0009290",
+      "panel": "Lysosomal Diseases VCEP",
+      "published_on": "2020-11-11",
+      "sha256": "2e1c325116a837902435e74887764f2acc44c4846e7f4917be9d079fbf3b3ac1",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.0",
+      "uuid": "fad4b958-eef9-4b84-96cf-9fa7bee3e3eb",
+      "variant": "NM_000152.5(GAA):c.393del (p.Ser132fs)",
+      "version": "1.0",
+      "warnings": [
+        "No Criteria Specification was provided in the publication event for the variant classifaction.",
+        "The Criteria Specification shown below is a best-estimate based on the VCEP, gene, disease, and publication date."
+      ]
+    },
+    {
+      "approved_on": "2023-03-10",
+      "classification": "Likely Pathogenic",
+      "condition": "glycogen storage disease II",
+      "displayed_clinvar_id": null,
+      "gene": "GAA (HGNC:2548)",
+      "genomic_hgvs": "NC_000017.11:g.80104979del",
+      "header": "headers/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb-1.1.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0009290",
+      "panel": "Lysosomal Diseases VCEP",
+      "published_on": "2023-03-10",
+      "sha256": "6991ad43b973a5b6bbbcef16f81f4eef68ca0d3c4e6e7d56b93212bb4a474acc",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.1",
+      "uuid": "fad4b958-eef9-4b84-96cf-9fa7bee3e3eb",
+      "variant": "NM_000152.5(GAA):c.393del (p.Ser132fs)",
+      "version": "1.1",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    },
+    {
+      "approved_on": "2026-04-09",
+      "classification": "Likely Pathogenic",
+      "condition": "glycogen storage disease II",
+      "displayed_clinvar_id": "371580",
+      "gene": "GAA (HGNC:2548)",
+      "genomic_hgvs": "NC_000017.11:g.80104979del",
+      "header": "headers/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb-1.2.txt",
+      "inheritance": "Autosomal recessive inheritance",
+      "mondo": "MONDO:0009290",
+      "panel": "Lysosomal Diseases VCEP",
+      "published_on": "2026-04-09",
+      "sha256": "6cef9ff647f254a561ae942f0953d0dce2346a9003c8191f383e8d26ea75ab80",
+      "url": "https://erepo.clinicalgenome.org/evrepo/ui/classification/fad4b958-eef9-4b84-96cf-9fa7bee3e3eb?version=1.2",
+      "uuid": "fad4b958-eef9-4b84-96cf-9fa7bee3e3eb",
+      "variant": "NM_000152.5(GAA):c.393del (p.Ser132fs)",
+      "version": "1.2",
+      "warnings": [
+        "Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data",
+        "No CSPEC computed assertion could be determined for this classification!"
+      ]
+    }
+  ],
+  "retrieval": "Exa indexed report header excerpts, outer line whitespace stripped",
+  "scope": "Selected versions only. No ClinVar or manual rule adjudication.",
+  "source": "Clinical Genome Resource (ClinGen), Evidence Repository",
+  "terms": "https://clinicalgenome.org/docs/terms-of-use/",
+  "terms_excerpt_sha256": "4e26581e6111ceb68a9c084b053a683e35085569b8d945a858c8cdc3b50a1614"
+}

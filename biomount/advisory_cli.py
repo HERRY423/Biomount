@@ -12,7 +12,7 @@ from .recheck import _atomic, _safe_output
 from .snapshots import Snapshot, freeze
 
 
-def _write(out, result):
+def _write(out, result, *, draft_stream=None):
     """Never write local findings to the public resource tree or a frozen evidence directory."""
     dest = out.resolve()
     _safe_output(dest)
@@ -100,6 +100,13 @@ def _write(out, result):
                     + " |"
                 )
         lines.extend(["", "`findings.tsv` 逐行列出相关结论、步骤与产物。`audit.json` 保存完整审计结果。", ""])
+        if draft_stream:
+            from .contribution import draft
+            proposal = draft(draft_stream, result)
+            _atomic(staged / "draft.json", json_bytes(proposal))
+            lines += ["## 待人工核对的公开记录", "",
+                      f"`draft.json` 列出 {len(proposal['entries'])} 条候选。没有发送任何内容。"
+                      "命中哪些公开记录也可能暴露研究兴趣，分享前请复核证据和披露范围。", ""]
         _atomic(staged / "findings.tsv", review._tsv(["baseline", *fields], rows))
         _atomic(staged / "README.md", "\n".join(lines).encode())
         staged.rename(dest)
@@ -177,6 +184,7 @@ def audit(argv):
     p.add_argument("--read-set", type=Path)
     p.add_argument("--out", type=Path)
     p.add_argument("--show-local-labels", action="store_true", help="include private names only in --out")
+    p.add_argument("--draft", action="store_true", help="prepare a local draft for human review in --out")
     p.add_argument("--fail-on", choices=["matches", "review", "incomplete", "any"])
     path = Path(argv[0])
     if argv[0] == "advisories":
@@ -194,10 +202,12 @@ def audit(argv):
             p.error("expected a snapshot, project JSON, annotated VCF or manuscript")
         argv = [option, *argv]
     args = p.parse_args(argv)
+    if args.draft and not args.out:
+        p.error("--draft requires --out")
     with policy.mount("offline"):
         result = _run_audit(args)
         if args.out:
-            _write(args.out, result)
+            _write(args.out, result, draft_stream=args.stream if args.draft else None)
     print(json.dumps(_summary(result) if args.out else result, indent=2))
     if result.get("failed"):
         return 2
@@ -209,8 +219,10 @@ def audit(argv):
 
 
 def command(argv):
+    from . import clinvar_delta, feed_signature
     p = argparse.ArgumentParser(prog="biomount advisory", description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
+    clinvar_delta.add_delta_parser(sub)
     build = sub.add_parser("build", allow_abbrev=False)
     build.add_argument("--baseline", type=Path, required=True)
     build.add_argument("--current", type=Path, required=True)
@@ -229,11 +241,13 @@ def command(argv):
     check = sub.add_parser("verify", allow_abbrev=False)
     check.add_argument("directory", type=Path)
     check.add_argument("--expect")
+    feed_signature.options(check)
     install = sub.add_parser("install", allow_abbrev=False)
     install.add_argument("directory", type=Path)
     install.add_argument("--stream", required=True)
     install.add_argument("--expect", help="trusted feed ID obtained independently")
     attest.verification_options(install)
+    feed_signature.options(install)
     install.add_argument("--audit-all", type=Path, metavar="DIR", help="also scan local impact subscriptions")
     sub.add_parser("list")
     args = p.parse_args(argv)
@@ -249,8 +263,11 @@ def command(argv):
                 sources=args.source,
             )
             result = store.publish(args.out, feed)
+        elif args.action == "delta":
+            result = clinvar_delta.run_delta(args)
         elif args.action == "verify":
-            result = store.summary(advisory.verify(args.directory.resolve(), args.expect))
+            result = store.verify(args.directory, args.expect, sigstore_bundle=args.sigstore_bundle,
+                                  trusted_root=args.trusted_root)
         elif args.action == "list":
             result = store.catalog()
         else:
@@ -263,6 +280,8 @@ def command(argv):
                 receipt=args.receipt,
                 timestamp=args.timestamp,
                 tsa_ca=args.tsa_ca,
+                sigstore_bundle=args.sigstore_bundle,
+                trusted_root=args.trusted_root,
             )
             if args.audit_all:
                 batch = _all(Index(store.load(args.stream, result["feed_id"])))

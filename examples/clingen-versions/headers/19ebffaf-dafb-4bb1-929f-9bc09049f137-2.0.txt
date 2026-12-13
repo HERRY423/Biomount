@@ -1,0 +1,47 @@
+# Evidence Repository - Clinical Genome Resources
+URL: https://erepo.clinicalgenome.org/evrepo/ui/classification/19ebffaf-dafb-4bb1-929f-9bc09049f137?version=2.0
+
+Evidence Repository - Clinical Genome Resources
+
+The ClinGen Evidence Repository is an FDA-recognized human genetic variant database containing expert-curated assertions regarding variants' pathogenicity and supporting evidence summaries. [Disclaimer]
+
+- Gene obtained from curated document aligns with the Allele Registry but not with ClinVar data
+- No CSPEC computed assertion could be determined for this classification!
+
+### Variant: NM_000257.4(MYH7):c.728G>A (p.Arg243His)
+
+#### 14126 (ClinVar)
+
+Gene: MYH7 (HGNC:4625)
+
+Condition: hypertrophic cardiomyopathy (MONDO:0005045)
+
+Inheritance Mode: Autosomal dominant inheritance
+
+UUID: 19ebffaf-dafb-4bb1-929f-9bc09049f137
+
+Approved on: 2025/11/11
+
+Published on: 2026/6/4
+
+### HGVS expressions
+
+NC_000014.9:g.23431589C>T
+
+CM000676.2:g.23431589C>T
+
+NC_000014.8:g.23900798C>T
+
+CM000676.1:g.23900798C>T
+
+NM_000257.3:c.728G>A
+
+### Uncertain Significance
+
+Met criteria codes 3 PS4_Supporting PP3 PM2
+
+Not Met criteria codes 14 BS1 BS4 BS3 BP4 BP2 BP5 PS3 PS1 PS2 PP1 BA1 PM5 PM6 PM1
+
+#### Expert Panel
+
+Cardiomyopathy VCEP

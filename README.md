@@ -1,8 +1,25 @@
 # biomount：把生物数据库挂成一个文件系统
+<!-- mcp-name: io.github.HERRY423/biomount -->
 
-[English quickstart](README.en.md) · [从更新追到结论和图表](docs/research-updates.md) · [跨机构签名与离线验签](docs/verified-handoff.md)
+[离线入门](docs/quickstart.md) · [研究规则复核](docs/claims.md) · [从更新追到结论和图表](docs/research-updates.md) · [跨机构签名与离线验签](docs/verified-handoff.md) · [English](README.en.md)
 
 先看三件事。`freeze` 固定当时的证据，`evidence cite` 把已送达的字段关联到结论，`impact trace` 找出一次发布后哪些图表和结论需要复核。可以直接读取目录中的文件，也可以用 mcpfs 挂载。
+
+**从一次更新开始。** 在仓库根目录用 Python 3.9 以上版本运行以下离线示例。它核对 50 对历史记录的分类和审核星级，输出 34 条仍成立的规则、16 条出现反例的规则及读取回执。示例检验字段变化，不能据此做临床判读。
+
+~~~bash
+work=$(mktemp -d)
+python examples/public-drift/claims.py --work "$work/case"
+cat "$work/case/evaluation/review.tsv"
+~~~
+
+安装后用 `bm watch` 检查本地公告，`bm claim` 复核研究规则，`bm verify` 核验快照，`bm serve` 提供 MCP 服务。原有 `biomount` 命令保持可用。
+
+[G1–G6 离线演练与验收](docs/round4-generations.md)从文本规则开始，复用签名计算、比较历史视图、排列复核顺序，最后核验图表徽章与本地贡献草稿。演练将公开修订、合成对照和待人工确认的结果分开报告。
+
+[G1 独立核对与 G3 真实历史](docs/round4-validation.md)记录 100 份精确版本 XML 的程序对照、两组独立盲评材料，以及 143 份月表和 22 份早期 RCV 归档的覆盖范围。
+
+[基础设施使用与验收](docs/round4-infrastructure.md)介绍周度观测、签名核验、增量求值、列式查询和多渠道发行。维护命令统一从 `bm admin` 进入。
 
 `biomount` 是一个 MCP server，专门为 [openai/mcpfs](https://github.com/openai/mcpfs) 设计。用 mcpfs 挂载以后：
 

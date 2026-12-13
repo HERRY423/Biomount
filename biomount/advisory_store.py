@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import advisory, attest, workflow
+from . import advisory, attest, feed_signature, workflow
 from .config import CONFIG
 from .execution import digest
 from .projects import json_bytes
@@ -102,23 +102,43 @@ def load(stream, revision="latest", expected=None):
     return feed
 
 
+def _verified(source, expected, sigstore_bundle, trusted_root):
+    feed = advisory.verify(Path(source).resolve(), expected)
+    if sigstore_bundle is not None or trusted_root is not None:
+        trust = feed_signature.verify(feed, sigstore_bundle, trusted_root)
+        if not trust or "sigstore" not in trust:
+            raise ValueError("missing Sigstore verification result")
+        return feed, trust
+    return feed, None
+
+
+def verify(source, expected=None, *, sigstore_bundle=None, trusted_root=None):
+    feed, trust = _verified(source, expected, sigstore_bundle, trusted_root)
+    return {**summary(feed), "trust": trust} if trust else summary(feed)
+
+
 def install(
-    source, stream, *, expected=None, identity=None, allowed_signers=None, receipt=None, timestamp=None, tsa_ca=None
+    source, stream, *, expected=None, identity=None, allowed_signers=None, receipt=None, timestamp=None, tsa_ca=None,
+    sigstore_bundle=None, trusted_root=None,
 ):
     if _pinned.get() is not None:
         raise ValueError("cannot import from a pinned session")
     source = Path(source).resolve()
-    if identity or allowed_signers or receipt or timestamp or tsa_ca:
+    if any(arg is not None for arg in (identity, allowed_signers, receipt, timestamp, tsa_ca)):
+        if sigstore_bundle is not None or trusted_root is not None:
+            raise ValueError("choose either OpenSSH or Sigstore verification")
         info = attest.verify(source, identity, allowed_signers, receipt, expected, timestamp, tsa_ca)
         if info["kind"] != "drift-feed":
             raise ValueError("expected a signed drift feed")
         expected = info["id"]
         trust = {"receipt_sha256": info["receipt_sha256"]}
-    elif expected and advisory.SHA.fullmatch(expected):
-        trust = {"pinned": True}
+        feed = advisory.verify(source, expected)
     else:
-        raise ValueError("supply an independent --expect digest or a trusted signature")
-    feed = advisory.verify(source, expected)
+        if expected is None and sigstore_bundle is None and trusted_root is None:
+            raise ValueError("supply an independent --expect digest or a trusted signature")
+        feed, trust = _verified(source, expected, sigstore_bundle, trusted_root)
+        expected = feed["feed_id"]
+        trust = trust or {"pinned": True}
     if stream != feed["stream"]:
         raise ValueError("unexpected public stream")
     root = _root()
@@ -131,6 +151,9 @@ def install(
         if history:
             head = load(stream)
             if head["feed_id"] == expected:
+                if "sigstore" in trust and trust["sigstore"] != history[-1]["trust"].get("sigstore"):
+                    history[-1]["trust"].update(trust)
+                    _atomic(safe_path(root, "index.json"), json_bytes(_catalog(streams)))
                 return history[-1]
             if feed["observed"] <= head["observed"]:
                 raise ValueError("refusing a rollback or conflicting observation date")

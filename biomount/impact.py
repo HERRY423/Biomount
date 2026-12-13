@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from . import drift, execution, impact_report, impact_views, policy, snapshots, workflow, workspace
+from . import claims, drift, execution, impact_report, impact_views, policy, snapshots, workflow, workspace
 from .config import CONFIG
 from .impact_storage import Payloads
 from .local import _hash, _stamp, updates
@@ -65,6 +65,8 @@ class ImpactView(workspace.Workspace):
         required = {"README.md", "steps.tsv", "claims.tsv", "artifacts.tsv", "tables.tsv", "event-drift.json"}
         if "tracking" in report["summary"]:
             required.update(impact_views.FIXED)
+        if "evaluation" in report["summary"]:
+            required.update("evaluation/" + name for name in claims.FILES)
         if not required <= self.views.keys() or any(not impact_views.PAGES.fullmatch(p)
                                                     for p in self.views.keys() - required - {"plan.json"}):
             raise ValueError("unexpected impact files")
@@ -223,7 +225,8 @@ def _copy(source, target):
     return Snapshot(target, source.id)
 
 
-def register(name, *, project=None, snapshot=None, dependencies=None, read_set=None, artifacts_root=None, since=None):
+def register(name, *, project=None, snapshot=None, dependencies=None, read_set=None, artifacts_root=None, since=None,
+             rules=None):
     if (project is None) == (snapshot is None):
         raise ValueError("choose one project or existing snapshot")
     root = _tracker(name)
@@ -262,6 +265,8 @@ def register(name, *, project=None, snapshot=None, dependencies=None, read_set=N
                         "bindings": bindings, "external": {"path_sha256": digest(str(external).encode())} if external else None,
                         "readset_sha256": reads,
                         "start": head["event_id"] if head else None, "contains_sample_data": baseline.contains_sample_data}
+        if rules:
+            registration["claim_rules"] = claims.parse(Path(rules).read_bytes())
         if graph:
             view = workspace.Workspace(tmp / "check", workspace.build(baseline.root, baseline.root, tmp / "check"))
             plan = _plan(view, stage, registration)
@@ -281,7 +286,21 @@ def _files(root, reg, view, previous, steps, event, observed):
     plan = _plan(view, root, reg)
     current = view.snapshots["current"]
     delta = drift.compare_verified(previous, current)
-    summary, rows, files = impact_report.derive(view, previous, steps, plan, reg["bindings"], observed, event, delta)
+    summary, rows, files = impact_report.derive(view, previous, steps, plan, reg["bindings"], observed, event, delta,
+                                               has_rules="claim_rules" in reg)
+    if "claim_rules" in reg:
+        spec = claims.parse(json_bytes(reg["claim_rules"]))
+        report = json.loads(view.read("diff/drift.json")[1])
+        evaluation, proofs = claims.evaluate(view.snapshots, report, spec)
+        summary["evaluation"] = evaluation
+        files.update({"evaluation/" + name: data for name, data in proofs.items()})
+        counts = evaluation["summary"]
+        files["README.md"] += (
+            f"\n## 登记的研究规则\n\n仍成立 {counts['still_holds']} 条，出现反例 {counts['now_false']} 条，"
+            f"无法判定 {counts['undetermined']} 条，基线已不满足 {counts['baseline_false']} 条。"
+            "规则结果仅用于研究复核，不替代临床判读或工作流的重算计划。\n\n"
+            "[逐项核对](evaluation/review.tsv) · [规则和读取凭据索引](evaluation/claims.json)\n"
+        ).encode()
     files["event-drift.json"] = json_bytes(delta)
     if plan:
         # A stale or deleted external result must block extraction for its descendants.
@@ -439,6 +458,11 @@ def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, ou
         result = {**summary, "impact_id": parent, "directory": str(dest)}
         if claim or output:
             result["matches"] = _trace(dest, baseline, claim, output, indexed="tracking" in summary)
+        if claim and "claim_rules" in reg:
+            rules = reg["claim_rules"]["claims"]
+            evaluated = _json(dest / "evaluation/claims.json")["claims"]
+            result["evaluation_match"] = next((row for rule, row in zip(rules, evaluated)
+                                               if rule["id"] == claim), None)
         history.append(result)
     if existing:
         raise ValueError("unlinked impact events or activation rollback")
@@ -455,6 +479,7 @@ def _walk(root, events, *, sync=False, replay=False, expect=None, claim=None, ou
         if status:
             statuses[f"study-{i}" if reg["contains_sample_data"] else key] = status
     return {"subscription": reg["id"], "head": parent, "baseline": baseline.id,
+            **({"claim_rules_sha256": execution.digest(reg["claim_rules"])} if "claim_rules" in reg else {}),
             "pending": pending, "events": history, "tracking": statuses,
             "contains_sample_data": reg["contains_sample_data"]}
 
@@ -478,8 +503,14 @@ def sync_all():
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="biomount impact")
+    from . import claim_operations
+    if argv and argv[0] in claim_operations.OPERATIONS:
+        return claim_operations.dispatch(argv)
+    parser = argparse.ArgumentParser(prog="biomount impact", epilog=claim_operations.HELP,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="verb", required=True)
+    claims.options(sub.add_parser("evaluate", allow_abbrev=False, help="re-evaluate claims on frozen evidence",
+                                 epilog=claim_operations.HELP, formatter_class=argparse.RawDescriptionHelpFormatter))
     sub.add_parser("history", help="verify and list committed local release activations")
     register_cmd = sub.add_parser("register", help="bind a project or frozen baseline to the activation journal")
     register_cmd.add_argument("--name", required=True)
@@ -487,6 +518,7 @@ def command(argv):
     select.add_argument("--project", type=Path)
     select.add_argument("--snapshot", type=Path)
     register_cmd.add_argument("--dependencies", type=Path)
+    register_cmd.add_argument("--rules", type=Path, help="bind local claim rules for every activation and export")
     register_cmd.add_argument("--read-set", type=Path)
     register_cmd.add_argument("--artifacts-root", type=Path)
     register_cmd.add_argument("--since", help="activation ID for a historical starting point")
@@ -515,6 +547,8 @@ def command(argv):
         attest.verification_options(action)
     args = vars(parser.parse_args(argv))
     verb = args.pop("verb")
+    if verb == "evaluate":
+        return claims.run(**args)
     bundle = args.pop("bundle", None)
     trust = {key: args.pop(key, None) for key in ("identity", "allowed_signers", "receipt", "timestamp", "tsa_ca")}
     if any(value is not None for value in trust.values()):

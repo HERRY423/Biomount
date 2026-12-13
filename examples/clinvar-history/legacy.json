@@ -1,0 +1,222 @@
+{
+  "ClinVarFullRelease_2013-01.xml.gz": {
+    "bytes": 15814913,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:46.004253+00:00",
+    "projection_sha256": "541b15256dbe9b80eda441342206009b7317be86efbfbd540b027206559522d9",
+    "released": "2013-01-24 13:40:54",
+    "sha256": "b403d6a74aefc669fe9576f4fd029a81fabe88a15ab1d7af4f77aff9784f2076",
+    "uncompressed_bytes": 261839661,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-01.xml.gz"
+  },
+  "ClinVarFullRelease_2013-04.xml.gz": {
+    "bytes": 16044443,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:48.023181+00:00",
+    "projection_sha256": "db815b9b43744cff922b9744b6c0c8a7bdda8ec37922083c6f570fcd5040913f",
+    "released": "2013-04-08 19:25:06",
+    "sha256": "be0b20f8fa1bc8201d886b0abd8c5cfa4934a837c211266ce48fff7fd4317ae9",
+    "uncompressed_bytes": 256215074,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-04.xml.gz"
+  },
+  "ClinVarFullRelease_2013-05.xml.gz": {
+    "bytes": 19557683,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:50.596799+00:00",
+    "projection_sha256": "e9716cfe7de0fce3a8c5a8a2e62e4a6501fe1f7fbd9adf908944cdf67b22d988",
+    "released": "2013-05-06 12:02:41",
+    "sha256": "0d55d8b49c8a51835ed95a5f9da501bfdd1bc088d2e6ecd1aabe946a30b40b44",
+    "uncompressed_bytes": 316344853,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-05.xml.gz"
+  },
+  "ClinVarFullRelease_2013-08.xml.gz": {
+    "bytes": 23079450,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:53.747839+00:00",
+    "projection_sha256": "91603da45816d22e7598980394e5af67c05e19c5c8c4ab8878412c39b3a66036",
+    "released": "2013-08-09 14:51:31",
+    "sha256": "316de52cac51ef61aaffd38b19060874301168aed2ffda9dd8437a98fd5602f1",
+    "uncompressed_bytes": 382972911,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-08.xml.gz"
+  },
+  "ClinVarFullRelease_2013-08a.xml.gz": {
+    "bytes": 22315364,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:56.405484+00:00",
+    "projection_sha256": "ba234e992edb9377d315111f0bf6302b3d29a58cc778916f524c58d38325f8e7",
+    "released": "2013-08-01 17:18:11",
+    "sha256": "8731b07507dd7f3d327b45e717db10f46861cd9d032e67964e8f571000d24d5b",
+    "uncompressed_bytes": 360493489,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-08a.xml.gz"
+  },
+  "ClinVarFullRelease_2013-09.xml.gz": {
+    "bytes": 30922026,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:43:59.967653+00:00",
+    "projection_sha256": "9d7fd97c9abdbf31f62a868a1ac272fed81141497561be17e995b7c8ce5d16e9",
+    "released": "2013-09-12 07:21:11",
+    "sha256": "8c666f6f9516574ee63bdffbf0f1b63c959b5e86c9c4290e25647a2004141343",
+    "uncompressed_bytes": 478129599,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-09.xml.gz"
+  },
+  "ClinVarFullRelease_2013-10.xml.gz": {
+    "bytes": 31737813,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:44:04.347894+00:00",
+    "projection_sha256": "0c042e94f44a89297b6beac5be5f538519e40dc19352384f1778374e76a4fe2a",
+    "released": "2013-10-01 07:07:03",
+    "sha256": "1a662cc62efaa77a19f155d2e8619d1b8733bd6cf4ba2474ee89705b26ed5e5a",
+    "uncompressed_bytes": 490220799,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-10.xml.gz"
+  },
+  "ClinVarFullRelease_2013-11.xml.gz": {
+    "bytes": 36090366,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:44:08.908261+00:00",
+    "projection_sha256": "6fcc1d02e8bc0251e3e68b8970498b2af69ed6a68db7a02f5e616be675230257",
+    "released": "2013-11-06 11:25:32",
+    "sha256": "6415922185b599c17f33103b60b5b5ea8ba490963a7f693525e09ed5e0e8b01b",
+    "uncompressed_bytes": 570624234,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-11.xml.gz"
+  },
+  "ClinVarFullRelease_2013-12.xml.gz": {
+    "bytes": 36031748,
+    "directory_sha256": "697b63ba9786667f1e5230ac99e38a0c63b9f267002735c49063b4f376c063c0",
+    "downloaded_utc": "2026-12-13T03:44:14.543259+00:00",
+    "projection_sha256": "8adb9f1a09dce1a147b55333ca2da00fde4c6bebebca8c3ce927d450153c6eeb",
+    "released": "2013-12-05 12:34:44",
+    "sha256": "099ece2e35391fd25eda26bb4143ba7721434e001a82c405f48f435e79716fc9",
+    "uncompressed_bytes": 577510883,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2013/ClinVarFullRelease_2013-12.xml.gz"
+  },
+  "ClinVarFullRelease_2014-01.xml.gz": {
+    "bytes": 37050085,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:18.750531+00:00",
+    "projection_sha256": "e79ce09f4f599d8bf30660bf0e9bdf54949ec0a2a8f3e6e53fbac3e38a87913f",
+    "released": "2014-01-02 12:11:49",
+    "sha256": "bbd097b02911710ebdbaabf7d81464d250dfa8b2f6025fb60d4b02e6dade4dd0",
+    "uncompressed_bytes": 610146130,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-01.xml.gz"
+  },
+  "ClinVarFullRelease_2014-02.xml.gz": {
+    "bytes": 40056769,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:21.600626+00:00",
+    "projection_sha256": "aca634370a0ef98e4423cf12e63f882f8019041276b0abd623b8d303b9883fbe",
+    "released": "2014-02-13 13:34:02",
+    "sha256": "31088a4f9cb3e7877c7f5db268df5d909b99c9772f0e96d7ef7c23cbb53ab7e6",
+    "uncompressed_bytes": 707405323,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-02.xml.gz"
+  },
+  "ClinVarFullRelease_2014-03.xml.gz": {
+    "bytes": 39829730,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:24.823669+00:00",
+    "projection_sha256": "40f3d5d2193799c78c0f7bb3f91b7cfc1f05403b05166f279183142950bb522e",
+    "released": "2014-03-07 10:54:12",
+    "sha256": "e450182c2e5466c37b297fd991b9f0c015b2f7423562a278f90851c06c71dcb8",
+    "uncompressed_bytes": 711903666,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-03.xml.gz"
+  },
+  "ClinVarFullRelease_2014-04.xml.gz": {
+    "bytes": 48860496,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:28.271882+00:00",
+    "projection_sha256": "cee19d7ce2fcb75051423ea9695b4639c32edac65f49cd2a12d2649836a3dbf5",
+    "released": "2014-04-03 16:55:33",
+    "sha256": "c793079f881f6c1a16be79b7322de12ad497e12c6d80f935d814bf29e4ca6ad5",
+    "uncompressed_bytes": 918262672,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-04.xml.gz"
+  },
+  "ClinVarFullRelease_2014-05.xml.gz": {
+    "bytes": 51576466,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:31.866202+00:00",
+    "projection_sha256": "679f40c9a28f14c236723686c9985d7621563566819f0b1bcb8a50ed295c84a5",
+    "released": "2014-05-01 17:53:19",
+    "sha256": "f0018f3256ab435711ff0fa03b7eaf3b0e21009000ea1c1611c5b54e2544f029",
+    "uncompressed_bytes": 949563455,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-05.xml.gz"
+  },
+  "ClinVarFullRelease_2014-06.xml.gz": {
+    "bytes": 55845181,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:35.461730+00:00",
+    "projection_sha256": "8e795b7fe19f78868ba535c5778bc39c77ad0575816c50b6839f5a6a5b1352fd",
+    "released": "2014-06-05 07:42:09",
+    "sha256": "aed61f2d36f038d7a1aa11483ba392272e256e470f1b25bc3dbea9097b119828",
+    "uncompressed_bytes": 1029880443,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-06.xml.gz"
+  },
+  "ClinVarFullRelease_2014-07.xml.gz": {
+    "bytes": 58551568,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:42.268622+00:00",
+    "projection_sha256": "a9d6b46c7c15d3a52a5708271ce234ea1e26bc8d6dc37b4e1ef063fcd9fa66d7",
+    "released": "2014-07-03 14:33:12",
+    "sha256": "4604fca12e1724e6b54293fe36ab0fd68441e26ad79a10d16cd43d8ca93d49c0",
+    "uncompressed_bytes": 1120274065,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-07.xml.gz"
+  },
+  "ClinVarFullRelease_2014-08.xml.gz": {
+    "bytes": 63262915,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:48.910004+00:00",
+    "projection_sha256": "d5661926fac54a794148256ee0daf95775429e3b5ba0b6dc72bec48118ce5b60",
+    "released": "2014-08-07 13:48:32",
+    "sha256": "a0959af72890f3ae2a1d6b5a5b71aa3d0fc79d4c71b103d5c2ac08c12b0640b2",
+    "uncompressed_bytes": 1223786641,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-08.xml.gz"
+  },
+  "ClinVarFullRelease_2014-09.xml.gz": {
+    "bytes": 65496191,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:44:55.356482+00:00",
+    "projection_sha256": "44d121db47549fd2381a77e1f18e8edba36c360fe68c3b969ea10305fea995ec",
+    "released": "2014-09-04 13:27:30",
+    "sha256": "ea7cc0ecf1895644fef2145b91dc00fd36af4457207828c726f2936b0f030239",
+    "uncompressed_bytes": 1285807922,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-09.xml.gz"
+  },
+  "ClinVarFullRelease_2014-10.xml.gz": {
+    "bytes": 65586165,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:45:00.305206+00:00",
+    "projection_sha256": "18fdcfe8dece71b99ed61bd01ca87ca329c3b183d67dac1ec3f7c0b025a4bcfb",
+    "released": "2014-10-03 08:12:12",
+    "sha256": "49ea942a26a3efa49cba42d7e7e2ac04f3ee8c4c7f654d9d790c7b1633dac225",
+    "uncompressed_bytes": 1292651905,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-10.xml.gz"
+  },
+  "ClinVarFullRelease_2014-11.xml.gz": {
+    "bytes": 65087156,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:45:03.842543+00:00",
+    "projection_sha256": "34c6af458d583877652cf9c763b0f4db9a8387ed44dd610a3915947f652e973e",
+    "released": "2014-11-06 11:41:34",
+    "sha256": "9f4463ce7cc973cfff7cff9ceee86113dbf2a4776635f6f403b2919fc4885ce2",
+    "uncompressed_bytes": 1325606134,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-11.xml.gz"
+  },
+  "ClinVarFullRelease_2014-12.xml.gz": {
+    "bytes": 66275117,
+    "directory_sha256": "3ab8257de69b82c260ab57eb1edbf70ca3872f2720560146769af2e2ad1e2a18",
+    "downloaded_utc": "2026-12-13T03:45:07.459403+00:00",
+    "projection_sha256": "196c3d0f72f39b06de902cefc0a7f2b4c8bc209dcebd46f097357ac17a04bcf6",
+    "released": "2014-12-04 14:28:54",
+    "sha256": "349d50a69dd8399490c17fd85759da37dd45368a7117bdf24adcc2eacc1bd6c3",
+    "uncompressed_bytes": 1362114184,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2014/ClinVarFullRelease_2014-12.xml.gz"
+  },
+  "ClinVarFullRelease_2015-01.xml.gz": {
+    "bytes": 73926051,
+    "directory_sha256": "6fe16c9ca5494cf6a98862e30263fd683003336f7af58d2cf57ba01111daac03",
+    "downloaded_utc": "2026-12-13T03:45:11.512386+00:00",
+    "projection_sha256": "07970f0960e894e3ffc11a8eb9f69ec1a0b7e784caf902aa70df7b39d8e1857b",
+    "released": "2015-01-09 10:23:32",
+    "sha256": "d1f475d6910ab856eb4e07ca406ebeed068051adac3aa938587878dc25baaef6",
+    "uncompressed_bytes": 1456414976,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/RCV_xml_old_format/archive/2015/ClinVarFullRelease_2015-01.xml.gz"
+  }
+}

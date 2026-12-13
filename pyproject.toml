@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,19 +8,27 @@ version = "0.3.0.dev0"
 description = "Biological databases (Ensembl, UniProt, ClinVar, gnomAD, VEP, PDB, AlphaFold, Reactome, PubChem, PubMed, Inciteful) as an MCP server for openai/mcpfs"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = []  # standard library only
 
 [project.optional-dependencies]
+columnar = ["pyarrow>=17", "duckdb>=1.2,<2"]
 h5 = ["h5py>=3.8"]
 anndata = ["anndata>=0.11", "scipy>=1.10", "h5py>=3.8"]
 spatialdata = ["spatialdata>=0.7.3,<0.8", "anndata>=0.12.3,<0.13", "pandas>=2.2,<3", "zarr>=3.1,<4"]
 
 [project.scripts]
 biomount = "biomount.__main__:main"
+bm = "biomount.brief_cli:main"
+
+[project.urls]
+Repository = "https://github.com/HERRY423/Biomount"
+Documentation = "https://github.com/HERRY423/Biomount/blob/main/docs/quickstart.md"
 
 [tool.setuptools]
 packages = ["biomount", "biomount.local"]
+include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
 biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]

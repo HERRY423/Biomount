@@ -5,10 +5,11 @@ import gzip
 import hashlib
 import re
 
-from . import advisory, drift_compare, execution, impact, impact_report, workflow
+from . import advisory, claims, drift_compare, execution, impact, impact_report, workflow
 from .drift_records import Side
 from .drift_schema import RULES, settings
 from .observations import ROW_COLUMNS
+from .projects import json_bytes
 
 GUARDS = ("clinvar.membership", "clinvar.variation_id")
 MENTION = re.compile(
@@ -162,11 +163,25 @@ class Index:
             return "value_mismatch", row, ident
         return "release_unverified", row, ident
 
-    def scan(self, snapshot, graph=None, reads=None, *, bindings=None, labels=False):
+    def scan(self, snapshot, graph=None, reads=None, *, bindings=None, labels=False, rules=None):
         snapshot.verify()
         selectors = workflow.Selectors(snapshot, reads)
         side = Side(snapshot)
         config = settings(side.spec)
+        # A public notice can select a local rule for review. Only a verified
+        # second snapshot can supply evidence for evaluating that rule.
+        linked, missing = defaultdict(set), set()
+        if rules is not None:
+            for claim in claims.parse(json_bytes(rules))["claims"]:
+                for term in claim["all"]:
+                    path = snapshot.evidence_path(term["record"])
+                    ident = term.get("variation_id", term.get("stratum"))
+                    missing.add((path, term["field"], ident))
+                    guards = GUARDS if "variation_id" in term else (
+                        ("gnomad.af.context",) if term["field"] == claims.AF else ()
+                    )
+                    for field in (term["field"], *guards):
+                        linked[path, field, ident].add(claim["id"])
         counts, findings = Counter(), []
         for record in side.records:
             considered = False
@@ -174,6 +189,8 @@ class Index:
                 if advisory.source(item["evidence"]) not in self.sources:
                     continue
                 considered = True
+                key = record.path, item["evidence"], item.get("variation_id", item.get("stratum"))
+                missing.discard(key)
                 reason, change, ident = self.match(record, item)
                 if reason == "uncovered" and item["evidence"] in GUARDS:
                     continue
@@ -192,7 +209,7 @@ class Index:
                     "state": "match" if matched else "review",
                     "reason": reason,
                     "material": not matched or _material(record, change),
-                    "claims": {},
+                    "claims": {k: "REVIEW" for k in linked.get(key, ())},
                     "outputs": set(),
                     "steps": [],
                 }
@@ -207,7 +224,8 @@ class Index:
                 findings.append(finding)
             if not considered:
                 counts["unassessed_records"] += 1
-        unresolved = _link(findings, selectors, graph, bindings)
+        unresolved = _link(findings, selectors, graph, bindings) + len(missing)
+        dependencies = [graph, bindings, rules] if rules is not None else [graph, bindings]
         return self._report(
             snapshot.id,
             "snapshot",
@@ -215,7 +233,7 @@ class Index:
             counts,
             findings,
             unresolved,
-            execution.digest([graph, bindings]) if graph else None,
+            execution.digest(dependencies) if graph or rules is not None else None,
             execution.digest(selectors.readset) if reads else None,
         )
 
@@ -302,6 +320,7 @@ class Index:
             reg["graph"],
             root / "reads.json" if reg["readset_sha256"] else None,
             bindings=reg["bindings"],
+            rules=reg.get("claim_rules"),
             labels=labels,
         )
 

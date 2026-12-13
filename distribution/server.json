@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HERRY423/biomount",
+  "title": "Biomount",
+  "description": "Read local biological evidence and verify frozen research snapshots over MCP.",
+  "repository": {
+    "url": "https://github.com/HERRY423/Biomount",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "biomount",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "packageArguments": [
+        {"type": "named", "name": "--mode", "value": "offline"},
+        {"type": "positional", "value": "serve"}
+      ],
+      "transport": {"type": "stdio"}
+    }
+  ]
+}

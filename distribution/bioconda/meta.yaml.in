@@ -1,0 +1,49 @@
+{% set version = "@VERSION@" %}
+
+package:
+  name: biomount
+  version: "{{ version }}"
+
+source:
+  url: https://pypi.org/packages/source/b/biomount/biomount-{{ version }}.tar.gz
+  sha256: "@SDIST_SHA256@"
+
+build:
+  number: 0
+  noarch: python
+  script: "{{ PYTHON }} -m pip install . --no-deps --no-build-isolation --no-index -vv"
+  entry_points:
+    - biomount = biomount.__main__:main
+    - bm = biomount.brief_cli:main
+  run_exports:
+    - {{ pin_subpackage('biomount', max_pin='x') }}
+
+requirements:
+  host:
+    - python >=3.9
+    - pip
+    - setuptools >=77.0.3
+  run:
+    - python >=3.9
+
+test:
+  imports:
+    - biomount
+    - biomount.local
+  commands:
+    - biomount --mode offline check
+    - bm watch --help
+    - bm claim --help
+    - bm verify --help
+    - bm serve --help
+
+about:
+  home: https://github.com/HERRY423/Biomount
+  dev_url: https://github.com/HERRY423/Biomount
+  doc_url: https://github.com/HERRY423/Biomount/blob/main/docs/quickstart.md
+  license: Apache-2.0
+  license_family: APACHE
+  license_file:
+    - LICENSE
+    - NOTICE
+  summary: Freeze and verify biological evidence and trace changes to research claims.

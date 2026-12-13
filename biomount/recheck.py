@@ -97,7 +97,7 @@ def markdown(report):
 
 def _safe_output(out):
     for parent in (out, *out.parents):
-        for name, format_name in (("manifest.json", "snapshot"), ("workspace.json", "workspace"),
+        for name, format_name in (("manifest.json", "snapshot|observatory|columnar"), ("workspace.json", "workspace"),
                                   ("feed.json", "drift-feed")):
             path = parent / name
             if path.is_file():
@@ -105,8 +105,10 @@ def _safe_output(out):
                     value = json.loads(path.read_bytes())
                 except (ValueError, OSError):
                     continue
-                if isinstance(value, dict) and re.fullmatch(rf"biomount\.{format_name}\.v[0-9]+", str(value.get("format"))):
-                    raise ValueError(f"output would modify an immutable {format_name}")
+                match = isinstance(value, dict) and re.fullmatch(
+                    rf"biomount\.({format_name})\.v[0-9]+", str(value.get("format")))
+                if match:
+                    raise ValueError(f"output would modify an immutable {match[1]}")
 
 
 def _atomic(path, data):

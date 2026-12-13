@@ -1,0 +1,91 @@
+name: Publish a reviewed public evidence feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Numeric artifact ID from the weekly public monitor
+        required: true
+        type: string
+      feed_id:
+        description: Independently reviewed Biomount feed ID (64 lowercase hex digits)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: public-advisories
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check candidate origin and reviewed digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          FEED_ID: ${{ inputs.feed_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$FEED_ID" =~ ^[a-f0-9]{64}$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions"
+          meta=$(gh api "$api/artifacts/$ARTIFACT_ID")
+          run=$(jq -er '.workflow_run.id' <<< "$meta")
+          [[ "$run" =~ ^[1-9][0-9]*$ ]]
+          gh api "$api/runs/$run" | jq -e '
+            .path == ".github/workflows/hybrid-discovery.yml" and
+            .head_branch == "main" and .head_repository.full_name == env.GITHUB_REPOSITORY and
+            (.event == "schedule" or .event == "workflow_dispatch")'
+          name=$(jq -er '.name' <<< "$meta")
+          [[ "$name" =~ ^review-(app|clinvar)-$run-[0-9]+$ ]]
+          stream="${BASH_REMATCH[1]}"
+          gh api "$api/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/feed.zip"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import zipfile
+          from biomount.advisory import LIMIT
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          with zipfile.ZipFile(tmp / 'feed.zip') as archive:
+              if archive.namelist() != ['feed.json'] or archive.getinfo('feed.json').file_size > LIMIT:
+                  raise ValueError('expected one public feed')
+              (tmp / 'candidate').mkdir()
+              (tmp / 'candidate/feed.json').write_bytes(archive.read('feed.json'))
+          PY
+          python -m biomount advisory verify "$RUNNER_TEMP/candidate" --expect "$FEED_ID"
+          jq -e --arg stream "$stream" '.stream == $stream' "$RUNNER_TEMP/candidate/feed.json"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Sign with the workflow identity and check the Sigstore bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cosign sign-blob --yes --oidc-provider github-actions --bundle feed.sigstore.json candidate/feed.json
+          jq -e '.messageSignature and (.verificationMaterial.tlogEntries | length > 0 and
+            all(.[]; .inclusionProof.checkpoint.envelope != null))' feed.sigstore.json
+          cosign verify-blob --bundle feed.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com candidate/feed.json
+      - name: Create a versioned release without replacing an existing one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_ID: ${{ inputs.feed_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tag=$(jq -er '"advisory-" + .stream + "-" + .observed' candidate/feed.json)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest=false --title "$tag" --notes "Biomount feed ID $FEED_ID" \
+            candidate/feed.json feed.sigstore.json
