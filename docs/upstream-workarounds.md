@@ -7,7 +7,7 @@ The protocol tests, userspace VFS probe and Linux kernel smoke test exercise dif
 | Behavior | Biomount handling | When to revisit |
 | --- | --- | --- |
 | Skill discovery reads the directoryRead setting on the pinned client. | Initialize explicitly advertises false. Skills are read individually and verified by digest. | When updating the pin, check upstream's handling of an absent setting and support for individual skill resources, then run the compatibility tests. [Client source](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) · [upstream issue search](https://github.com/openai/mcpfs/issues?q=directoryRead) |
-| The pinned client applies a short MCP request deadline. | The server can return BIOMOUNT_PENDING while an HTTP worker continues and fills its cache. | Recheck the upstream request budget when updating the pin. Preserve compatibility with clients using a short deadline. [Upstream repository](https://github.com/openai/mcpfs) |
+| The pinned client gives a resource read or tool call five seconds. | [Bounded progress extensions](mcpfs-deadlines.md) are opt-in. The server can still return BIOMOUNT_PENDING while an HTTP worker fills its cache. | Recheck timeout cancellation and progress-token matching when updating the pin. Preserve the five-second default. [Upstream repository](https://github.com/openai/mcpfs) |
 
 On a FUSE-capable Linux runner, build with the installer and run
 ~~~bash
@@ -18,7 +18,7 @@ PENDING and retries the same command. A local fixture controls the completion
 time. Exit 77 identifies an unavailable host capability. The scheduled and
 manually dispatchable workflow treats any nonzero exit as an unsuccessful run.
 
-The installer and userspace probe apply the patches under `scripts/mcpfs-patches/` at the pinned revision. Three independent changes against the pinned upstream main cover read-only cache retention, per-server initialization and mount-wide `--catalog-budget-mib` / `--max-nodes`. Each applies to upstream on its own. Biomount requests 256 MiB for a materialized gene catalog and 524,288 projected nodes for its named mounts. A peer configured with `--initialize-first` uses the MCP `initialize` handshake. BioMCP CLI 0.9.3 requires this first message. Other peers keep automatic protocol negotiation.
+The installer and userspace probe apply the patches under `scripts/mcpfs-patches/` at the pinned revision. They cover read-only cache retention, per-server initialization, mount-wide `--catalog-budget-mib` / `--max-nodes`, text envelopes and bounded data requests. Biomount requests 256 MiB for a materialized gene catalog and 524,288 projected nodes for its named mounts. A peer configured with `--initialize-first` uses the MCP `initialize` handshake. BioMCP CLI 0.9.3 requires this first message. Other peers keep automatic protocol negotiation.
 
 The mount preserves a server's resource cache across calls to tools with an explicit `readOnlyHint: true`. Updated-resource notifications, TTL expiry and mutating or unannotated calls invalidate the appropriate cache. A separate stdout compatibility patch uses the standard MCP content blocks and output schema. It emits raw text for a schema-bearing tool when its sole unannotated text block matches a two-field structured envelope (`text`, `mime_type`) byte for byte. Wrapped provenance and JSON tools retain structured output.
 

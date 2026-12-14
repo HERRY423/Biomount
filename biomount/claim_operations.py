@@ -5,6 +5,10 @@ import importlib
 from . import policy
 
 OPERATIONS = {
+    "lock": ("watch_lock", "Bind manuscript identifiers to local claim and figure labels"),
+    "draft": ("capture", "Draft candidates from frozen evidence and local work"),
+    "index": ("claim_index", "Build or query a pinned persistent dependency index"),
+    "v3": ("claim_v3", "Migrate v2 or evaluate a three-valued claim graph"),
     "compile": ("claim_dsl", "Compile a text rule into a typed claim"),
     "adjudicate": ("adjudication", "Prepare a blinded panel or compare independent judgements"),
     "cache": ("action_cache", "Reuse signed results of a public calculation"),

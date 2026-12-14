@@ -1,0 +1,378 @@
+{
+  "all": {
+    "both_predicates_broken": {
+      "alleles": 117,
+      "events": 120
+    },
+    "comparable": {
+      "alleles": 3986,
+      "events": 43627
+    },
+    "gaps": {
+      "origin_missing": 163,
+      "origin_unmapped": 1228,
+      "target_missing": 38
+    },
+    "rule_break": {
+      "alleles": 534,
+      "events": 550
+    },
+    "screens": {
+      "any_star": {
+        "alerts": {
+          "alleles": 279,
+          "events": 287
+        },
+        "extra": {
+          "alleles": 21,
+          "events": 22
+        },
+        "matched": {
+          "alleles": 260,
+          "events": 265
+        },
+        "missed": {
+          "alleles": 281,
+          "events": 285
+        }
+      },
+      "classification": {
+        "alerts": {
+          "alleles": 409,
+          "events": 421
+        },
+        "extra": {
+          "alleles": 0,
+          "events": 0
+        },
+        "matched": {
+          "alleles": 409,
+          "events": 421
+        },
+        "missed": {
+          "alleles": 128,
+          "events": 129
+        }
+      },
+      "classification_or_any_star": {
+        "alerts": {
+          "alleles": 553,
+          "events": 572
+        },
+        "extra": {
+          "alleles": 21,
+          "events": 22
+        },
+        "matched": {
+          "alleles": 534,
+          "events": 550
+        },
+        "missed": {
+          "alleles": 0,
+          "events": 0
+        }
+      },
+      "cross_two_stars": {
+        "alerts": {
+          "alleles": 244,
+          "events": 249
+        },
+        "extra": {
+          "alleles": 0,
+          "events": 0
+        },
+        "matched": {
+          "alleles": 244,
+          "events": 249
+        },
+        "missed": {
+          "alleles": 296,
+          "events": 301
+        }
+      }
+    },
+    "slots": 45056
+  },
+  "alleles": 4096,
+  "excluded_peak_target": "2020-06-04",
+  "format": "biomount.release-screen.v1",
+  "ids_sha256": "a7ba22f4fb83c3204731e4802adba29d4087df86d1c2f3d619c5d413a2ed2fc4",
+  "intervals": [
+    {
+      "any_star": 27,
+      "both_predicates_broken": 7,
+      "classification": 25,
+      "classification_or_any_star": 39,
+      "comparable": 3979,
+      "cross_two_stars": 17,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 116
+      },
+      "origin": "2020-01-02",
+      "rule_break": 35,
+      "slots": 4096,
+      "target": "2020-02-06"
+    },
+    {
+      "any_star": 14,
+      "both_predicates_broken": 4,
+      "classification": 10,
+      "classification_or_any_star": 19,
+      "comparable": 3981,
+      "cross_two_stars": 11,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 114
+      },
+      "origin": "2020-02-06",
+      "rule_break": 17,
+      "slots": 4096,
+      "target": "2020-03-05"
+    },
+    {
+      "any_star": 30,
+      "both_predicates_broken": 7,
+      "classification": 12,
+      "classification_or_any_star": 35,
+      "comparable": 3981,
+      "cross_two_stars": 29,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 114
+      },
+      "origin": "2020-03-05",
+      "rule_break": 34,
+      "slots": 4096,
+      "target": "2020-04-02"
+    },
+    {
+      "any_star": 43,
+      "both_predicates_broken": 16,
+      "classification": 25,
+      "classification_or_any_star": 51,
+      "comparable": 3981,
+      "cross_two_stars": 39,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 114
+      },
+      "origin": "2020-04-02",
+      "rule_break": 48,
+      "slots": 4096,
+      "target": "2020-05-07"
+    },
+    {
+      "any_star": 95,
+      "both_predicates_broken": 68,
+      "classification": 289,
+      "classification_or_any_star": 314,
+      "comparable": 3982,
+      "cross_two_stars": 90,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 113
+      },
+      "origin": "2020-05-07",
+      "rule_break": 311,
+      "slots": 4096,
+      "target": "2020-06-04"
+    },
+    {
+      "any_star": 18,
+      "both_predicates_broken": 4,
+      "classification": 8,
+      "classification_or_any_star": 22,
+      "comparable": 3984,
+      "cross_two_stars": 18,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 111
+      },
+      "origin": "2020-06-04",
+      "rule_break": 22,
+      "slots": 4096,
+      "target": "2020-07-02"
+    },
+    {
+      "any_star": 47,
+      "both_predicates_broken": 12,
+      "classification": 36,
+      "classification_or_any_star": 68,
+      "comparable": 3947,
+      "cross_two_stars": 39,
+      "gaps": {
+        "origin_missing": 1,
+        "origin_unmapped": 110,
+        "target_missing": 38
+      },
+      "origin": "2020-07-02",
+      "rule_break": 63,
+      "slots": 4096,
+      "target": "2020-08-06"
+    },
+    {
+      "any_star": 4,
+      "both_predicates_broken": 1,
+      "classification": 6,
+      "classification_or_any_star": 7,
+      "comparable": 3948,
+      "cross_two_stars": 1,
+      "gaps": {
+        "origin_missing": 39,
+        "origin_unmapped": 109
+      },
+      "origin": "2020-08-06",
+      "rule_break": 6,
+      "slots": 4096,
+      "target": "2020-09-03"
+    },
+    {
+      "any_star": 3,
+      "both_predicates_broken": 1,
+      "classification": 5,
+      "classification_or_any_star": 7,
+      "comparable": 3948,
+      "cross_two_stars": 3,
+      "gaps": {
+        "origin_missing": 39,
+        "origin_unmapped": 109
+      },
+      "origin": "2020-09-03",
+      "rule_break": 7,
+      "slots": 4096,
+      "target": "2020-10-01"
+    },
+    {
+      "any_star": 2,
+      "both_predicates_broken": 0,
+      "classification": 1,
+      "classification_or_any_star": 2,
+      "comparable": 3948,
+      "cross_two_stars": 1,
+      "gaps": {
+        "origin_missing": 39,
+        "origin_unmapped": 109
+      },
+      "origin": "2020-10-01",
+      "rule_break": 2,
+      "slots": 4096,
+      "target": "2020-11-05"
+    },
+    {
+      "any_star": 4,
+      "both_predicates_broken": 0,
+      "classification": 4,
+      "classification_or_any_star": 8,
+      "comparable": 3948,
+      "cross_two_stars": 1,
+      "gaps": {
+        "origin_missing": 39,
+        "origin_unmapped": 109
+      },
+      "origin": "2020-11-05",
+      "rule_break": 5,
+      "slots": 4096,
+      "target": "2020-12-03"
+    }
+  ],
+  "panel": "anchor",
+  "projections_sha256": "f7558b8e18628e34ab149a40dbe6df58d57707c98fe781744e36a2700a8ec10e",
+  "sql_control": "same comparable and rule-break identity sets in every interval",
+  "target": "classification code changed or review crossed two stars",
+  "unit": "AlleleID by adjacent release pair",
+  "without_peak_interval": {
+    "both_predicates_broken": {
+      "alleles": 50,
+      "events": 52
+    },
+    "comparable": {
+      "alleles": 3986,
+      "events": 39645
+    },
+    "gaps": {
+      "origin_missing": 162,
+      "origin_unmapped": 1115,
+      "target_missing": 38
+    },
+    "rule_break": {
+      "alleles": 232,
+      "events": 239
+    },
+    "screens": {
+      "any_star": {
+        "alerts": {
+          "alleles": 185,
+          "events": 192
+        },
+        "extra": {
+          "alleles": 18,
+          "events": 19
+        },
+        "matched": {
+          "alleles": 169,
+          "events": 173
+        },
+        "missed": {
+          "alleles": 65,
+          "events": 66
+        }
+      },
+      "classification": {
+        "alerts": {
+          "alleles": 128,
+          "events": 132
+        },
+        "extra": {
+          "alleles": 0,
+          "events": 0
+        },
+        "matched": {
+          "alleles": 128,
+          "events": 132
+        },
+        "missed": {
+          "alleles": 106,
+          "events": 107
+        }
+      },
+      "classification_or_any_star": {
+        "alerts": {
+          "alleles": 248,
+          "events": 258
+        },
+        "extra": {
+          "alleles": 18,
+          "events": 19
+        },
+        "matched": {
+          "alleles": 232,
+          "events": 239
+        },
+        "missed": {
+          "alleles": 0,
+          "events": 0
+        }
+      },
+      "cross_two_stars": {
+        "alerts": {
+          "alleles": 155,
+          "events": 159
+        },
+        "extra": {
+          "alleles": 0,
+          "events": 0
+        },
+        "matched": {
+          "alleles": 155,
+          "events": 159
+        },
+        "missed": {
+          "alleles": 79,
+          "events": 80
+        }
+      }
+    },
+    "slots": 40960
+  }
+}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import ipaddress
-import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -12,7 +11,7 @@ from functools import lru_cache
 from importlib import resources
 from urllib.parse import urlsplit
 
-from .config import CONFIG
+from .config import CONFIG, ENSEMBL, current_config
 
 MODES = ("open", "private", "offline")
 CLASSES = ("S0", "S1", "S2", "S3")
@@ -29,6 +28,8 @@ class Policy:
     mode: str
     public_ids: bool = False
     legacy_local: bool = False
+    project_bound: bool = False
+    approved_hosts: frozenset[str] | None = None
 
 
 _mounted = ContextVar("biomount_policy", default=None)
@@ -36,18 +37,27 @@ _mounted = ContextVar("biomount_policy", default=None)
 
 def current():
     mounted = _mounted.get()
-    if mounted is not None:
-        return mounted
-    return Policy("offline" if CONFIG.private else mode_name(CONFIG.mode), legacy_local=CONFIG.private)
+    cfg = current_config()
+    mode = "offline" if cfg.private else mode_name(cfg.mode)
+    if mounted is None:
+        return Policy(mode, legacy_local=cfg.private)
+    # Legacy CONFIG assignments can tighten an active scope. They cannot
+    # circumvent a restriction that was already in force when it was mounted.
+    if (cfg.private and not mounted.legacy_local) or MODES.index(mode) > MODES.index(mounted.mode):
+        return Policy(mode, False, cfg.private, mounted.project_bound, mounted.approved_hosts)
+    return mounted
 
 
 def local_host(host):
     if not host:
         return False
     try:
-        return ipaddress.ip_address(host).is_loopback or host in CONFIG.local_hosts
+        if ipaddress.ip_address(host).is_loopback:
+            return True
     except ValueError:
-        return host.lower() in CONFIG.local_hosts
+        pass
+    hosts = current().approved_hosts
+    return host.lower() in CONFIG.local_hosts and (hosts is None or host.lower() in hosts)
 
 
 def _local_endpoint(url):
@@ -56,24 +66,35 @@ def _local_endpoint(url):
 
 
 @contextmanager
-def mount(mode=None, project=None, legacy=False):
+def mount(mode=None, project=None, legacy=False, *, _fresh_runtime=False):
     parent = current()
-    modes = [parent.mode]
+    modes = [parent.mode, mode_name(CONFIG.mode)]
     if mode is not None:
         modes.append(mode_name(mode))
     if project is not None:
         modes.append(project.privacy)
         if project.sample_derived:
             modes.append("private")
-    legacy = legacy or parent.legacy_local
+    legacy = legacy or parent.legacy_local or CONFIG.private
     effective = "offline" if legacy else max(modes, key=MODES.index)
-    allow = parent.public_ids if project is None else (
-        project.allow_public_ids and not ({"genes", "proteins"} & set(project.sample_derived)))
-    policy = Policy(effective, bool(effective == "private" and allow), legacy)
+    # Never transfer a project's permission to a new runtime. A nested project
+    # cannot override a denial made by an enclosing project.
+    allow = parent.public_ids and not _fresh_runtime
+    if project is not None:
+        allow = (project.allow_public_ids and not ({"genes", "proteins"} & set(project.sample_derived))
+                 and (not parent.project_bound or parent.public_ids))
+    hosts = None
     if effective != "open":
-        for key in ("BIOMOUNT_ENSEMBL_URL", "BIOMOUNT_ENSEMBL_GRCH37_URL"):
-            if key in os.environ and not _local_endpoint(os.environ[key]):
+        hosts = CONFIG.local_hosts
+        if parent.approved_hosts is not None:
+            hosts = hosts & parent.approved_hosts
+        for name, default in ENSEMBL.items():
+            endpoint = getattr(CONFIG, name)
+            if (name in CONFIG._explicit_endpoints or endpoint != default) and not _local_endpoint(endpoint):
+                key = "BIOMOUNT_" + name.upper()
                 raise ValueError(f"{key} must name a loopback or BIOMOUNT_LOCAL_HOSTS endpoint in {effective} mode")
+    policy = Policy(effective, bool(effective == "private" and allow), legacy,
+                    parent.project_bound or project is not None, hosts)
     token = _mounted.set(policy)
     try:
         yield policy

@@ -11,7 +11,6 @@ import sqlite3
 import sys
 import tempfile
 from contextlib import ExitStack, closing, contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -19,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from .. import __version__
-from ..config import CONFIG
+from ..config import CONFIG, runtime_pin
 from ..assemblies import DATASET_BUILDS, gnomad_selection
 from ..sources import usage_notices
 from ..storage import atomic_json, locked
@@ -56,10 +55,10 @@ URLS = {
 
 
 URLS["clinvar-variants"] = URLS["clinvar"]
-_pins = ContextVar("biomount_pinned_datasets", default=None)
+_pins = runtime_pin("biomount_pinned_datasets", default=None)
 
 
-_current_only = ContextVar("biomount_current_releases_only", default=False)
+_current_only = runtime_pin("biomount_current_releases_only", default=False)
 
 
 def current_releases_only():

@@ -1,0 +1,17 @@
+{
+  "format": "biomount.claim.v2",
+  "claims": [
+    {
+      "id": "below-two",
+      "all": [
+        {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.review_status", "op": "<", "value": 2}
+      ]
+    },
+    {
+      "id": "at-least-one",
+      "all": [
+        {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.review_status", "op": ">=", "value": 1}
+      ]
+    }
+  ]
+}

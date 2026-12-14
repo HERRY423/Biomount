@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 from contextlib import contextmanager
+from contextvars import copy_context
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
@@ -167,6 +168,17 @@ class Lookups:
             return body
 
 
+class _BrokerServer(ThreadingHTTPServer):
+    """HTTP workers are created by socketserver outside the serving context."""
+
+    def __init__(self, *args, **kwargs):
+        self._context = copy_context()
+        super().__init__(*args, **kwargs)
+
+    def process_request_thread(self, request, client_address):
+        self._context.copy().run(super().process_request_thread, request, client_address)
+
+
 class _Handler(BaseHTTPRequestHandler):
     timeout = 8
 
@@ -217,7 +229,7 @@ def broker(handles, lookups):
     if msg != b"L" or len(fds) != 1:
         raise OSError("Isolated BioMCP listener unavailable")
     with socket.socket(fileno=fds[0]) as listener:
-        with ThreadingHTTPServer(listener.getsockname(), _Handler, bind_and_activate=False) as server:
+        with _BrokerServer(listener.getsockname(), _Handler, bind_and_activate=False) as server:
             server.socket.close()
             server.socket = listener
             server.lookups = lookups

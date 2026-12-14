@@ -1,0 +1,9 @@
+{
+  "format": "biomount.points.v1",
+  "files": {
+    "table": "table.tsv",
+    "coordinates": "xy.tsv",
+    "transform": "registration.json"
+  },
+  "neighbors": {"delaunay": {"max_neighbors": 16}}
+}

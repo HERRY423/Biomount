@@ -20,6 +20,25 @@ jobs:
           test -c /dev/fuse
       - name: Build pinned mcpfs
         run: bash scripts/install_mcpfs.sh
+      - name: Check progress tokens and bounded slow operations
+        run: |
+          bash scripts/with_mcpfs_patches.sh cargo build --locked --manifest-path tests/vfs_probe/Cargo.toml --examples
+          python3 tests/mcpfs_deadlines.py tests/vfs_probe/target/debug/examples/deadlines
+      - name: Check offline VFS paths, observed bytes, control socket and verified fd reads
+        run: |
+          bash scripts/with_mcpfs_patches.sh cargo test --workspace --locked --manifest-path third_party/mcpfs/Cargo.toml
+          python3 tests/mcpfs_architecture.py tests/vfs_probe/target/debug/examples/architecture
+          python3 benchmarks/mcpfs_lookup.py tests/vfs_probe/target/debug/examples/catalog_startup --genes 512 --pairs 1
+          python3 tests/mcpfs_control.py third_party/mcpfs/target/release/mcpfs
+      - name: Check the snapshot backend without starting a VM
+        env:
+          BIOMOUNT_MODE: offline
+        run: |
+          frozen=$(python3 -m biomount freeze --store "$RUNNER_TEMP/sandbox-snapshot" --genes HBB)
+          python3 -m biomount.brief_cli sandbox probe \
+            --snapshot "$(jq -er .directory <<<"$frozen")" --expect "$(jq -er .snapshot_id <<<"$frozen")"
+      - name: Check kernel dynamic mount with local data and session log
+        run: python3 tests/mcpfs_kernel.py
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
       - name: Check pinned and live releases through FUSE

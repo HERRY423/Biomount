@@ -8,7 +8,9 @@ ROUTES = {
     "watch": ("audit", "advisories"),
     "claim": ("impact", "evaluate"),
     "verify": ("verify",),
+    "report": ("report",),
     "serve": ("serve",),
+    "sandbox": ("sandbox",),
     "admin": (),
 }
 
@@ -20,10 +22,12 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Run a local evidence check or serve an MCP client.
 
-  watch    Check an installed advisory stream once against local evidence
+  watch    Try --demo or check a local file against installed advisories
   claim    Evaluate rules or manage evidence with a claim operation
-  verify   Check a snapshot and its files
+  verify   Check a snapshot or compile and replay a report (verify report --help)
+  report   Build an offline proof browser (report build --help)
   serve    Serve MCP over stdio
+  sandbox  Inspect or run the Linux KVM sandbox
 
   admin    Run any original biomount command, e.g. bm admin advisory list""",
         epilog="Use bm COMMAND --help for options. Put --mode before COMMAND.\n\n" + claim_operations.HELP,

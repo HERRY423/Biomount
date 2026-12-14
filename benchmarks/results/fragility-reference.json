@@ -1,0 +1,261 @@
+{
+  "all_intervals": {
+    "changes": {
+      "classification": 15,
+      "either": 54,
+      "review": 46
+    },
+    "comparable": 4302,
+    "eligible": 4302,
+    "origin_ambiguous": 20,
+    "origin_missing": 2849,
+    "origin_no_variation_id": 70,
+    "origin_unmapped": 1,
+    "slots": 7242
+  },
+  "calendar_months": 141,
+  "catalog_sha256": "83f218867096e5d14226bb836fcb99d2c51da8a348ae1d3e60663ec996e617d6",
+  "first": "2015-02-26",
+  "format": "biomount.fragility-backtest.v1",
+  "interval_days_min_max": [
+    5,
+    64
+  ],
+  "last": "2026-12-03",
+  "mode": "retrospective_directory_release_replay",
+  "panel": "reference",
+  "prior_weight": 50,
+  "projections_sha256": "77114101a2569a8a6053199457647d54954b3b00e0dac7f4210e664c26104609",
+  "reference_ids_file_sha256": "a1385dc99f4439fd7ca46ef46d964d604a3922acf9efae1089bc8d7802df6a18",
+  "releases": 143,
+  "selection": {
+    "alleles": 51,
+    "design": "retrospectively_selected_reference_panel",
+    "ids_sha256": "3c763977371667b57b7a43a5f69c857d0b59939bec011eced4cf994c62e2fb6f"
+  },
+  "source_rows": 428689775,
+  "test": {
+    "alleles_with_comparable_transitions": 45,
+    "counts": {
+      "comparable": 1575,
+      "eligible": 1575,
+      "origin_missing": 210,
+      "scored": 1575,
+      "slots": 1785
+    },
+    "first_origin": "2024-01-04",
+    "folds_sha256": "80cfdaee6255b2170f8abdb9988af65b9aaea6db6b362ac9cc5a18798e9c878f",
+    "intervals": 35,
+    "last_target": "2026-12-03",
+    "origin_cutoff": "2024-01-01",
+    "outcomes": {
+      "classification": {
+        "affected_alleles": 7,
+        "case_control_pairs": 306,
+        "events": 7,
+        "models": {
+          "classification_review": {
+            "brier": 0.0044427241,
+            "brier_skill_vs_pooled": -0.0034144265,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.004283725,
+              -0.0024621374
+            ],
+            "expected_events": 5.7475189261,
+            "within_release_c": 0.3954248366,
+            "within_release_c_drop_one_target": [
+              0.3473282443,
+              0.5409090909
+            ]
+          },
+          "pooled": {
+            "brier": 0.0044276063,
+            "brier_skill_vs_pooled": 0.0,
+            "brier_skill_vs_pooled_drop_one_target": [
+              0.0,
+              0.0
+            ],
+            "expected_events": 5.2926852863,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          },
+          "review": {
+            "brier": 0.0044290874,
+            "brier_skill_vs_pooled": -0.000334517,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0010447515,
+              0.0004166139
+            ],
+            "expected_events": 6.1864102037,
+            "within_release_c": 0.522875817,
+            "within_release_c_drop_one_target": [
+              0.4847328244,
+              0.6318181818
+            ]
+          },
+          "zero": {
+            "brier": 0.0044444444,
+            "brier_skill_vs_pooled": -0.0038029869,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0039071141,
+              -0.0029162551
+            ],
+            "expected_events": 0.0,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        "target_releases_with_events": 6
+      },
+      "either": {
+        "affected_alleles": 16,
+        "case_control_pairs": 698,
+        "events": 16,
+        "models": {
+          "classification_review": {
+            "brier": 0.0101207642,
+            "brier_skill_vs_pooled": -0.0053000634,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0063579467,
+              -0.0039603026
+            ],
+            "expected_events": 17.2833333292,
+            "within_release_c": 0.5945558739,
+            "within_release_c_drop_one_target": [
+              0.5756880734,
+              0.624617737
+            ]
+          },
+          "pooled": {
+            "brier": 0.0100674064,
+            "brier_skill_vs_pooled": 0.0,
+            "brier_skill_vs_pooled_drop_one_target": [
+              0.0,
+              0.0
+            ],
+            "expected_events": 20.8420816454,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          },
+          "review": {
+            "brier": 0.0100485824,
+            "brier_skill_vs_pooled": 0.0018697965,
+            "brier_skill_vs_pooled_drop_one_target": [
+              0.0016642219,
+              0.0023424251
+            ],
+            "expected_events": 19.4540704849,
+            "within_release_c": 0.6411174785,
+            "within_release_c_drop_one_target": [
+              0.625,
+              0.6674311927
+            ]
+          },
+          "zero": {
+            "brier": 0.0101587302,
+            "brier_skill_vs_pooled": -0.0090712342,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0096354206,
+              -0.0070831683
+            ],
+            "expected_events": 0.0,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        "target_releases_with_events": 13
+      },
+      "review": {
+        "affected_alleles": 13,
+        "case_control_pairs": 568,
+        "events": 13,
+        "models": {
+          "classification_review": {
+            "brier": 0.0082206239,
+            "brier_skill_vs_pooled": -0.0028110567,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0039081946,
+              -0.0016020303
+            ],
+            "expected_events": 14.758623329,
+            "within_release_c": 0.6232394366,
+            "within_release_c_drop_one_target": [
+              0.6040076336,
+              0.6631679389
+            ]
+          },
+          "pooled": {
+            "brier": 0.00819758,
+            "brier_skill_vs_pooled": 0.0,
+            "brier_skill_vs_pooled_drop_one_target": [
+              0.0,
+              0.0
+            ],
+            "expected_events": 17.7414557216,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          },
+          "review": {
+            "brier": 0.0081823771,
+            "brier_skill_vs_pooled": 0.0018545563,
+            "brier_skill_vs_pooled_drop_one_target": [
+              0.0016558948,
+              0.0024448929
+            ],
+            "expected_events": 16.4437851034,
+            "within_release_c": 0.6522887324,
+            "within_release_c_drop_one_target": [
+              0.6358921162,
+              0.6860687023
+            ]
+          },
+          "zero": {
+            "brier": 0.0082539683,
+            "brier_skill_vs_pooled": -0.0068786447,
+            "brier_skill_vs_pooled_drop_one_target": [
+              -0.0073928099,
+              -0.0045410319
+            ],
+            "expected_events": 0.0,
+            "within_release_c": 0.5,
+            "within_release_c_drop_one_target": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        "target_releases_with_events": 11
+      }
+    },
+    "peak_classification": {
+      "events": 2,
+      "movements": {
+        "LP -> P/LP": 1,
+        "LP -> conflicting": 1
+      },
+      "pooled_expected": 0.1396648045,
+      "target": "2025-01-02"
+    }
+  },
+  "training_before_first_forecast": {
+    "classification": 8,
+    "either": 38,
+    "n": 2727,
+    "review": 33
+  }
+}

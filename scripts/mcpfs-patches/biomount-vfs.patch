@@ -1,0 +1,2334 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index e5a8bce..f0f13f3 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -746,4 +746,5 @@ dependencies = [
+  "base64 0.22.1",
+  "futures",
++ "libc",
+  "reqwest",
+  "rmcp",
+diff --git a/fusefs/src/fs.rs b/fusefs/src/fs.rs
+index adfb393..c2fe321 100644
+--- a/fusefs/src/fs.rs
++++ b/fusefs/src/fs.rs
+@@ -75,12 +75,16 @@ impl Filesystem for Mount {
+     fn lookup(&mut self, _: &Request<'_>, parent: u64, name: &OsStr, reply: ReplyEntry) {
+         match self.vfs.lookup(parent, name) {
+-            Ok(attr) => reply.entry(&TTL, &self.file_attr(attr), 0),
++            Ok(attr) => reply.entry(&attr.cache_timeout(TTL), &self.file_attr(attr), 0),
+             Err(error) => reply.error(errno(error)),
+         }
+     }
+
++    fn forget(&mut self, _: &Request<'_>, ino: u64, nlookup: u64) {
++        self.vfs.forget(ino, nlookup);
++    }
++
+     fn getattr(&mut self, _: &Request<'_>, ino: u64, fh: Option<u64>, reply: ReplyAttr) {
+         match self.vfs.attr(ino, fh) {
+-            Ok(attr) => reply.attr(&TTL, &self.file_attr(attr)),
++            Ok(attr) => reply.attr(&attr.cache_timeout(TTL), &self.file_attr(attr)),
+             Err(error) => reply.error(errno(error)),
+         }
+diff --git a/vfs/Cargo.toml b/vfs/Cargo.toml
+index 072bf1d..c98eaac 100644
+--- a/vfs/Cargo.toml
++++ b/vfs/Cargo.toml
+@@ -11,4 +11,5 @@ anyhow.workspace = true
+ base64.workspace = true
+ futures.workspace = true
++libc.workspace = true
+ reqwest = { version = "0.13.2", default-features = false, features = ["json", "stream"] }
+ rmcp = { workspace = true, features = ["client", "reqwest-native-tls", "transport-streamable-http-client-reqwest", "transport-async-rw"] }
+diff --git a/vfs/src/cache.rs b/vfs/src/cache.rs
+index 1af797e..18a3cf7 100644
+--- a/vfs/src/cache.rs
++++ b/vfs/src/cache.rs
+@@ -1,4 +1,5 @@
+ use std::collections::{HashMap, VecDeque};
+ use std::future::Future;
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, OnceLock};
+ use std::time::{Duration, Instant, SystemTime};
+@@ -19,4 +20,5 @@ pub(crate) type ReadInterests = watch::Receiver<VecDeque<Arc<str>>>;
+ #[derive(Clone, Debug)]
+ pub(crate) struct Data {
++    pub(crate) bio: crate::BioAttrs,
+     pub(crate) bytes: Arc<[u8]>,
+     pub(crate) mime: Option<String>,
+@@ -43,5 +45,7 @@ impl FetchTime {
+ impl Data {
+     fn retained_bytes(&self) -> usize {
+-        self.bytes.len() + self.mime.as_ref().map_or(0, String::capacity)
++        self.bytes.len()
++            + self.mime.as_ref().map_or(0, String::capacity)
++            + crate::attr_bytes(&self.bio)
+     }
+ }
+@@ -100,4 +104,5 @@ impl State {
+ #[derive(Clone, Debug, Default)]
+ pub(crate) struct Cache {
++    catalog_epoch: Arc<AtomicU64>,
+     state: Arc<Mutex<State>>,
+     interests: Arc<OnceLock<watch::Sender<VecDeque<Arc<str>>>>>,
+@@ -105,4 +110,16 @@ pub(crate) struct Cache {
+
+ impl Cache {
++    pub(crate) fn catalog_epoch(&self) -> u64 {
++        self.catalog_epoch.load(Ordering::Acquire)
++    }
++
++    pub(crate) fn list_changed(&self) {
++        let mut state = self.state.lock().unwrap();
++        self.catalog_epoch.fetch_add(1, Ordering::Release);
++        let stale = std::mem::take(&mut *state);
++        drop(state);
++        drop(stale);
++    }
++
+     pub(crate) fn clear(&self) {
+         let stale = std::mem::take(&mut *self.state.lock().unwrap());
+diff --git a/vfs/src/cache/tests.rs b/vfs/src/cache/tests.rs
+index 0752cee..137746d 100644
+--- a/vfs/src/cache/tests.rs
++++ b/vfs/src/cache/tests.rs
+@@ -12,4 +12,5 @@ fn resource(n: u64) -> Resource {
+ fn data(bytes: &[u8]) -> Data {
+     Data {
++        bio: Default::default(),
+         bytes: bytes.into(),
+         mime: None,
+diff --git a/vfs/src/dynamic.rs b/vfs/src/dynamic.rs
+new file mode 100644
+index 0000000..97dc5ae
+--- /dev/null
++++ b/vfs/src/dynamic.rs
+@@ -0,0 +1,669 @@
++//! Opt-in typed LOOKUP. Never turn a remote template into an arbitrary URI resolver.
++use std::collections::HashMap;
++use std::ffi::OsStr;
++use std::sync::{Arc, Mutex};
++
++use anyhow::{Result, bail, ensure};
++use rmcp::model::{
++    ClientRequest, ListResourceTemplatesRequest, PaginatedRequestParams, ServerResult,
++};
++use serde_json::json;
++use tokio::time::{Duration, timeout};
++
++use crate::cache::Cache;
++use crate::mcp::Client;
++use crate::tree::{Entry, Node, Tree};
++use crate::{Backend, FileKind, FsError, ROOT};
++
++const BIO: u64 = 1 << 60;
++const GENE: u64 = BIO + 1;
++const CLINVAR: u64 = BIO + 2;
++const REGION: u64 = BIO + 3;
++const GRCH38: u64 = BIO + 4;
++const FIRST: u64 = BIO + 16;
++const END: u64 = BIO * 2;
++const MAX_KEYS: usize = 4096;
++
++const JSON: u8 = 1;
++const MD: u8 = 2;
++const VCV: u8 = 4;
++const FASTA: u8 = 8;
++
++impl crate::Attr {
++    /// Dynamic entries may be revoked by resources/list_changed.
++    pub fn cache_timeout(&self, default: Duration) -> Duration {
++        if (BIO..END).contains(&self.ino) {
++            Duration::ZERO
++        } else {
++            default
++        }
++    }
++}
++
++fn template(uri: &str) -> u8 {
++    match uri {
++        "bio://gene/{symbol}/record.json" => JSON,
++        "bio://gene/{symbol}/summary.md" => MD,
++        "bio://clinvar/{accession}" => VCV,
++        "bio://region/GRCh38/{interval}.fa" => FASTA,
++        _ => 0,
++    }
++}
++
++async fn discover(client: &Client) -> Result<u8> {
++    let mut cursor = None;
++    let mut mask = 0;
++    for _ in 0..8 {
++        let request = ListResourceTemplatesRequest::with_param(
++            PaginatedRequestParams::default().with_cursor(cursor.take()),
++        );
++        let ServerResult::ListResourceTemplatesResult(page) = client
++            .send_request(ClientRequest::ListResourceTemplatesRequest(request))
++            .await?
++        else {
++            bail!("expected a resources/templates/list result");
++        };
++        ensure!(page.resource_templates.len() <= 64, "too many templates");
++        for row in page.resource_templates {
++            let flag = template(&row.uri_template);
++            ensure!(mask & flag == 0, "duplicate dynamic template");
++            mask |= flag;
++        }
++        cursor = page.next_cursor;
++        if cursor.is_none() {
++            return Ok(mask);
++        }
++        ensure!(
++            cursor.as_ref().unwrap().len() <= 1024,
++            "oversized template cursor"
++        );
++    }
++    bail!("too many template pages")
++}
++
++async fn templates(client: &Client) -> Result<u8> {
++    timeout(Duration::from_secs(5), discover(client)).await?
++}
++
++fn number(s: &str) -> Option<u32> {
++    (!s.starts_with('0') && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()))
++        .then(|| s.parse().ok())
++        .flatten()
++}
++
++fn interval(name: &str) -> Option<()> {
++    let (chrom, range) = name
++        .strip_prefix("chr")?
++        .strip_suffix(".fa")?
++        .split_once(':')?;
++    if !matches!(chrom, "X" | "Y" | "M" | "MT") && number(chrom)? > 22 {
++        return None;
++    }
++    let (a, b) = range.split_once('-')?;
++    (number(b)?.checked_sub(number(a)?)? < 10_000).then_some(())
++}
++
++fn allowed(parent: u64, name: &str) -> bool {
++    if name.is_empty() || name.len() > 64 {
++        return false;
++    }
++    match parent {
++        GENE => {
++            let alnum = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
++            alnum(name.as_bytes()[0]) && name.bytes().all(|b| alnum(b) || b"_@.-".contains(&b))
++        }
++        CLINVAR => name.strip_prefix("VCV").is_some_and(|s| {
++            s.len() == 9 && s != "000000000" && s.bytes().all(|b| b.is_ascii_digit())
++        }),
++        GRCH38 => interval(name).is_some(),
++        _ => false,
++    }
++}
++
++// A gene directory and its two possible children share a slot. A forgotten
++// parent remains addressable while a child has kernel lookup references.
++// Retire immediately at zero references. Numbers are never recycled, even
++// across a guest reset. The ordinary bounded resource LRU may retain bytes.
++struct Key {
++    parent: u64,
++    name: String,
++    refs: [u64; 3],
++}
++
++#[derive(Default)]
++struct Slots {
++    by_name: HashMap<(u64, String), u64>,
++    by_id: HashMap<u64, Key>,
++    next: u64,
++    nodes: usize,
++}
++
++fn base(ino: u64) -> u64 {
++    ino & !3
++}
++
++impl Slots {
++    fn admit(
++        &mut self,
++        parent: u64,
++        name: &str,
++        nodes: usize,
++        limit: usize,
++    ) -> Result<u64, FsError> {
++        let pair = (parent, name.to_owned());
++        if let Some(&id) = self.by_name.get(&pair) {
++            return Ok(id);
++        }
++        if self.by_id.len() >= MAX_KEYS || self.nodes + nodes > limit || FIRST + self.next >= END {
++            return Err(FsError::SnapshotBudget);
++        }
++        let id = FIRST + self.next;
++        self.next += 4;
++        self.nodes += nodes;
++        self.by_name.insert(pair, id);
++        self.by_id.insert(
++            id,
++            Key {
++                parent,
++                name: name.to_owned(),
++                refs: [0; 3],
++            },
++        );
++        Ok(id)
++    }
++
++    fn id(&self, ino: u64) -> Option<(&Key, usize)> {
++        let key = self.by_id.get(&base(ino))?;
++        let index = (ino - base(ino)) as usize;
++        (index == 0 || (index < 3 && key.parent == GENE)).then_some((key, index))
++    }
++}
++
++type Listing = (&'static str, u64, FileKind);
++
++#[derive(Default)]
++pub(crate) struct Dynamic {
++    mask: u8,
++    node_limit: usize,
++    confirmed: tokio::sync::Mutex<(u64, u8)>,
++    slots: Mutex<Slots>,
++}
++
++impl Dynamic {
++    pub(crate) async fn connect(
++        tree: &Tree,
++        backends: &[Backend],
++        node_limit: usize,
++    ) -> Result<Self> {
++        match std::env::var_os("MCPFS_DYNAMIC").as_deref() {
++            None => return Ok(Self::default()),
++            Some(v) if v == "0" => return Ok(Self::default()),
++            Some(v) if v == "1" => (),
++            _ => bail!("MCPFS_DYNAMIC must be 0 or 1"),
++        }
++        ensure!(backends.len() == 1, "dynamic lookup requires one server");
++        ensure!(
++            tree.node(ROOT).unwrap().child("bio").is_none(),
++            "reserved dynamic root bio"
++        );
++        let backend = &backends[0];
++        let epoch = backend.cache.catalog_epoch();
++        let mask = templates(&backend.client).await?;
++        Self::with_limit(mask, epoch, node_limit.saturating_sub(tree.node_count()))
++    }
++
++    fn with_limit(mask: u8, epoch: u64, available: usize) -> Result<Self> {
++        ensure!(mask != 0, "no supported Biomount templates");
++        let mut dynamic = Self {
++            mask,
++            confirmed: tokio::sync::Mutex::new((epoch, mask)),
++            ..Self::default()
++        };
++        // Charge the visible directories and leave room for at least one
++        // lookup of any admitted family, including its listable children.
++        let fixed: usize = [ROOT, BIO, REGION]
++            .into_iter()
++            .map(|dir| dynamic.children(dir).len())
++            .sum();
++        ensure!(
++            available >= fixed + dynamic.nodes_for(GENE),
++            "catalog exceeds projected node limit"
++        );
++        dynamic.node_limit = available - fixed;
++        Ok(dynamic)
++    }
++
++    fn nodes_for(&self, parent: u64) -> usize {
++        if parent == GENE {
++            1 + (self.mask & (JSON | MD)).count_ones() as usize
++        } else {
++            1
++        }
++    }
++
++    // Templates form an upper bound fixed at mount. After list_changed, a
++    // revoked template may still have a dentry, but it may not supply bytes.
++    pub(crate) async fn prepare(&self, ino: u64, client: &Client, cache: &Cache) -> Result<()> {
++        if !(FIRST..END).contains(&ino) {
++            return Ok(());
++        }
++        let mut confirmed = self.confirmed.lock().await;
++        let epoch = cache.catalog_epoch();
++        if confirmed.0 != epoch {
++            let mask = templates(client).await?;
++            ensure!(
++                cache.catalog_epoch() == epoch,
++                "catalog changed during refresh"
++            );
++            *confirmed = (epoch, mask);
++        }
++        let slots = self.slots.lock().unwrap();
++        let Some((key, index)) = slots.id(ino) else {
++            bail!("retired inode")
++        };
++        let flag = match (key.parent, index) {
++            (GENE, 1) => JSON,
++            (GENE, 2) => MD,
++            (CLINVAR, 0) => VCV,
++            (GRCH38, 0) => FASTA,
++            _ => bail!("expected a template resource"),
++        };
++        ensure!(
++            self.mask & confirmed.1 & flag != 0,
++            "template no longer available"
++        );
++        Ok(())
++    }
++
++    fn parent(&self, ino: u64, slots: &Slots) -> Option<u64> {
++        match ino {
++            BIO => Some(ROOT),
++            GENE if self.mask & (JSON | MD) != 0 => Some(BIO),
++            CLINVAR if self.mask & VCV != 0 => Some(BIO),
++            REGION if self.mask & FASTA != 0 => Some(BIO),
++            GRCH38 if self.mask & FASTA != 0 => Some(REGION),
++            _ => {
++                let (key, index) = slots.id(ino)?;
++                (key.parent == GENE && index == 0).then_some(GENE)
++            }
++        }
++    }
++
++    fn children(&self, ino: u64) -> Vec<Listing> {
++        use FileKind::{Directory, File};
++        let mut out = Vec::new();
++        let mut add = |name, id, kind, bits| {
++            if self.mask & bits != 0 {
++                out.push((name, id, kind))
++            }
++        };
++        match ino {
++            ROOT => add("bio", BIO, Directory, u8::MAX),
++            BIO => {
++                add("gene", GENE, Directory, JSON | MD);
++                add("clinvar", CLINVAR, Directory, VCV);
++                add("region", REGION, Directory, FASTA);
++            }
++            REGION => add("GRCh38", GRCH38, Directory, FASTA),
++            FIRST..END => {
++                add("record.json", ino + 1, File, JSON);
++                add("summary.md", ino + 2, File, MD);
++            }
++            _ => (),
++        }
++        out
++    }
++
++    pub(crate) fn entries(&self, ino: u64) -> Vec<Listing> {
++        if self.mask == 0 || ino == ROOT || !(BIO..END).contains(&ino) {
++            return self.children(ino);
++        }
++        let Some(parent) = self.parent(ino, &self.slots.lock().unwrap()) else {
++            return vec![];
++        };
++        let mut out = vec![
++            (".", ino, FileKind::Directory),
++            ("..", parent, FileKind::Directory),
++        ];
++        out.extend(self.children(ino));
++        out
++    }
++
++    pub(crate) fn lookup(&self, parent: u64, name: &OsStr) -> Result<Option<u64>, FsError> {
++        if self.mask == 0 || (parent != ROOT && !(BIO..END).contains(&parent)) {
++            return Ok(None);
++        }
++        if parent == ROOT {
++            return Ok((name == "bio").then_some(BIO));
++        }
++        let name = name.to_str().ok_or(FsError::NotFound)?;
++        let mut slots = self.slots.lock().unwrap();
++        let above = self.parent(parent, &slots).ok_or(FsError::NotDirectory)?;
++        let id = match name {
++            "." => parent,
++            ".." => above,
++            _ if allowed(parent, name) => {
++                slots.admit(parent, name, self.nodes_for(parent), self.node_limit)?
++            }
++            _ => self
++                .children(parent)
++                .into_iter()
++                .find(|(label, _, _)| *label == name)
++                .map(|(_, ino, _)| ino)
++                .ok_or(FsError::NotFound)?,
++        };
++        if let Some(k) = slots.by_id.get_mut(&base(id)) {
++            let count = &mut k.refs[(id - base(id)) as usize];
++            *count = count.checked_add(1).ok_or(FsError::SnapshotBudget)?;
++        }
++        Ok(Some(id))
++    }
++
++    pub(crate) fn node(&self, ino: u64) -> Option<Arc<Node>> {
++        if self.mask == 0 || !(BIO..END).contains(&ino) {
++            return None;
++        }
++        let slots = self.slots.lock().unwrap();
++        let (parent, entry, nlink) = if let Some(parent) = self.parent(ino, &slots) {
++            let subdirs = match ino {
++                BIO | REGION => self.children(ino).len() as u32,
++                _ => 0,
++            };
++            (parent, Entry::default(), 2 + subdirs)
++        } else {
++            let (key, index) = slots.id(ino)?;
++            let name = &key.name;
++            let (parent, uri, mime) = match (key.parent, index) {
++                (GENE, 1) if self.mask & JSON != 0 => (
++                    base(ino),
++                    format!("bio://gene/{name}/record.json"),
++                    "application/json",
++                ),
++                (GENE, 2) if self.mask & MD != 0 => (
++                    base(ino),
++                    format!("bio://gene/{name}/summary.md"),
++                    "text/markdown",
++                ),
++                (CLINVAR, 0) => (CLINVAR, format!("bio://clinvar/{name}"), "application/json"),
++                (GRCH38, 0) => (
++                    GRCH38,
++                    format!("bio://region/GRCh38/{name}"),
++                    "text/x-fasta",
++                ),
++                _ => return None,
++            };
++            (parent, Entry::resource(&uri, &json!({"mimeType":mime})), 1)
++        };
++        Some(Arc::new(Node {
++            parent,
++            entry,
++            nlink,
++            server: 0,
++            children: vec![],
++        }))
++    }
++
++    pub(crate) fn retired(&self, ino: u64) -> bool {
++        (FIRST..END).contains(&ino) && self.slots.lock().unwrap().id(ino).is_none()
++    }
++
++    pub(crate) fn forget(&self, ino: u64, n: u64) -> Vec<u64> {
++        if !(FIRST..END).contains(&ino) || n == 0 {
++            return Vec::new();
++        }
++        let mut slots = self.slots.lock().unwrap();
++        let id = base(ino);
++        let Some(key) = slots.by_id.get_mut(&id) else {
++            return Vec::new();
++        };
++        let Some(count) = key.refs.get_mut((ino - id) as usize) else {
++            return Vec::new();
++        };
++        *count = count.saturating_sub(n);
++        if key.refs != [0; 3] {
++            return Vec::new();
++        }
++        let key = slots.by_id.remove(&id).unwrap();
++        slots.nodes -= self.nodes_for(key.parent);
++        slots.by_name.remove(&(key.parent, key.name));
++        vec![id, id + 1, id + 2]
++    }
++
++    pub(crate) fn clear(&self) -> Vec<u64> {
++        let mut slots = self.slots.lock().unwrap();
++        slots.nodes = 0;
++        slots.by_name.clear();
++        slots
++            .by_id
++            .drain()
++            .flat_map(|(id, _)| [id, id + 1, id + 2])
++            .collect()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::tree::{MIME, URI};
++    use std::os::unix::ffi::OsStrExt;
++
++    fn configured(mask: u8) -> Dynamic {
++        Dynamic::with_limit(mask, 0, usize::MAX).unwrap()
++    }
++
++    fn lookup(dynamic: &Dynamic, parent: u64, name: &str) -> u64 {
++        dynamic.lookup(parent, OsStr::new(name)).unwrap().unwrap()
++    }
++
++    #[test]
++    fn only_the_advertised_subset_and_exact_local_uris_are_visible() {
++        assert!(Dynamic::default().entries(ROOT).is_empty());
++        assert_eq!(Dynamic::default().lookup(ROOT, OsStr::new("bio")), Ok(None));
++        let d = configured(JSON | VCV | FASTA);
++        let bio = lookup(&d, ROOT, "bio");
++        let gene = lookup(&d, bio, "gene");
++        let tp53 = lookup(&d, gene, "TP53");
++        assert_eq!(d.entries(gene).len(), 2);
++        assert_eq!(d.entries(tp53).len(), 3);
++        let id = lookup(&d, tp53, "record.json");
++        assert_eq!(
++            d.node(id).unwrap().entry.attrs[URI],
++            b"bio://gene/TP53/record.json"
++        );
++        assert_eq!(
++            d.lookup(tp53, OsStr::new("summary.md")),
++            Err(FsError::NotFound)
++        );
++        assert!(d.node(id + 1).is_none());
++        assert_eq!(d.lookup(id, OsStr::new("x")), Err(FsError::NotDirectory));
++        let vcv = lookup(&d, lookup(&d, bio, "clinvar"), "VCV000018088");
++        assert_eq!(
++            d.node(vcv).unwrap().entry.attrs[URI],
++            b"bio://clinvar/VCV000018088"
++        );
++        let region = lookup(&d, lookup(&d, bio, "region"), "GRCh38");
++        let seq = lookup(&d, region, "chr11:5227001-5227003.fa");
++        let node = d.node(seq).unwrap();
++        assert_eq!(
++            node.entry.attrs[URI],
++            b"bio://region/GRCh38/chr11:5227001-5227003.fa"
++        );
++        assert_eq!(node.entry.attrs[MIME], b"text/x-fasta");
++        assert_eq!(d.entries(CLINVAR).len(), 2);
++        assert_eq!(d.entries(GRCH38).len(), 2);
++    }
++
++    #[test]
++    fn invalid_names_fail_before_allocation() {
++        let d = configured(JSON | MD | VCV | FASTA);
++        let bad: &[(u64, &[&str])] = &[
++            (
++                GENE,
++                &[
++                    "",
++                    ".foo",
++                    "tp53",
++                    "BRCA1/..",
++                    "TP%2F53",
++                    "A\0",
++                    "A?foo",
++                    "A#bar",
++                    "A\\B",
++                    "Α",
++                    &"A".repeat(65),
++                ],
++            ),
++            (
++                CLINVAR,
++                &["VCV000000000", "VCV1", "VCV000000001.1", "VCV00000000X"],
++            ),
++            (
++                GRCH38,
++                &[
++                    "chr1:1-10001.fa",
++                    "chr1:1-2.fa%00",
++                    "chrX:0-2.fa",
++                    "chrY:2-1.fa",
++                    "chrMT:01-2.fa",
++                    "chr23:1-2.fa",
++                    "chr01:1-2.fa",
++                    "chrX:1-1000000000.fa",
++                ],
++            ),
++        ];
++        for &(parent, names) in bad {
++            for name in names {
++                assert_eq!(
++                    d.lookup(parent, OsStr::new(name)),
++                    Err(FsError::NotFound),
++                    "{name:?}"
++                );
++            }
++        }
++        assert_eq!(
++            d.lookup(GENE, OsStr::from_bytes(&[255])),
++            Err(FsError::NotFound)
++        );
++        assert!(d.slots.lock().unwrap().by_id.is_empty());
++        assert!(allowed(GENE, &"A".repeat(64)));
++        assert!(allowed(GENE, "HLA-DQA1"));
++        assert!(allowed(CLINVAR, "VCV000000001"));
++        assert!(allowed(GRCH38, "chr22:7-10006.fa"));
++        assert!(allowed(GRCH38, "chrM:1-1.fa"));
++        assert!(allowed(GRCH38, "chrMT:1-1.fa"));
++    }
++
++    #[test]
++    fn references_pin_families_and_reset_never_reuses_an_inode() {
++        let d = configured(MD);
++        let id = lookup(&d, GENE, "TP53");
++        let leaf = lookup(&d, id, "summary.md");
++        assert_eq!(lookup(&d, id, "summary.md"), leaf);
++        assert!(d.forget(id, 1).is_empty());
++        assert!(d.forget(leaf, 1).is_empty());
++        assert!(d.node(id).is_some());
++        assert!(d.node(leaf).is_some());
++        assert!(d.forget(leaf, 1).contains(&leaf));
++        assert!(d.retired(id));
++        assert!(d.node(leaf).is_none());
++        let next = lookup(&d, GENE, "TP53");
++        assert!(next > leaf);
++        assert!(d.clear().contains(&next));
++        assert!(d.retired(next));
++        assert!(lookup(&d, GENE, "TP53") > next);
++    }
++
++    #[test]
++    fn projected_node_limit_includes_fixed_directories_and_hidden_children() {
++        let mask = JSON | MD | VCV | FASTA;
++        assert!(Dynamic::with_limit(0, 0, usize::MAX).is_err());
++        assert!(Dynamic::with_limit(mask, 0, 7).is_err());
++        let d = Dynamic::with_limit(mask, 0, 8).unwrap();
++        let id = lookup(&d, GENE, "BRCA1");
++        assert_eq!(
++            d.lookup(CLINVAR, OsStr::new("VCV000000001")),
++            Err(FsError::SnapshotBudget)
++        );
++        d.forget(id, 1);
++        for i in 1..=3 {
++            lookup(&d, CLINVAR, &format!("VCV{i:09}"));
++        }
++        assert_eq!(
++            d.lookup(GENE, OsStr::new("BRCA1")),
++            Err(FsError::SnapshotBudget)
++        );
++        d.clear();
++        assert!(lookup(&d, GENE, "BRCA1") > id);
++    }
++
++    #[test]
++    fn exhaustion_keeps_referenced_identities_and_forget_returns_capacity() {
++        let d = configured(JSON);
++        let first = lookup(&d, GENE, "0");
++        for i in 1..MAX_KEYS {
++            lookup(&d, GENE, &i.to_string());
++        }
++        assert_eq!(
++            d.lookup(GENE, OsStr::new("NEW")),
++            Err(FsError::SnapshotBudget)
++        );
++        assert_eq!(lookup(&d, GENE, "0"), first);
++        assert!(d.forget(first, 2).contains(&first));
++        assert_ne!(lookup(&d, GENE, "NEW"), first);
++        assert_eq!(d.entries(GENE).len(), 2);
++    }
++
++    #[tokio::test]
++    async fn templates_paginate_and_list_changed_revokes_access_on_next_open() {
++        let fixture = r#"
++import json, sys
++sent = False
++for line in sys.stdin:
++    req = json.loads(line)
++    if 'id' not in req:
++        continue
++    if req['method'] == 'initialize':
++        result = dict(protocolVersion='2025-11-25', capabilities={'resources': {'listChanged': True}},
++                      serverInfo={'name': 'fixture', 'version': '1'})
++    elif req['method'] == 'resources/templates/list':
++        if sent:
++            result = {'resourceTemplates': []}
++        elif req.get('params', {}).get('cursor') == 'next':
++            sent = True
++            result = {'resourceTemplates': [{'name': 'gene', 'uriTemplate': 'bio://gene/{symbol}/record.json'}]}
++        else:
++            result = {'resourceTemplates': [{'name': 'skip', 'uriTemplate': 'file:///{path}'}], 'nextCursor': 'next'}
++    elif req['method'] == 'ping':
++        print(json.dumps({'jsonrpc':'2.0', 'method': 'notifications/resources/list_changed'}), flush=True)
++        result = {}
++    else:
++        raise RuntimeError(req['method'])
++    print(json.dumps(dict(jsonrpc='2.0', id=req['id'], result=result)), flush=True)
++"#;
++        let command = ["python3".into(), "-c".into(), fixture.into()];
++        let service = crate::mcp::connect("stdio://", &command, None, &[], true)
++            .await
++            .unwrap();
++        let client = service.peer();
++        let cache = service.service();
++        let mask = templates(client).await.unwrap();
++        assert_eq!(mask, JSON);
++        let d = configured(mask);
++        let id = lookup(&d, lookup(&d, GENE, "BRCA1"), "record.json");
++        d.prepare(id, client, cache).await.unwrap();
++        client
++            .send_request(ClientRequest::PingRequest(Default::default()))
++            .await
++            .unwrap();
++        timeout(Duration::from_secs(3), async {
++            while cache.catalog_epoch() == 0 {
++                tokio::time::sleep(Duration::from_millis(5)).await;
++            }
++        })
++        .await
++        .unwrap();
++        let err = d.prepare(id, client, cache).await.unwrap_err();
++        assert!(err.to_string().contains("template no longer available"));
++        service.cancel().await.unwrap();
++    }
++}
+diff --git a/vfs/src/lib.rs b/vfs/src/lib.rs
+index 154cdac..08e3da6 100644
+--- a/vfs/src/lib.rs
++++ b/vfs/src/lib.rs
+@@ -2,6 +2,9 @@ mod cache;
+ mod catalog_budget;
+ mod catalog_result;
++mod dynamic;
+ mod http;
+ mod mcp;
++mod observed;
++mod paged;
+ mod search;
+ mod session;
+@@ -23,5 +26,5 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+ use crate::cache::{Cache, FetchTime};
+-use crate::tree::{Kind, MIME, Node, Tree};
++use crate::tree::{Entry, Kind, MIME, Node, Tree};
+
+ pub use catalog_budget::CatalogLimits;
+@@ -32,4 +35,28 @@ pub use tool::input as tool_input;
+ pub const ROOT: u64 = tree::ROOT;
+ pub const MAX_TOOL_INPUT: usize = 8 * 1024 * 1024;
++const SHA256: &str = "user.bio.sha256";
++type BioAttrs = std::collections::BTreeMap<&'static str, Vec<u8>>;
++fn attr_bytes(attrs: &BioAttrs) -> usize {
++    attrs
++        .values()
++        .map(|v| size_of::<(&str, Vec<u8>)>() + v.capacity())
++        .sum()
++}
++
++enum NodeRef<'a> {
++    Catalog(&'a Node),
++    Template(Arc<Node>),
++}
++
++impl std::ops::Deref for NodeRef<'_> {
++    type Target = Node;
++    fn deref(&self) -> &Node {
++        match self {
++            Self::Catalog(node) => node,
++            Self::Template(node) => node,
++        }
++    }
++}
++
+ const MAX_OBSERVED_MIME_BYTES: usize = 1024 * 1024;
+
+@@ -87,9 +114,12 @@ pub struct ReadBytes {
+     file: Arc<OpenFile>,
+     range: Range<usize>,
++    page: Option<Vec<u8>>,
+ }
+
+ impl AsRef<[u8]> for ReadBytes {
+     fn as_ref(&self) -> &[u8] {
+-        &self.file.bytes[self.range.clone()]
++        self.page
++            .as_deref()
++            .unwrap_or_else(|| &self.file.bytes[self.range.clone()])
+     }
+ }
+@@ -109,4 +139,5 @@ pub struct ToolOutput {
+
+ struct OpenFile {
++    paged: bool,
+     ino: u64,
+     bytes: Arc<[u8]>,
+@@ -114,4 +145,5 @@ struct OpenFile {
+     _handle: Option<OwnedSemaphorePermit>,
+     _snapshot: Option<OwnedSemaphorePermit>,
++    _report: Option<OwnedSemaphorePermit>,
+ }
+
+@@ -128,4 +160,5 @@ struct OpenBudget {
+
+ struct ObservedResource {
++    bio: BioAttrs,
+     size: u64,
+     mime: Option<String>,
+@@ -135,4 +168,10 @@ struct ObservedResource {
+ }
+
++impl ObservedResource {
++    fn attr_bytes(&self) -> usize {
++        self.mime.as_ref().map_or(0, String::capacity) + attr_bytes(&self.bio)
++    }
++}
++
+ #[derive(Default)]
+ struct Handles {
+@@ -144,4 +183,11 @@ struct Handles {
+
+ impl Handles {
++    fn discard(&mut self, retired: Vec<u64>) {
++        for ino in retired {
++            if let Some(old) = self.observed.remove(&ino) {
++                self.observed_mime_bytes -= old.attr_bytes();
++            }
++        }
++    }
+     fn observe(
+         &mut self,
+@@ -171,14 +217,14 @@ impl Handles {
+             };
+         }
+-        self.observed_mime_bytes -= previous
+-            .and_then(|entry| entry.mime.as_ref())
+-            .map_or(0, String::capacity);
+-        if limit_mime
+-            && self.observed_mime_bytes + resource.mime.as_ref().map_or(0, String::capacity)
+-                > MAX_OBSERVED_MIME_BYTES
+-        {
+-            resource.mime = None;
++        self.observed_mime_bytes -= previous.map_or(0, ObservedResource::attr_bytes);
++        if self.observed_mime_bytes + resource.attr_bytes() > MAX_OBSERVED_MIME_BYTES {
++            resource.bio.clear();
++            if limit_mime
++                && self.observed_mime_bytes + resource.attr_bytes() > MAX_OBSERVED_MIME_BYTES
++            {
++                resource.mime = None;
++            }
+         }
+-        self.observed_mime_bytes += resource.mime.as_ref().map_or(0, String::capacity);
++        self.observed_mime_bytes += resource.attr_bytes();
+         let modified = resource.modified;
+         self.observed.insert(ino, resource);
+@@ -195,4 +241,8 @@ struct Backend {
+ pub struct Vfs {
+     tree: Tree,
++    dynamic: dynamic::Dynamic,
++    observer: Option<observed::Observed>,
++    reports: Arc<Semaphore>,
++    paged: Option<paged::Paged>,
+     backends: Vec<Backend>,
+     handles: Mutex<Handles>,
+@@ -216,5 +266,5 @@ impl Vfs {
+         helper: &Path,
+         limits: Option<OpenLimits>,
+-        catalog: CatalogLimits,
++        mut catalog: CatalogLimits,
+     ) -> anyhow::Result<(Arc<Self>, Sessions)> {
+         let open_budget = if let Some(limits) = limits {
+@@ -231,6 +281,20 @@ impl Vfs {
+             None
+         };
+-        let (tree, sessions) = session::start_servers(servers, helper, catalog).await?;
+-        let backends = sessions
++        let observer = match std::env::var_os("MCPFS_OBSERVE").as_deref() {
++            None => None,
++            Some(v) if v == "0" => None,
++            Some(v) if v == "1" => Some(observed::Observed::default()),
++            _ => anyhow::bail!("MCPFS_OBSERVE must be 0 or 1"),
++        };
++        // Consume the local broker before any stdio process is spawned.
++        let paged = paged::Paged::connect()?;
++        let node_limit = catalog.nodes;
++        let extra = usize::from(observer.is_some()) + usize::from(paged.is_some());
++        catalog.nodes = catalog
++            .nodes
++            .checked_sub(2 * extra)
++            .ok_or_else(|| anyhow::anyhow!("catalog exceeds projected node limit"))?;
++        let (mut tree, sessions) = session::start_servers(servers, helper, catalog).await?;
++        let backends: Vec<_> = sessions
+             .0
+             .iter()
+@@ -240,6 +304,58 @@ impl Vfs {
+             })
+             .collect();
++        let setup = async {
++            if observer.is_some() {
++                tree.add_local(
++                    ".session",
++                    "readset.json",
++                    Entry {
++                        kind: Kind::Readset,
++                        attrs: BioAttrs::from([
++                            (MIME, b"application/json".to_vec()),
++                            ("user.bio.privacy_class", b"private".to_vec()),
++                        ]),
++                        size: 0,
++                    },
++                )?;
++            }
++            if let Some(p) = &paged {
++                let attrs = [
++                    (MIME, "application/vnd.apache.parquet"),
++                    (SHA256, p.sha256.as_str()),
++                    ("user.bio.privacy_class", "private"),
++                    ("user.bio.projection_id", &p.projection_id),
++                    ("user.bio.merkle_root", &p.merkle_root),
++                    ("user.bio.release", &p.release),
++                    ("user.bio.assembly", &p.assembly),
++                ]
++                .into_iter()
++                .map(|(key, v)| (key, v.as_bytes().to_vec()))
++                .collect();
++                tree.add_local(
++                    "local",
++                    "records.parquet",
++                    Entry {
++                        kind: Kind::Paged,
++                        attrs,
++                        size: p.len(),
++                    },
++                )?;
++            }
++            dynamic::Dynamic::connect(&tree, &backends, node_limit).await
++        }
++        .await;
++        let dynamic = match setup {
++            Ok(value) => value,
++            Err(error) => {
++                let _ = sessions.shutdown().await;
++                return Err(error);
++            }
++        };
+         let vfs = Self {
+             tree,
++            dynamic,
++            observer,
++            reports: Arc::new(Semaphore::new(8)),
++            paged,
+             backends,
+             handles: Mutex::default(),
+@@ -251,11 +367,18 @@ impl Vfs {
+     }
+
+-    fn node(&self, ino: u64) -> Result<&Node, FsError> {
+-        self.tree.node(ino).ok_or(FsError::NotFound)
++    fn node(&self, ino: u64) -> Result<NodeRef<'_>, FsError> {
++        self.tree
++            .node(ino)
++            .map(NodeRef::Catalog)
++            .or_else(|| self.dynamic.node(ino).map(NodeRef::Template))
++            .ok_or(FsError::NotFound)
+     }
+
+     pub fn lookup(&self, parent: u64, name: &OsStr) -> Result<Attr, FsError> {
++        if let Some(ino) = self.dynamic.lookup(parent, name)? {
++            return self.attr(ino, None);
++        }
+         let dir = self.node(parent)?;
+-        if FileKind::of(dir) != FileKind::Directory {
++        if FileKind::of(&dir) != FileKind::Directory {
+             return Err(FsError::NotDirectory);
+         }
+@@ -270,4 +393,24 @@ impl Vfs {
+
+     pub fn attr(&self, ino: u64, fh: Option<u64>) -> Result<Attr, FsError> {
++        // LOOKUP references may be forgotten before the last open description.
++        if let Some(id) = fh
++            && self.dynamic.retired(ino)
++        {
++            let handles = self.handles.lock().unwrap();
++            let file = handles
++                .open
++                .get(&id)
++                .filter(|f| f.ino == ino)
++                .ok_or(FsError::BadHandle)?;
++            return Ok(Attr {
++                ino,
++                size: file.bytes.len() as u64,
++                perm: 0o400,
++                kind: FileKind::File,
++                nlink: 1,
++                timestamp: self.mounted,
++                modified: file.modified,
++            });
++        }
+         let node = self.node(ino)?;
+         let (perm, size, modified) = match &node.entry.kind {
+@@ -275,4 +418,19 @@ impl Vfs {
+             Kind::Tool(tool) => (0o500, tool.script.len() as u64, self.mounted),
+             Kind::Search(script) => (0o500, script.len() as u64, self.mounted),
++            Kind::Paged => (0o400, node.entry.size, self.mounted),
++            Kind::Readset => {
++                let pinned = fh.and_then(|id| {
++                    self.handles
++                        .lock()
++                        .unwrap()
++                        .open
++                        .get(&id)
++                        .filter(|file| file.ino == ino)
++                        .map(|file| file.bytes.len())
++                });
++                let size =
++                    pinned.unwrap_or_else(|| self.observer.as_ref().unwrap().snapshot().len());
++                (0o400, size as u64, self.mounted)
++            }
+             Kind::Resource(_) => {
+                 let handles = self.handles.lock().unwrap();
+@@ -295,6 +453,6 @@ impl Vfs {
+             size,
+             perm,
+-            kind: FileKind::of(node),
+-            nlink: node.nlink,
++            kind: FileKind::of(&node),
++            nlink: node.nlink + u32::from(ino == ROOT && !self.dynamic.entries(ROOT).is_empty()),
+             timestamp: self.mounted,
+             modified,
+@@ -307,22 +465,34 @@ impl Vfs {
+         offset: usize,
+     ) -> Result<impl Iterator<Item = DirEntry<'_>>, FsError> {
+-        let dir = self.node(ino)?;
+-        if FileKind::of(dir) != FileKind::Directory {
++        if FileKind::of(&*self.node(ino)?) != FileKind::Directory {
+             return Err(FsError::NotDirectory);
+         }
+-        Ok([(".", ino), ("..", dir.parent)]
+-            .into_iter()
+-            .skip(offset)
++        // Seek directly into large static catalogs before appending the bounded overlay.
++        let dir = self.tree.node(ino);
++        let count = dir.map_or(0, |dir| 2 + dir.children.len());
++        let catalog = dir.into_iter().flat_map(move |dir| {
++            [(".", ino), ("..", dir.parent)]
++                .into_iter()
++                .skip(offset)
++                .chain(
++                    dir.children
++                        .iter()
++                        .skip(offset.saturating_sub(2))
++                        .map(|(name, id)| (name.as_str(), *id)),
++                )
++                .map(|(name, id)| (name, id, FileKind::of(self.tree.node(id).unwrap())))
++        });
++        Ok(catalog
+             .chain(
+-                dir.children
+-                    .iter()
+-                    .skip(offset.saturating_sub(2))
+-                    .map(|(name, child)| (name.as_str(), *child)),
++                self.dynamic
++                    .entries(ino)
++                    .into_iter()
++                    .skip(offset.saturating_sub(count)),
+             )
+             .enumerate()
+-            .map(move |(index, (name, ino))| DirEntry {
++            .map(move |(index, (name, ino, kind))| DirEntry {
+                 name,
+                 ino,
+-                kind: FileKind::of(self.tree.node(ino).unwrap()),
++                kind,
+                 next_offset: offset + index + 1,
+             }))
+@@ -345,10 +515,26 @@ impl Vfs {
+             })
+             .transpose()?;
++        // Local FUSE can run without an OpenBudget. Still bound simultaneously
++        // retained copies of the volatile journal, including in-flight reads.
++        let report = matches!(node.entry.kind, Kind::Readset)
++            .then(|| {
++                self.reports
++                    .clone()
++                    .try_acquire_owned()
++                    .map_err(|_| FsError::TooManyOpenFiles)
++            })
++            .transpose()?;
+         let (bytes, metadata) = match &node.entry.kind {
+             Kind::Directory => unreachable!(),
+             Kind::Tool(tool) => (tool.script.clone(), None),
+             Kind::Search(script) => (script.clone(), None),
++            Kind::Readset => (self.observer.as_ref().unwrap().snapshot().into(), None),
++            Kind::Paged => (Arc::from([]), None),
+             Kind::Resource(resource) => {
+                 let backend = &self.backends[node.server];
++                self.dynamic
++                    .prepare(ino, &backend.client, &backend.cache)
++                    .await
++                    .map_err(|_| FsError::Io)?;
+                 let data = backend
+                     .cache
+@@ -356,8 +542,26 @@ impl Vfs {
+                     .await
+                     .map_err(|e| {
+-                        eprintln!("mcpfs: resources/read: {e:#}");
++                        if matches!(e.downcast_ref::<rmcp::service::ServiceError>(),
++                            Some(rmcp::service::ServiceError::McpError(err))
++                                if err.code == rmcp::model::ErrorCode::RESOURCE_NOT_FOUND)
++                        {
++                            return FsError::NotFound;
++                        }
++                        // Dynamic identifiers can disclose research interests.
++                        if matches!(node, NodeRef::Catalog(_)) {
++                            eprintln!("mcpfs: resources/read: {e:#}");
++                        }
+                         FsError::Io
+                     })?;
+-                (data.bytes, Some((data.mime, data.digest, data.fetched)))
++                (
++                    data.bytes,
++                    Some((
++                        data.mime,
++                        data.digest,
++                        data.fetched,
++                        data.bio,
++                        &resource.uri,
++                    )),
++                )
+             }
+         };
+@@ -367,5 +571,8 @@ impl Vfs {
+             .open_budget
+             .as_ref()
+-            .filter(|_| metadata.is_some() && !bytes.is_empty())
++            .filter(|_| {
++                (metadata.is_some() || matches!(node.entry.kind, Kind::Readset))
++                    && !bytes.is_empty()
++            })
+             .map(|budget| {
+                 let size = u32::try_from(bytes.len()).map_err(|_| FsError::SnapshotBudget)?;
+@@ -378,10 +585,25 @@ impl Vfs {
+             .transpose()?;
+         let fh = self.next.fetch_add(1, Ordering::Relaxed);
+-        let immutable = metadata.is_none();
++        let immutable = matches!(node.entry.kind, Kind::Search(_) | Kind::Tool(_));
++        let paged = matches!(node.entry.kind, Kind::Paged);
+         let mut handles = self.handles.lock().unwrap();
+-        let modified = if let Some((mime, digest, fetched)) = metadata {
++        if self.dynamic.retired(ino) {
++            return Err(FsError::NotFound);
++        }
++        if paged && let Some(log) = &self.observer {
++            log.paged(
++                fh,
++                &self.paged.as_ref().unwrap().projection_id,
++                node.entry.size,
++            );
++        }
++        let modified = if let Some((mime, digest, fetched, bio, uri)) = metadata {
++            if let Some(log) = &self.observer {
++                log.open(fh, uri, &digest, bytes.len() as u64);
++            }
+             handles.observe(
+                 ino,
+                 ObservedResource {
++                    bio,
+                     size: bytes.len() as u64,
+                     mime,
+@@ -398,4 +620,5 @@ impl Vfs {
+             fh,
+             Arc::new(OpenFile {
++                paged,
+                 ino,
+                 bytes,
+@@ -403,4 +626,5 @@ impl Vfs {
+                 _handle: handle,
+                 _snapshot: snapshot,
++                _report: report,
+             }),
+         );
+@@ -418,10 +642,22 @@ impl Vfs {
+             .cloned()
+             .ok_or(FsError::BadHandle)?;
++        if file.paged {
++            let page = self.paged.as_ref().unwrap().read(offset, size)?;
++            return Ok(ReadBytes {
++                file,
++                range: 0..0,
++                page: Some(page),
++            });
++        }
+         let start = usize::try_from(offset)
+             .unwrap_or(usize::MAX)
+             .min(file.bytes.len());
+         let end = start.saturating_add(size as usize).min(file.bytes.len());
++        if let Some(log) = &self.observer {
++            log.read(fh, offset, end - start);
++        }
+         Ok(ReadBytes {
+             file,
++            page: None,
+             range: start..end,
+         })
+@@ -434,4 +670,7 @@ impl Vfs {
+                 return false;
+             }
++            if let Some(log) = &self.observer {
++                log.release(fh);
++            }
+             handles.open.remove(&fh)
+         };
+@@ -439,6 +678,19 @@ impl Vfs {
+     }
+
++    pub fn forget(&self, ino: u64, n: u64) {
++        let retired = self.dynamic.forget(ino, n);
++        if !retired.is_empty() {
++            self.handles.lock().unwrap().discard(retired);
++        }
++    }
++
+     pub fn clear_handles(&self) {
+-        let open = std::mem::take(&mut self.handles.lock().unwrap().open);
++        let mut handles = self.handles.lock().unwrap();
++        let open = std::mem::take(&mut handles.open);
++        handles.discard(self.dynamic.clear());
++        if let Some(log) = &self.observer {
++            log.clear_handles();
++        }
++        drop(handles);
+         drop(open);
+     }
+@@ -446,19 +698,24 @@ impl Vfs {
+     pub fn getxattr(&self, ino: u64, name: &OsStr) -> Result<Cow<'_, [u8]>, FsError> {
+         let node = self.node(ino)?;
+-        if name == MIME
+-            && let Some(mime) = self
+-                .handles
+-                .lock()
+-                .unwrap()
+-                .observed
+-                .get(&ino)
+-                .and_then(|entry| entry.mime.clone())
+-        {
+-            return Ok(Cow::Owned(mime.into_bytes()));
++        let name = name.to_str().ok_or(FsError::NoAttribute)?;
++        if let Some(entry) = self.handles.lock().unwrap().observed.get(&ino) {
++            if name == MIME
++                && let Some(mime) = &entry.mime
++            {
++                return Ok(Cow::Owned(mime.as_bytes().to_vec()));
++            }
++            if name == SHA256 {
++                let digest = sha2::digest::Output::<sha2::Sha256>::from(entry.digest);
++                return Ok(Cow::Owned(format!("{digest:x}").into_bytes()));
++            }
++            if let Some(value) = entry.bio.get(name) {
++                return Ok(Cow::Owned(value.clone()));
++            }
++        }
++        match node {
++            NodeRef::Catalog(n) => n.entry.attrs.get(name).map(|v| Cow::Borrowed(v.as_slice())),
++            NodeRef::Template(n) => n.entry.attrs.get(name).cloned().map(Cow::Owned),
+         }
+-        name.to_str()
+-            .and_then(|name| node.entry.attrs.get(name))
+-            .map(|bytes| Cow::Borrowed(bytes.as_slice()))
+-            .ok_or(FsError::NoAttribute)
++        .ok_or(FsError::NoAttribute)
+     }
+
+@@ -466,14 +723,10 @@ impl Vfs {
+         let node = self.node(ino)?;
+         let mut names: Vec<_> = node.entry.attrs.keys().copied().collect();
+-        if !node.entry.attrs.contains_key(MIME)
+-            && self
+-                .handles
+-                .lock()
+-                .unwrap()
+-                .observed
+-                .get(&ino)
+-                .is_some_and(|entry| entry.mime.is_some())
+-        {
+-            names.push(MIME);
++        if let Some(entry) = self.handles.lock().unwrap().observed.get(&ino) {
++            if !node.entry.attrs.contains_key(MIME) && entry.mime.is_some() {
++                names.push(MIME);
++            }
++            names.push(SHA256);
++            names.extend(entry.bio.keys().copied());
+         }
+         Ok(names)
+@@ -507,4 +760,8 @@ impl Vfs {
+         let backend = &self.backends[node.server];
+         let has_schema = node.entry.attrs.contains_key("user.mcp.output_schema");
++        let input = self
++            .observer
++            .as_ref()
++            .map(|log| (log, observed::arguments(&arguments)));
+         let result = mcp::call(&backend.client, &tool.name, arguments, has_schema).await;
+         // A mutating or unannotated tool may change state even when it fails.
+@@ -512,8 +769,12 @@ impl Vfs {
+             backend.cache.clear();
+         }
+-        Ok(result.unwrap_or_else(|error| ToolOutput {
++        let output = result.unwrap_or_else(|error| ToolOutput {
+             bytes: serde_json::to_vec(&json!({"error": {"message": error.to_string()}})).unwrap(),
+             status: ToolStatus::Error,
+-        }))
++        });
++        if let Some((log, digest)) = input {
++            log.tool(fh, &tool.name, digest, &output);
++        }
++        Ok(output)
+     }
+ }
+@@ -531,4 +792,5 @@ mod tests {
+             let age = Duration::from_secs(u64::from(ordinal));
+             ObservedResource {
++                bio: Default::default(),
+                 size: u64::from(ordinal),
+                 mime: None,
+diff --git a/vfs/src/mcp.rs b/vfs/src/mcp.rs
+index e275357..0304b69 100644
+--- a/vfs/src/mcp.rs
++++ b/vfs/src/mcp.rs
+@@ -57,5 +57,5 @@ impl ClientHandler for Cache {
+
+     async fn on_resource_list_changed(&self, _: NotificationContext<RoleClient>) {
+-        self.clear();
++        self.list_changed();
+     }
+ }
+@@ -158,5 +158,5 @@ async fn watch_stream(
+     let refresh = || match &uri {
+         Some(uri) => cache.invalidate(uri),
+-        None => cache.clear(),
++        None => cache.list_changed(),
+     };
+     while !client.is_transport_closed() {
+@@ -183,5 +183,5 @@ async fn watch_stream(
+                                 }
+                                 Ok(Some(ServerNotification::ResourceListChangedNotification(_))) => {
+-                                    cache.clear();
++                                    cache.list_changed();
+                                 }
+                                 Ok(Some(_)) => {}
+@@ -857,5 +857,23 @@ fn resource_data(
+         );
+     }
++    // Only accept bounded, descriptive metadata from this exact read.
++    // Digests are always computed locally, never copied from the provider.
++    let mut bio = crate::BioAttrs::new();
++    if let Some(fields) = result.meta.as_ref().and_then(|m| m.0.get("biomount")) {
++        for (key, name) in [
++            ("release", "user.bio.release"),
++            ("assembly", "user.bio.assembly"),
++            ("vrs_id", "user.bio.vrs_id"),
++            ("privacy_class", "user.bio.privacy_class"),
++        ] {
++            if let Some(text) = fields[key].as_str()
++                && !text.is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)
++            {
++                bio.insert(name, text.as_bytes().to_vec());
++            }
++        }
++    }
+     Ok(Data {
++        bio,
+         bytes: bytes.into(),
+         // A runtime MIME type becomes an extended attribute, which Linux limits to 64 KiB.
+diff --git a/vfs/src/observed.rs b/vfs/src/observed.rs
+new file mode 100644
+index 0000000..0bd012f
+--- /dev/null
++++ b/vfs/src/observed.rs
+@@ -0,0 +1,346 @@
++//! Volatile per-mount observations of completed VFS operations. Never a citation.
++use std::collections::BTreeMap;
++use std::sync::Mutex;
++
++use serde_json::{Map, Value, json};
++use sha2::{Digest, Sha256, digest::Output};
++
++use crate::{ToolOutput, ToolStatus};
++
++const RESOURCES: usize = 512;
++const TOOLS: usize = 256;
++const FRAGMENTS: usize = 32;
++
++#[derive(Default)]
++pub(crate) struct Observed(Mutex<Journal>);
++
++#[derive(Default, Clone)]
++struct Journal {
++    resources: BTreeMap<u64, Resource>,
++    tools: Vec<Value>,
++    dropped_resources: u64,
++    dropped_tools: u64,
++    truncated: bool,
++}
++
++#[derive(Clone)]
++enum Source {
++    Bytes { uri_sha256: String, sha256: String },
++    Paged { projection_id: String },
++}
++
++#[derive(Clone)]
++struct Resource {
++    source: Source,
++    size: u64,
++    released: bool,
++    ranges: Vec<[u64; 2]>,
++    overflow: bool,
++}
++
++impl Resource {
++    fn record(&mut self, start: u64, len: usize) {
++        if self.overflow || len == 0 || matches!(self.source, Source::Paged { .. }) {
++            return;
++        }
++        // Count the actual returned slice, never the requested length. If the
++        // adapter cannot account for a read, fail closed for this handle.
++        let Some(end) = start.checked_add(len as u64).filter(|&n| n <= self.size) else {
++            self.overflow = true;
++            return;
++        };
++        let ranges = &mut self.ranges;
++        let first = ranges.partition_point(|r| r[1] < start);
++        let last = ranges.partition_point(|r| r[0] <= end);
++        if first == last {
++            if ranges.len() == FRAGMENTS {
++                self.overflow = true;
++                return;
++            }
++            ranges.insert(first, [start, end]);
++        } else {
++            ranges[first] = [ranges[first][0].min(start), ranges[last - 1][1].max(end)];
++            ranges.drain(first + 1..last);
++        }
++    }
++
++    fn render(&self, fh: u64) -> Value {
++        let state = if self.overflow {
++            "coverage_overflow"
++        } else if self.ranges.is_empty() {
++            "open"
++        } else if self.ranges == [[0, self.size]] {
++            "byte_complete"
++        } else {
++            "observed_partial"
++        };
++        let mut row = json!({"fh": fh, "size": self.size, "released": self.released,
++                             "ranges": self.ranges, "state": state});
++        match &self.source {
++            Source::Bytes { uri_sha256, sha256 } => {
++                row["scope"] = json!("vfs_bytes");
++                row["sha256"] = json!(sha256);
++                row["uri_sha256"] = json!(uri_sha256);
++            }
++            Source::Paged { projection_id } => {
++                row["scope"] = json!("open_only");
++                row["projection_id"] = json!(projection_id);
++            }
++        }
++        row
++    }
++}
++
++pub(crate) fn arguments(args: &Map<String, Value>) -> [u8; 32] {
++    // Stream compact JSON directly into SHA-256. The map contains JSON values only.
++    let mut hash = Sha256::new();
++    serde_json::to_writer(&mut hash, args).expect("serializing JSON into a digest");
++    hash.finalize().into()
++}
++
++impl Observed {
++    fn insert(&self, fh: u64, size: u64, source: Source) {
++        let mut j = self.0.lock().unwrap();
++        if let Some(previous) = j.resources.get_mut(&fh) {
++            // Never merge bytes belonging to two opens, even on handle wrap.
++            previous.overflow = true;
++        }
++        if j.resources.len() == RESOURCES || j.resources.contains_key(&fh) {
++            j.dropped_resources = j.dropped_resources.saturating_add(1);
++            j.truncated = true;
++            return;
++        }
++        j.resources.insert(
++            fh,
++            Resource {
++                source,
++                size,
++                released: false,
++                ranges: Vec::new(),
++                overflow: false,
++            },
++        );
++    }
++
++    pub(crate) fn open(&self, fh: u64, uri: &str, digest: &[u8; 32], size: u64) {
++        self.insert(
++            fh,
++            size,
++            Source::Bytes {
++                uri_sha256: format!("{:x}", Sha256::digest(uri)),
++                sha256: format!("{:x}", Output::<Sha256>::from(*digest)),
++            },
++        );
++    }
++
++    pub(crate) fn paged(&self, fh: u64, projection_id: &str, size: u64) {
++        if projection_id.len() != 64 || !projection_id.bytes().all(|c| c.is_ascii_hexdigit()) {
++            let mut j = self.0.lock().unwrap();
++            j.truncated = true;
++            j.dropped_resources = j.dropped_resources.saturating_add(1);
++            return;
++        }
++        self.insert(
++            fh,
++            size,
++            Source::Paged {
++                projection_id: projection_id.into(),
++            },
++        );
++    }
++
++    pub(crate) fn read(&self, fh: u64, offset: u64, len: usize) {
++        let mut j = self.0.lock().unwrap();
++        if let Some(r) = j.resources.get_mut(&fh) {
++            if r.released {
++                // A concurrent release beat an in-flight read. Never reopen it.
++                j.truncated = true;
++                return;
++            }
++            r.record(offset, len);
++            if r.overflow {
++                j.truncated = true;
++            }
++        }
++    }
++
++    pub(crate) fn release(&self, fh: u64) {
++        if let Some(r) = self.0.lock().unwrap().resources.get_mut(&fh) {
++            r.released = true;
++        }
++    }
++
++    pub(crate) fn clear_handles(&self) {
++        for r in self.0.lock().unwrap().resources.values_mut() {
++            r.released = true;
++        }
++    }
++
++    pub(crate) fn tool(&self, fh: u64, name: &str, args_sha256: [u8; 32], out: &ToolOutput) {
++        let status = match out.status {
++            ToolStatus::Json => "json",
++            ToolStatus::Text => "text",
++            ToolStatus::Error => "error",
++        };
++        let entry = json!({
++            "fh": fh, "status": status,
++            "name_sha256": format!("{:x}", Sha256::digest(name)),
++            "input_sha256": format!("{:x}", Output::<Sha256>::from(args_sha256)),
++            "output_sha256": format!("{:x}", Sha256::digest(&out.bytes)),
++        });
++        let mut j = self.0.lock().unwrap();
++        if j.tools.len() < TOOLS {
++            j.tools.push(entry);
++        } else {
++            j.dropped_tools = j.dropped_tools.saturating_add(1);
++            j.truncated = true;
++        }
++    }
++
++    pub(crate) fn snapshot(&self) -> Vec<u8> {
++        let j = self.0.lock().unwrap().clone();
++        let resources: Vec<_> = j
++            .resources
++            .iter()
++            .map(|(&fh, row)| row.render(fh))
++            .collect();
++        let mut bytes = serde_json::to_vec(&json!({
++            "format": "biomount.observed.v1", "scope": "vfs_calls_only",
++            "resources": resources, "tools": j.tools, "truncated": j.truncated,
++            "dropped_resources": j.dropped_resources, "dropped_tools": j.dropped_tools,
++        }))
++        .unwrap();
++        bytes.push(b'\n');
++        bytes
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn snapshot(log: &Observed) -> Value {
++        serde_json::from_slice(&log.snapshot()).unwrap()
++    }
++
++    #[test]
++    fn ranges_are_per_handle_and_repeated_reads_do_not_fill_holes() {
++        let log = Observed::default();
++        for fh in [1, 2] {
++            log.open(fh, "bio://private", &[42; 32], 10);
++        }
++        log.read(1, 10, 0);
++        assert_eq!(snapshot(&log)["resources"][0]["state"], "open");
++        for start in [7, 0, 1, 7, 6] {
++            log.read(1, start, 3);
++        }
++        log.read(2, 4, 2);
++        let entries = &snapshot(&log)["resources"];
++        assert_eq!(entries[0]["state"], "observed_partial");
++        assert_eq!(entries[0]["ranges"], json!([[0, 4], [6, 10]]));
++        assert_eq!(entries[1]["ranges"], json!([[4, 6]]));
++        log.read(1, 4, 2);
++        log.release(1);
++        let first = &snapshot(&log)["resources"][0];
++        assert_eq!(first["state"], "byte_complete");
++        assert_eq!(first["released"], true);
++        assert_eq!(first["sha256"], "2a".repeat(32));
++        assert_eq!(first["ranges"], json!([[0, 10]]));
++        assert_eq!(snapshot(&log)["truncated"], false);
++    }
++
++    #[test]
++    fn empty_paged_and_released_handles_never_gain_coverage() {
++        let log = Observed::default();
++        log.open(1, "empty", &[0; 32], 0);
++        log.read(1, 0, 0);
++        log.paged(2, &"e".repeat(64), 1);
++        log.read(2, 0, 1);
++        log.open(3, "other", &[3; 32], 4);
++        log.clear_handles();
++        log.read(3, 0, 4);
++        let view = snapshot(&log);
++        assert_eq!(view["truncated"], true);
++        for row in view["resources"].as_array().unwrap() {
++            assert_eq!(row["released"], true);
++            assert_eq!(row["state"], "open");
++        }
++        assert_eq!(view["resources"][1]["scope"], "open_only");
++        assert_eq!(view["resources"][1]["projection_id"], "e".repeat(64));
++    }
++
++    #[test]
++    fn overflow_is_sticky() {
++        let log = Observed::default();
++        log.open(1, "fragmented", &[1; 32], 1024);
++        for i in 0..=FRAGMENTS {
++            log.read(1, i as u64 * 2, 1);
++        }
++        log.read(1, 0, 1024);
++        log.open(2, "overshoot", &[2; 32], 1024);
++        log.read(2, u64::MAX, 1);
++        let view = snapshot(&log);
++        assert_eq!(view["truncated"], true);
++        for row in view["resources"].as_array().unwrap() {
++            assert_eq!(row["state"], "coverage_overflow");
++        }
++    }
++
++    #[test]
++    fn separate_revisions_cannot_be_joined_by_reusing_a_handle() {
++        let log = Observed::default();
++        log.open(7, "record", &[1; 32], 4);
++        log.read(7, 0, 2);
++        log.open(7, "record", &[2; 32], 4);
++        log.read(7, 2, 2);
++        let view = snapshot(&log);
++        assert_eq!(view["resources"][0]["state"], "coverage_overflow");
++        assert_eq!(view["dropped_resources"], 1);
++    }
++
++    #[test]
++    fn observations_exclude_raw_names_bodies_and_tool_arguments() {
++        let log = Observed::default();
++        log.open(1, "bio://gene/secret", &[0; 32], 1);
++        let input = json!({"target":"secret"});
++        let hash = arguments(input.as_object().unwrap());
++        let out = ToolOutput {
++            status: ToolStatus::Error,
++            bytes: b"secret error".to_vec(),
++        };
++        log.tool(2, "secret-tool", hash, &out);
++        let view = snapshot(&log);
++        assert!(!view.to_string().contains("secret"));
++        let row = &view["tools"][0];
++        assert_eq!(row["status"], "error");
++        assert_eq!(
++            row["input_sha256"],
++            format!("{:x}", Sha256::digest(input.to_string()))
++        );
++        assert_eq!(
++            row["output_sha256"],
++            format!("{:x}", Sha256::digest(&out.bytes))
++        );
++    }
++
++    #[test]
++    fn dropping_later_entries_is_visible() {
++        let log = Observed::default();
++        let out = ToolOutput {
++            status: ToolStatus::Json,
++            bytes: b"{}".to_vec(),
++        };
++        for i in 0..=RESOURCES {
++            log.open(i as u64, "u", &[1; 32], 1);
++        }
++        for i in 0..=TOOLS {
++            log.tool(i as u64, "t", [32; 32], &out);
++        }
++        let view = snapshot(&log);
++        assert_eq!(view["resources"].as_array().unwrap().len(), RESOURCES);
++        assert_eq!(view["tools"].as_array().unwrap().len(), TOOLS);
++        assert_eq!(view["dropped_resources"], 1);
++        assert_eq!(view["dropped_tools"], 1);
++        assert_eq!(view["truncated"], true);
++    }
++}
+diff --git a/vfs/src/paged.rs b/vfs/src/paged.rs
+new file mode 100644
+index 0000000..e8327b1
+--- /dev/null
++++ b/vfs/src/paged.rs
+@@ -0,0 +1,395 @@
++//! One opt-in host-local file, authorized by a digest supplied by the operator.
++//! No path, descriptor or Merkle metadata comes from the MCP server or guest.
++
++use std::fs::File;
++use std::os::unix::fs::FileExt;
++
++use anyhow::{Context, Result, ensure};
++use serde_json::Value;
++use sha2::{Digest, Sha256};
++
++use crate::FsError;
++
++const BLOCK: u64 = 64 * 1024;
++const PAGE: u64 = 4096;
++const HASH: u64 = 32;
++const FANOUT: u64 = PAGE / HASH;
++const MAX_READ: u32 = 1024 * 1024;
++
++pub(crate) struct Paged {
++    data: File,
++    proof: File,
++    size: u64,
++    levels: Vec<(u64, u64)>,
++    root: [u8; 32],
++    pub(crate) projection_id: String,
++    pub(crate) merkle_root: String,
++    pub(crate) sha256: String,
++    pub(crate) assembly: String,
++    pub(crate) release: String,
++}
++
++fn is_hash(text: &str) -> bool {
++    text.len() == 64
++        && text
++            .bytes()
++            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
++}
++
++impl Paged {
++    pub(crate) fn connect() -> Result<Option<Self>> {
++        let path = std::env::var_os("MCPFS_BACKING_SOCKET");
++        let pin = std::env::var_os("MCPFS_BACKING_EXPECT");
++        if path.is_none() && pin.is_none() {
++            return Ok(None);
++        }
++        #[cfg(not(target_os = "linux"))]
++        anyhow::bail!("local fd backing requires Linux");
++        #[cfg(target_os = "linux")]
++        {
++            let path = path.context("missing MCPFS_BACKING_SOCKET")?;
++            let pin = pin
++                .as_deref()
++                .and_then(|s| s.to_str())
++                .context("missing MCPFS_BACKING_EXPECT")?;
++            ensure!(is_hash(pin), "invalid MCPFS_BACKING_EXPECT");
++            let (bytes, [data, proof]) = receive(std::path::Path::new(&path), pin)?;
++            Ok(Some(Self::from_files(&bytes, pin, data, proof)?))
++        }
++    }
++
++    fn from_files(bytes: &[u8], pin: &str, data: File, proof: File) -> Result<Self> {
++        // The packet contains the exact canonical preimage of the projection ID.
++        ensure!(
++            format!("{:x}", Sha256::digest(bytes)) == pin,
++            "projection ID mismatch"
++        );
++        let meta: Value = serde_json::from_slice(bytes)?;
++        ensure!(
++            meta["format"] == "biomount.columnar.v2",
++            "expected v2 projection"
++        );
++        let table = &meta["table"];
++        let size = table["bytes"].as_u64().context("missing byte count")?;
++        ensure!(size > 0 && size <= i64::MAX as u64, "invalid table size");
++        let merkle_root = table["merkle_root"]
++            .as_str()
++            .context("missing Merkle root")?;
++        let sha256 = table["sha256"].as_str().context("missing file digest")?;
++        ensure!(
++            is_hash(merkle_root) && is_hash(sha256),
++            "invalid projection hashes"
++        );
++        let release = meta["source"]["release"]
++            .as_str()
++            .context("missing release")?;
++        let assembly = meta["assembly"].as_str().context("missing assembly")?;
++        ensure!(
++            matches!(assembly, "GRCh37" | "GRCh38")
++                && !release.is_empty()
++                && release.len() <= 1024
++                && !release.chars().any(char::is_control),
++            "invalid release metadata"
++        );
++        let mut root = [0; 32];
++        for (i, byte) in root.iter_mut().enumerate() {
++            *byte = u8::from_str_radix(&merkle_root[2 * i..2 * i + 2], 16)?;
++        }
++        let mut levels = Vec::new();
++        let mut count = size.div_ceil(BLOCK);
++        let mut offset = 0;
++        loop {
++            levels.push((offset, count * HASH));
++            offset += count * HASH;
++            if count <= FANOUT {
++                break;
++            }
++            count = count.div_ceil(FANOUT);
++        }
++        for (file, len) in [(&data, size), (&proof, offset)] {
++            let info = file.metadata()?;
++            ensure!(
++                info.is_file() && info.len() == len,
++                "invalid backing file type or size"
++            );
++        }
++        Ok(Self {
++            data,
++            proof,
++            size,
++            levels,
++            root,
++            projection_id: pin.to_owned(),
++            merkle_root: merkle_root.to_owned(),
++            sha256: sha256.to_owned(),
++            assembly: assembly.to_owned(),
++            release: release.to_owned(),
++        })
++    }
++
++    pub(crate) fn len(&self) -> u64 {
++        self.size
++    }
++
++    // v2: packed leaf hashes first, then hashes of each 4 KiB proof page.
++    // Check the exact bytes in our buffer before copying any slice to the reply.
++    fn checked_block(&self, mut number: u64, buf: &mut [u8]) -> Result<(), FsError> {
++        self.data
++            .read_exact_at(buf, number * BLOCK)
++            .map_err(|_| FsError::Io)?;
++        let mut expected = Sha256::new().chain_update([0]).chain_update(buf).finalize();
++        let mut page = [0u8; PAGE as usize];
++        for &(offset, length) in &self.levels {
++            let slot = ((number % FANOUT) * HASH) as usize;
++            number /= FANOUT;
++            let start = number * PAGE;
++            let content = &mut page[..(length - start).min(PAGE) as usize];
++            self.proof
++                .read_exact_at(content, offset + start)
++                .map_err(|_| FsError::Io)?;
++            if content[slot..slot + 32] != expected[..] {
++                return Err(FsError::Io);
++            }
++            expected = Sha256::new()
++                .chain_update([1])
++                .chain_update(content)
++                .finalize();
++        }
++        if expected[..] != self.root {
++            return Err(FsError::Io);
++        }
++        Ok(())
++    }
++
++    pub(crate) fn read(&self, offset: u64, size: u32) -> Result<Vec<u8>, FsError> {
++        if offset >= self.size || size == 0 {
++            return Ok(Vec::new());
++        }
++        if size > MAX_READ {
++            return Err(FsError::Io);
++        }
++        let end = (offset + size as u64).min(self.size);
++        let mut output = Vec::with_capacity((end - offset) as usize);
++        let mut block = vec![0; BLOCK as usize];
++        for n in offset / BLOCK..end.div_ceil(BLOCK) {
++            let start = n * BLOCK;
++            let buf = &mut block[..(self.size - start).min(BLOCK) as usize];
++            self.checked_block(n, buf)?;
++            output.extend_from_slice(
++                &buf[offset.saturating_sub(start) as usize..(end - start).min(BLOCK) as usize],
++            );
++        }
++        Ok(output)
++    }
++}
++
++#[cfg(target_os = "linux")]
++fn receive(path: &std::path::Path, pin: &str) -> Result<(Vec<u8>, [File; 2])> {
++    use std::io;
++    use std::mem::{size_of, zeroed};
++    use std::os::fd::{AsRawFd, FromRawFd};
++    use std::os::unix::ffi::OsStrExt;
++    use std::os::unix::fs::{FileTypeExt, MetadataExt};
++
++    fn checked(n: i32) -> io::Result<i32> {
++        if n < 0 {
++            Err(io::Error::last_os_error())
++        } else {
++            Ok(n)
++        }
++    }
++
++    ensure!(
++        path.is_absolute() && path.canonicalize()? == path,
++        "invalid backing socket path"
++    );
++    let directory = path
++        .parent()
++        .context("missing backing directory")?
++        .symlink_metadata()?;
++    let node = path.symlink_metadata()?;
++    // SAFETY: geteuid has no arguments, no pointers and no preconditions.
++    let uid = unsafe { libc::geteuid() };
++    ensure!(
++        directory.is_dir()
++            && directory.uid() == uid
++            && directory.mode() & 0o7777 == 0o700
++            && node.file_type().is_socket()
++            && node.uid() == uid
++            && node.mode() & 0o777 == 0o600,
++        "expected an owned 0600 backing socket in an owned 0700 directory"
++    );
++
++    // SAFETY: zero is a valid initialization for all C structures here. All
++    // pointers address live typed values or bounded buffers of the supplied size.
++    // Linux SOCK_SEQPACKET is message-oriented; never reassemble ancillary data.
++    unsafe {
++        let mut addr: libc::sockaddr_un = zeroed();
++        addr.sun_family = libc::AF_UNIX as _;
++        let name = path.as_os_str().as_bytes();
++        ensure!(name.len() < addr.sun_path.len(), "backing path too long");
++        for (dest, &src) in addr.sun_path.iter_mut().zip(name) {
++            *dest = src as _;
++        }
++        let fd = checked(libc::socket(
++            libc::AF_UNIX,
++            libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
++            0,
++        ))?;
++        let _socket = File::from_raw_fd(fd);
++        checked(libc::connect(
++            fd,
++            (&addr as *const libc::sockaddr_un).cast(),
++            size_of::<libc::sockaddr_un>() as _,
++        ))?;
++        let mut creds: libc::ucred = zeroed();
++        let mut len = size_of::<libc::ucred>() as libc::socklen_t;
++        checked(libc::getsockopt(
++            fd,
++            libc::SOL_SOCKET,
++            libc::SO_PEERCRED,
++            (&mut creds as *mut libc::ucred).cast(),
++            &mut len,
++        ))?;
++        ensure!(
++            len as usize == size_of::<libc::ucred>() && creds.uid == uid,
++            "backing peer UID mismatch"
++        );
++        ensure!(
++            libc::send(fd, pin.as_ptr().cast(), pin.len(), libc::MSG_NOSIGNAL) == 64,
++            "backing request failed"
++        );
++        let mut pfd = libc::pollfd {
++            fd,
++            events: libc::POLLIN,
++            revents: 0,
++        };
++        ensure!(
++            checked(libc::poll(&mut pfd, 1, 3000))? > 0,
++            "backing response timed out"
++        );
++
++        let mut bytes = vec![0u8; 65536];
++        let mut iov = libc::iovec {
++            iov_base: bytes.as_mut_ptr().cast(),
++            iov_len: bytes.len(),
++        };
++        let mut control = [0usize; 8];
++        let mut msg: libc::msghdr = zeroed();
++        msg.msg_iov = &mut iov;
++        msg.msg_iovlen = 1;
++        msg.msg_control = control.as_mut_ptr().cast();
++        msg.msg_controllen = size_of_val(&control);
++        let n = libc::recvmsg(fd, &mut msg, libc::MSG_CMSG_CLOEXEC);
++        ensure!(n >= 0, "backing response failed");
++        // Take ownership of *all* received descriptors before validating the
++        // packet. Rejected packets, including truncated ones, must not leak fds.
++        let mut files = Vec::new();
++        let mut unexpected = false;
++        let mut header = libc::CMSG_FIRSTHDR(&msg);
++        while !header.is_null() {
++            if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
++                let count = ((*header).cmsg_len - libc::CMSG_LEN(0) as usize) / size_of::<i32>();
++                let fds = libc::CMSG_DATA(header).cast::<i32>();
++                for i in 0..count {
++                    files.push(File::from_raw_fd(*fds.add(i)));
++                }
++            } else {
++                unexpected = true;
++            }
++            header = libc::CMSG_NXTHDR(&msg, header);
++        }
++        ensure!(
++            !unexpected && n > 0 && msg.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) == 0,
++            "invalid or incomplete backing response"
++        );
++        let files: [File; 2] = files
++            .try_into()
++            .map_err(|_| anyhow::anyhow!("expected two backing fds"))?;
++        for file in &files {
++            let flags = checked(libc::fcntl(file.as_raw_fd(), libc::F_GETFL))?;
++            ensure!(
++                flags & (libc::O_ACCMODE | libc::O_PATH) == libc::O_RDONLY,
++                "expected read-only backing fds"
++            );
++        }
++        bytes.truncate(n as usize);
++        Ok((bytes, files))
++    }
++}
++
++#[cfg(all(test, target_os = "linux"))]
++mod tests {
++    use super::*;
++    use std::os::fd::FromRawFd;
++
++    fn file(bytes: &[u8]) -> File {
++        // SAFETY: a valid static C string and exclusive ownership of the new descriptor.
++        let fd = unsafe { libc::memfd_create(c"paged-test".as_ptr(), libc::MFD_CLOEXEC) };
++        assert!(fd >= 0);
++        let f = unsafe { File::from_raw_fd(fd) };
++        f.write_all_at(bytes, 0).unwrap();
++        f
++    }
++
++    fn hash(tag: u8, bytes: &[u8]) -> [u8; 32] {
++        Sha256::new()
++            .chain_update([tag])
++            .chain_update(bytes)
++            .finalize()
++            .into()
++    }
++
++    #[test]
++    fn authenticated_boundary_reads_and_denials() {
++        let split = BLOCK * FANOUT;
++        let mut payload = vec![7u8; split as usize];
++        payload.extend_from_slice(b"end");
++        let mut proof: Vec<_> = payload
++            .chunks(BLOCK as usize)
++            .flat_map(|part| hash(0, part))
++            .collect();
++        let parents: Vec<_> = proof
++            .chunks(PAGE as usize)
++            .flat_map(|page| hash(1, page))
++            .collect();
++        let root = hash(1, &parents);
++        proof.extend(parents);
++        let json = serde_json::json!({
++            "format":"biomount.columnar.v2", "assembly":"GRCh38", "source":{"release":"synthetic"},
++            "table":{"bytes": payload.len(), "sha256": format!("{:x}",Sha256::digest(&payload)),
++                     "merkle_root": root.iter().map(|b|format!("{b:02x}")).collect::<String>()}
++        })
++        .to_string();
++        let meta = json.as_bytes();
++        let pin = format!("{:x}", Sha256::digest(meta));
++        let data = file(&payload);
++        let index = file(&proof);
++        let open = |id: &str| {
++            Paged::from_files(
++                meta,
++                id,
++                data.try_clone().unwrap(),
++                index.try_clone().unwrap(),
++            )
++        };
++        assert!(open(&"0".repeat(64)).is_err());
++        let p = open(&pin).unwrap();
++        assert_eq!(p.read(split - 1, 16).unwrap(), b"\x07end");
++        assert!(p.read(u64::MAX, 1).unwrap().is_empty());
++        assert!(p.read(0, MAX_READ + 1).is_err());
++        data.write_all_at(b"x", split + 2).unwrap();
++        assert!(p.read(split, 1).is_err());
++        assert!(p.read(split - 1, 2).is_err());
++        assert_eq!(p.read(0, 2).unwrap(), [7, 7]);
++        data.write_all_at(b"d", split + 2).unwrap();
++        let last = proof.len() - 1;
++        index.write_all_at(&[proof[last] ^ 1], last as u64).unwrap();
++        assert!(p.read(0, 2).is_err());
++        index.write_all_at(&[proof[last]], last as u64).unwrap();
++        assert_eq!(p.read(split, 1).unwrap(), b"e");
++        data.set_len(split).unwrap();
++        assert!(p.read(split, 1).is_err());
++        assert!(open(&pin).is_err());
++    }
++}
+diff --git a/vfs/src/stdio.rs b/vfs/src/stdio.rs
+index 5e393c4..7c982e3 100644
+--- a/vfs/src/stdio.rs
++++ b/vfs/src/stdio.rs
+@@ -38,4 +38,9 @@ impl StdioTransport {
+     pub(crate) fn spawn(mut command: Command) -> io::Result<Self> {
+         let mut child = command
++            .env_remove("MCPFS_CTL_SOCK")
++            .env_remove("MCPFS_BACKING_SOCKET")
++            .env_remove("MCPFS_BACKING_EXPECT")
++            .env_remove("MCPFS_OBSERVE")
++            .env_remove("MCPFS_DYNAMIC")
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())
+diff --git a/vfs/src/tree.rs b/vfs/src/tree.rs
+index 5647377..90dad55 100644
+--- a/vfs/src/tree.rs
++++ b/vfs/src/tree.rs
+@@ -40,4 +40,6 @@ pub(crate) enum Kind {
+     Tool(Tool),
+     Search(Arc<[u8]>),
++    Readset,
++    Paged,
+ }
+
+@@ -81,5 +83,5 @@ impl Entry {
+     fn payload_bytes(&self) -> usize {
+         let identity = match &self.kind {
+-            Kind::Directory => 0,
++            Kind::Directory | Kind::Readset | Kind::Paged => 0,
+             Kind::Resource(resource) => {
+                 resource.uri.capacity() + resource.digest.as_ref().map_or(0, String::capacity)
+@@ -369,4 +371,8 @@ pub(crate) struct Tree {
+
+ impl Tree {
++    pub(crate) fn node_count(&self) -> usize {
++        self.nodes.len()
++    }
++
+     /// Assign stable inode numbers for a mounted catalog, relocating prefix files to ~value.
+     pub(crate) fn build(paths: Paths) -> Result<Self> {
+@@ -536,4 +542,16 @@ impl Tree {
+     }
+
++    pub(crate) fn add_local(&mut self, dir: &str, name: &str, entry: Entry) -> Result<()> {
++        ensure!(
++            self.nodes[0].child(dir).is_none(),
++            "reserved local root {dir}"
++        );
++        self.bytes.charge(entry.payload_bytes())?;
++        let parent = self.add_node(ROOT, dir.into(), Entry::default())?;
++        self.add_node(parent, name.into(), entry)?;
++        self.nodes[0].sort_children();
++        Ok(())
++    }
++
+     fn add_node(&mut self, parent: u64, name: String, entry: Entry) -> Result<u64> {
+         let ino = self.nodes.len() as u64 + ROOT;
+diff --git a/virtiofs/src/fs.rs b/virtiofs/src/fs.rs
+index a33cec8..4681731 100644
+--- a/virtiofs/src/fs.rs
++++ b/virtiofs/src/fs.rs
+@@ -144,13 +144,18 @@ impl FileSystem for GuestFs {
+             .lookup(parent, OsStr::from_bytes(name.to_bytes()))
+             .map_err(io_error)?;
++        let ttl = attr.cache_timeout(TTL);
+         Ok(Entry {
+             inode: attr.ino,
+             attr: self.stat(attr),
+-            attr_timeout: TTL,
+-            entry_timeout: TTL,
++            attr_timeout: ttl,
++            entry_timeout: ttl,
+             ..Default::default()
+         })
+     }
+
++    fn forget(&self, _: &Context, inode: u64, count: u64) {
++        self.vfs.forget(inode, count);
++    }
++
+     fn getattr(
+         &self,
+@@ -160,5 +165,6 @@ impl FileSystem for GuestFs {
+     ) -> io::Result<(stat64, Duration)> {
+         let attr = self.vfs.attr(inode, handle).map_err(io_error)?;
+-        Ok((self.stat(attr), TTL))
++        let ttl = attr.cache_timeout(TTL);
++        Ok((self.stat(attr), ttl))
+     }
+
+diff --git a/virtiofs/tests/vhost_user.rs b/virtiofs/tests/vhost_user.rs
+index 04231c3..a59d0ee 100644
+--- a/virtiofs/tests/vhost_user.rs
++++ b/virtiofs/tests/vhost_user.rs
+@@ -104,7 +104,12 @@ impl Drop for Daemon {
+
+ fn start_daemon(socket: &Path, gate: &Path) -> Result<Daemon> {
++    start_observed_daemon(socket, gate, false)
++}
++
++fn start_observed_daemon(socket: &Path, gate: &Path, observe: bool) -> Result<Daemon> {
+     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/mcp_server.py");
+     Ok(Daemon(
+         Command::new(env!("CARGO_BIN_EXE_mcpfs-virtiofs"))
++            .env("MCPFS_OBSERVE", if observe { "1" } else { "0" })
+             .args(["--guest-helper", HELPER, "stdio://"])
+             .arg(socket)
+@@ -708,2 +713,50 @@ fn guest_open_capacity_recovers_after_release_and_destroy() -> Result<()> {
+     daemon.wait_for_disconnect()
+ }
++
++#[test]
++fn virtiofs_observes_guest_reads_and_tool_runs() -> Result<()> {
++    let directory = tempfile::Builder::new()
++        .prefix("mcpfs-vu-")
++        .tempdir_in("/tmp")?;
++    let socket = directory.path().join("device.sock");
++    std::fs::File::create(directory.path().join("release"))?;
++    let mut daemon = start_observed_daemon(&socket, directory.path(), true)?;
++    let mut guest = Guest::new(daemon.connect(&socket)?)?;
++    guest.init()?;
++
++    let resource = guest
++        .lookup(ROOT, &["resources", "foo", "a", "b", "c"])?
++        .nodeid;
++    let fh = guest.open(Opcode::Open, resource)?;
++    assert_eq!(guest.read(Opcode::Read, resource, fh, 4, 20)?, b"//a/b/c\n");
++    guest.release(Opcode::Release, resource, fh)?;
++
++    let tool = guest.lookup(ROOT, &["tools", "do_stuff"])?.nodeid;
++    let fh = guest.open(Opcode::Open, tool)?;
++    let args = br#"{"foo":7}"#;
++    let mut frame = [0; FRAME];
++    frame[..4].copy_from_slice(&(args.len() as u32).to_le_bytes());
++    frame[4..4 + args.len()].copy_from_slice(args);
++    assert_eq!(guest.ioctl(tool, fh, APPEND, &frame, 0)?.0, 0);
++    assert_eq!(guest.ioctl(tool, fh, RUN, &[], 0)?.0, RUN_SUCCEEDED);
++    guest.release(Opcode::Release, tool, fh)?;
++
++    let log = guest.lookup(ROOT, &[".session", "readset.json"])?.nodeid;
++    let fh = guest.open(Opcode::Open, log)?;
++    let data = String::from_utf8(guest.read(Opcode::Read, log, fh, 0, 4096)?)?;
++    guest.release(Opcode::Release, log, fh)?;
++    assert!(data.contains(r#""format":"biomount.observed.v1""#));
++    assert!(data.contains(r#""ranges":[[4,12]]"#));
++    assert!(data.contains(r#""state":"observed_partial""#));
++    assert!(data.contains(r#""released":true"#));
++    assert!(data.contains(r#""status":"json""#));
++    let digest = "b76bba6b04571d0339a6713d5610fced805992541791b6404cbec3f711b50274";
++    for field in ["input_sha256", "output_sha256"] {
++        assert!(data.contains(&format!(r#""{field}":"{digest}""#)));
++    }
++    assert!(!data.contains("foo") && !data.contains("do_stuff"));
++    assert!(guest.send(Opcode::Destroy, 0, &[])?.is_empty());
++    drop(guest);
++    daemon.wait_for_disconnect()?;
++    Ok(())
++}

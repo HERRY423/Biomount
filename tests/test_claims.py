@@ -156,19 +156,19 @@ def test_frequency_boundary_and_no_implied_absence(tmp_path):
     project = Project.parse({"format": "biomount.project.v1", "name": "test", "assembly": "GRCh38",
                              "variants": ["11-5227002-T-A"]})
 
-    def freeze(af, *, an=100000, dataset="gnomad_r4"):
+    def freeze(af, *, an=100000, dataset="gnomad_r4", ac=None):
         value = {"results": [{"assembly": "GRCh38", "normalization_status": "normalized",
                               "refget": chromosome("GRCh38", "11").refget,
                               "vrs_id": "ga4gh:VA.fixture", "spdi": "NC_000011.10:5227001:T:A"}],
                  "population_frequency": {"reference_assembly": "GRCh38", "dataset": dataset,
                                           "coverage": {"exome": "observed"},
-                                          "exome": {"af": af, "an": an, "ac": round(af * (an or 0)), "filters": []}}}
+                                          "exome": {"af": af, "an": an, "ac": ac if ac is not None else round(af * (an or 0)), "filters": []}}}
         with patch("biomount.snapshots.acquire", side_effect=lambda kind, *_: {} if kind == "releases" else value):
             return snapshots.Snapshot(snapshots.freeze(tmp_path / "store", project=project)["directory"])
 
     a = freeze(0.00009)
     for other, expected in [(freeze(0.0001), "now_false"), (freeze(0.0), "still_holds"),
-                            (freeze(0.0, an=None), "undetermined"),
+                            (freeze(0.0, an=None), "undetermined"), (freeze(0.0, ac=1), "undetermined"),
                             (freeze(0.0, an=0), "undetermined"), (freeze(0.0001, dataset="other"), "undetermined")]:
         args = command(tmp_path, a, other, rules(("pm2-example", [AF])))
         dest = tmp_path / other.id
@@ -250,3 +250,16 @@ def test_audit_joins_registered_predicates_by_field_and_identity(tmp_path):
     assert relevant[0]["field"] == "clinvar.review_status"
     assert SECRET not in json.dumps(index.subscription("study"))
     assert impact.process("study")["pending"] == 1
+
+
+def test_report_never_reveals_private_results(tmp_path, capsys):
+    from biomount.report import command as compile_report
+    before = capture(tmp_path, "private", private=True)
+    after = capture(tmp_path, "public", shifted=True)
+    tmpl = tmp_path / "input.txt"
+    tmpl.write_text("{{bio:" + SECRET + ":1.current}}")
+    opts = command(tmp_path, before, after, rules((SECRET, [STARS])))
+    assert compile_report([*opts, "--template", str(tmpl), "--out", str(tmp_path / "out")]) == 2
+    std = capsys.readouterr()
+    assert "private_comparison" in std.err and SECRET not in std.err + std.out
+    assert not (tmp_path / "out").exists()

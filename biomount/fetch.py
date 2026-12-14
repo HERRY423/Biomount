@@ -1,6 +1,6 @@
 """HTTP access with a persistent cache and deadline-aware background completion.
 
-mcpfs gives every MCP request a hard 5 s budget. Several public bioinformatics APIs
+mcpfs defaults to 5 s for reads and calls. Several public bioinformatics APIs
 (Ensembl VEP, gnomAD GraphQL) routinely need longer. Every upstream request
 therefore runs on an upstream-specific worker pool:
 
@@ -26,14 +26,14 @@ import urllib.request
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextvars import ContextVar, copy_context
+from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import __version__, ledger, policy
-from .config import CONFIG
+from .config import CONFIG, call_context as _ctx, runtime_resource
 from .sources import NCBI_HOST, PUBLIC_POST_FIELDS, allowed_query, ensembl_release, entrez_info, public_url
 from .upstreams import UPSTREAMS
 
@@ -185,24 +185,25 @@ class Cache:
                 del self._failures[key]
 
 
-_cache: Cache | None = None
-_cache_lock = threading.Lock()
-_private_cache = None
+# Explicit test/legacy overrides. Normal connections are scoped and path-bound.
+_cache = _private_cache = None
 
 
 def cache() -> Cache:
-    global _cache, _private_cache
-    with _cache_lock:
-        if CONFIG.restricted:
-            if _private_cache is None:
-                directory = CONFIG.cache_dir / "private"
-                directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-                directory.chmod(0o700)
-                _private_cache = Cache(directory / "http-cache.sqlite")
-            return _private_cache
-        if _cache is None:
-            _cache = Cache(CONFIG.cache_dir / "http-cache.sqlite")
-        return _cache
+    private = CONFIG.restricted
+    override = _private_cache if private else _cache
+    if override is not None:
+        return override
+    root = CONFIG.cache_dir.resolve()
+    directory = root / "private" if private else root
+
+    def connect():
+        if private:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            directory.chmod(0o700)
+        return Cache(directory / "http-cache.sqlite")
+
+    return runtime_resource(("http", private), directory, connect)
 
 
 # --------------------------------------------------------------------- call context
@@ -239,9 +240,6 @@ class CallContext:
         }
 
 
-_ctx: ContextVar[CallContext | None] = ContextVar("biomount_ctx", default=None)
-
-
 def current() -> CallContext:
     ctx = _ctx.get()
     if ctx is None:
@@ -258,7 +256,7 @@ def start_call(deadline_s: float | None, capture=None, *, tool="resource") -> Ca
 
 # ---------------------------------------------------------------------- requests
 
-_inflight: dict[str, Future] = {}
+_inflight: dict[tuple, Future] = {}
 _inflight_lock = threading.Lock()
 _rate_lock = threading.Lock()
 _last_ncbi = [0.0]
@@ -285,9 +283,6 @@ class Request:
         if self.input_class not in policy.CLASSES:
             raise ValueError("unknown egress input class")
         parts = urllib.parse.urlsplit(self.url)
-        if parts.scheme == "https" and parts.netloc == NCBI_HOST and not self.source.startswith("bulk:"):
-            auth = {"api_key": CONFIG.ncbi_api_key, "email": CONFIG.contact_email}
-            self.secrets = {**{k: Secret(v) for k, v in auth.items() if v}, **self.secrets}
         if (self.secrets or self.secret_headers) and (parts.scheme != "https" or parts.username is not None):
             raise ValueError("secret injection requires an HTTPS origin without userinfo")
         public_headers = {"accept", "content-type"}
@@ -299,16 +294,27 @@ class Request:
         if any(not isinstance(v, Secret) for v in (*self.secrets.values(), *self.secret_headers.values())):
             raise TypeError("request credentials must be Secret values")
 
+    def _credentials(self):
+        # A request template can be reused. Resolve ambient credentials under
+        # the sending runtime, never carry another caller's key on the object.
+        parts = urllib.parse.urlsplit(self.url)
+        if parts.scheme == "https" and parts.netloc == NCBI_HOST and not self.source.startswith("bulk:"):
+            auth = {"api_key": CONFIG.ncbi_api_key, "email": CONFIG.contact_email}
+            return {**{k: Secret(v) for k, v in auth.items() if v}, **self.secrets}
+        return self.secrets
+
     def private_values(self):
-        return [s.value for s in (*self.secrets.values(), *self.secret_headers.values())] + _private_url_values(self.url)
+        secrets = self._credentials()
+        return [s.value for s in (*secrets.values(), *self.secret_headers.values())] + _private_url_values(self.url)
 
     def wire_url(self):
-        if not self.secrets:
+        secrets = self._credentials()
+        if not secrets:
             return self.url
         parts = urllib.parse.urlsplit(self.url)
         pairs = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-                 if k not in self.secrets]
-        pairs.extend((name, secret.value) for name, secret in self.secrets.items())
+                 if k not in secrets]
+        pairs.extend((name, secret.value) for name, secret in secrets.items())
         return parts._replace(query=urllib.parse.urlencode(pairs)).geturl()
 
     @property
@@ -355,8 +361,9 @@ class Request:
             "response_sha256": hashlib.sha256(body).hexdigest(),
         }
         source["headers"] = self.http_headers(public=True)
-        if self.secrets or self.secret_headers:
-            source["credential_names"] = sorted(set(self.secrets) | set(self.secret_headers))
+        secrets = self._credentials()
+        if secrets or self.secret_headers:
+            source["credential_names"] = sorted(set(secrets) | set(self.secret_headers))
         source["input_class"] = self.input_class
         source["backend"] = "local" if policy.local_host(urllib.parse.urlsplit(self.url).hostname) else "remote"
         if self.input_class in ("S1", "S2", "S3"):
@@ -410,7 +417,7 @@ def _open_request(req, wire):
                 target = replace(req, url=redirected.full_url, body=redirected.data, secrets={}, secret_headers={})
                 different_origin = urllib.parse.urlsplit(req.url)[:2] != urllib.parse.urlsplit(newurl)[:2]
                 policy.check(target, sending=True, redirected=not req.allow_redirects or CONFIG.restricted or
-                             (different_origin and bool(req.secrets or req.secret_headers)))
+                             (different_origin and bool(req._credentials() or req.secret_headers)))
             return redirected
 
     handlers = [Redirect()]
@@ -458,9 +465,8 @@ def _http(req: Request) -> HttpResponse:
     raise UpstreamError(f"{req.source}: {redact_credentials(str(last), req.private_values())}")
 
 
-def _run(req: Request):
-    local = cache()
-    key = req.key
+def _run(req: Request, work_key):
+    local, _, key = work_key
     try:
         response = _http(req)
         body, versions = (response.body, response.versions) if isinstance(response, HttpResponse) else (response, {})
@@ -479,7 +485,7 @@ def _run(req: Request):
         raise
     finally:
         with _inflight_lock:
-            _inflight.pop((policy.current().mode, key), None)
+            _inflight.pop(work_key, None)
 
 
 def _decode(req: Request, body: bytes):
@@ -499,7 +505,7 @@ def submit(req: Request) -> Future | tuple:
     hit = local.get(key, ttl)
     if hit is not None:
         return hit
-    work_key = (policy.current().mode, key)
+    work_key = (local, policy.current(), key)
     with _inflight_lock:
         fut = _inflight.get(work_key)
         if fut is None:
@@ -508,7 +514,7 @@ def submit(req: Request) -> Future | tuple:
             hit = local.get(key, ttl)
             if hit is not None:
                 return hit
-            fut = UPSTREAMS.submit(req.source, copy_context().run, _run, req)
+            fut = UPSTREAMS.submit(req.source, _run, req, work_key)
             _inflight[work_key] = fut
     return fut
 
@@ -608,9 +614,6 @@ def try_fetch(req: Request, default=None):
         return default
 
 
-_task_pool = ThreadPoolExecutor(max_workers=CONFIG.workers, thread_name_prefix="biomount-task")
-
-
 def parallel(*fns):
     """Run zero-argument callables concurrently inside the current call context.
 
@@ -618,15 +621,11 @@ def parallel(*fns):
     are returned in place of the result; if any callable is Pending, Pending is raised
     after all others finished (so their results are cached).
     """
-    import contextvars
-
     ctx = current()
-
-    def runner(fn):
-        _ctx.set(ctx)
-        return fn()
-
-    futs = [_task_pool.submit(contextvars.copy_context().run, runner, fn) for fn in fns]
+    workers = CONFIG.workers
+    pool = runtime_resource("tasks", workers,
+                            lambda: ThreadPoolExecutor(max_workers=workers, thread_name_prefix="biomount-task"))
+    futs = [pool.submit(copy_context().run, fn) for fn in fns]
     out, pending = [], []
     for f in futs:
         try:

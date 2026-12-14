@@ -1,0 +1,114 @@
+{
+  "comparison": {
+    "added": 61196,
+    "added_strict": 12452,
+    "baseline": {
+      "distinct_ids": 4646126,
+      "groups": {
+        "b_lb": 1419014,
+        "compound_other": 148,
+        "compound_with_p_lp": 198,
+        "conflicting": 178199,
+        "missing": 252246,
+        "other": 5207,
+        "p_lp": 391302,
+        "vus": 2399812
+      },
+      "rows": 9223698,
+      "single_value_ids": 4646126
+    },
+    "current": {
+      "distinct_ids": 4707240,
+      "groups": {
+        "b_lb": 1428963,
+        "compound_other": 145,
+        "compound_with_p_lp": 198,
+        "conflicting": 183692,
+        "missing": 252402,
+        "other": 5243,
+        "p_lp": 402851,
+        "vus": 2433746
+      },
+      "rows": 9345867,
+      "single_value_ids": 4707240
+    },
+    "include_compound": {
+      "entered": 448,
+      "entered_from": {
+        "b_lb": 1,
+        "conflicting": 200,
+        "missing": 88,
+        "other": 5,
+        "vus": 154
+      },
+      "left": 1334,
+      "left_to": {
+        "b_lb": 1,
+        "conflicting": 1170,
+        "missing": 8,
+        "other": 2,
+        "vus": 153
+      }
+    },
+    "removed": 82,
+    "removed_strict": 17,
+    "shared": 4646044,
+    "shared_multiple_excluded": 0,
+    "shared_single_changed_raw_label": 10777,
+    "strict": {
+      "entered": 446,
+      "entered_from": {
+        "b_lb": 1,
+        "conflicting": 198,
+        "missing": 88,
+        "other": 5,
+        "vus": 154
+      },
+      "left": 1332,
+      "left_to": {
+        "conflicting": 1170,
+        "missing": 8,
+        "other": 1,
+        "vus": 153
+      }
+    },
+    "strict_excluding_missing": {
+      "entered": 358,
+      "entered_from": {
+        "b_lb": 1,
+        "conflicting": 198,
+        "other": 5,
+        "vus": 154
+      },
+      "left": 1324,
+      "left_to": {
+        "conflicting": 1170,
+        "other": 1,
+        "vus": 153
+      }
+    }
+  },
+  "field": "ClinicalSignificance",
+  "key": "VariationID across all placements",
+  "sources": [
+    {
+      "bytes": 450727547,
+      "name": "variant_summary_2026-10.txt.gz",
+      "released": "2026-10-01 00:05:02",
+      "sha256": "a6a58df4d9049c9187a79a8fb4e70f1f3b5550e1708c6c74b7be0b268f5032da",
+      "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-10.txt.gz"
+    },
+    {
+      "bytes": 457862838,
+      "name": "variant_summary_2026-11.txt.gz",
+      "released": "2026-11-05 00:05:03",
+      "sha256": "7c39f2d875f3cd1ccd2d568662f06a7df647dd91fc0f51a072a758b08004c72e",
+      "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-11.txt.gz"
+    }
+  ],
+  "strict_labels": [
+    "Likely pathogenic",
+    "Pathogenic",
+    "Pathogenic/Likely pathogenic"
+  ]
+}

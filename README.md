@@ -1,19 +1,40 @@
-# biomount：把生物数据库挂成一个文件系统
+# Biomount · 离线核对生物证据与研究结论
 <!-- mcp-name: io.github.HERRY423/biomount -->
 
 [离线入门](docs/quickstart.md) · [研究规则复核](docs/claims.md) · [从更新追到结论和图表](docs/research-updates.md) · [跨机构签名与离线验签](docs/verified-handoff.md) · [English](README.en.md)
 
-先看三件事。`freeze` 固定当时的证据，`evidence cite` 把已送达的字段关联到结论，`impact trace` 找出一次发布后哪些图表和结论需要复核。可以直接读取目录中的文件，也可以用 mcpfs 挂载。
+数据库更新后，团队需要知道**哪些研究条件还成立、哪张表要重算、哪里缺证据**。Biomount 在本地对照两版记录，按事先登记的条件和依赖生成复核清单，供同事离线重放。
 
-**从一次更新开始。** 在仓库根目录用 Python 3.9 以上版本运行以下离线示例。它核对 50 对历史记录的分类和审核星级，输出 34 条仍成立的规则、16 条出现反例的规则及读取回执。示例检验字段变化，不能据此做临床判读。
+在仓库根目录用 Python 3.9 或更高版本运行随包历史演示。无需联网、凭据或挂载。
 
 ~~~bash
-work=$(mktemp -d)
-python examples/public-drift/claims.py --work "$work/case"
-cat "$work/case/evaluation/review.tsv"
+python -m biomount watch --demo --text
 ~~~
 
-安装后用 `bm watch` 检查本地公告，`bm claim` 复核研究规则，`bm verify` 核验快照，`bm serve` 提供 MCP 服务。原有 `biomount` 命令保持可用。
+预期看到 **3 个字段匹配、4 个字段未覆盖**。其中一条 ClinVar 记录从一星升到二星，分类未变。另一条记录在公告范围之外。演示材料不代表当前签名公告，不能用于临床判断。
+
+返修或交接研究结果时，可以[用同一张表核对两个条件](docs/positioning-pilot.md)。先定位受影响的表，再判定哪条条件失效，最后在空登记库中复验。另见[产品定位与现有工具对照](docs/blue-ocean.md)。
+
+| 目标 | 安装后的入口 |
+| --- | --- |
+| 检查已有可信公告与本地 VCF 或文稿 | [`bm watch`](docs/quickstart.md) |
+| 复核具体条件、定位第一条反例 | [`bm claim`](docs/claims.md) |
+| 核验快照、生成固定对照表或逐字段报告 | [`bm verify report`](docs/grounded-reports.md) |
+| 提供只读证据或为指定工作区开放报告工具 | [`bm serve`](docs/grounded-reports.md) |
+| 检查 Linux 隔离运行条件与只读快照后端 | [`bm sandbox`](docs/mcpfs-sandbox.md) |
+| 管理版本、公告、列式查询或可选挂载 | [`bm admin`](docs/round4-infrastructure.md) |
+
+[本轮技术审阅](docs/strategy-review.md)记录核查结论、已修复的问题和未通过验证的目标。另见 [Python 配置隔离](docs/runtime-config.md)、[按块校验查询](docs/columnar.md)、[mcpfs 超时](docs/mcpfs-deadlines.md)和[真实数据回测](docs/fragility-backtest.md)。
+
+## 四项产品能力的离线演练
+
+运行 `python examples/pillars/demo.py --work review-run`，打开 `review-run/graph.html` 查看同一条记录为何产生四种复核结果。`fields.html` 可逐项核对 50 对公开历史记录，`watch.html` 显示公告命中与覆盖缺口。[验收与适用范围](docs/product-pillars.md)列出了实测结果、合成对照和未验证项目。
+
+- [严格报告编译](docs/report-compiler-v2.md)与[单文件审阅](docs/report-browser.md)
+- [三值断言](docs/claims-v3.md)、[持久化索引](docs/claim-index.md)与[论文和 Notebook 草稿](docs/capture.md)
+- [领域索引](docs/domain-evidence.md)与[单细胞、空间数据投影](docs/omics.md)
+
+## 进阶用法
 
 [G1–G6 离线演练与验收](docs/round4-generations.md)从文本规则开始，复用签名计算、比较历史视图、排列复核顺序，最后核验图表徽章与本地贡献草稿。演练将公开修订、合成对照和待人工确认的结果分开报告。
 
@@ -21,7 +42,9 @@ cat "$work/case/evaluation/review.tsv"
 
 [基础设施使用与验收](docs/round4-infrastructure.md)介绍周度观测、签名核验、增量求值、列式查询和多渠道发行。维护命令统一从 `bm admin` 进入。
 
-`biomount` 是一个 MCP server，专门为 [openai/mcpfs](https://github.com/openai/mcpfs) 设计。用 mcpfs 挂载以后：
+[mcpfs 五项升级与实测](docs/mcpfs-architecture.md)覆盖无挂载常驻工具调用、按需查询、读取范围记录、本机 Parquet 分块核验和 KVM 运行条件。Linux 上可用 `biomount mount ~/bio --dynamic --observe` 离线按标识查找文件。普通读取只供追查，正式引用仍须固定快照并登记字段。
+
+需要用现有命令行工具浏览证据时，Biomount 也提供 MCP 服务，可用 [openai/mcpfs](https://github.com/openai/mcpfs) 挂载。
 
 - 每个数据库查询都变成一条 shell 命令，例如 `~/bio/tools/gene_lookup --gene TP53`；
 - 精选基因档案变成普通文件，例如 `cat ~/bio/resources/bio/gene/TP53/summary.md`；
@@ -523,11 +546,11 @@ mcpfs-virtiofs --guest-helper /usr/local/bin/mcpfs --uid 1000 --gid 1000 \
 # guest 内：mount -t virtiofs -o ro mcpfs /mnt/bio
 ```
 
-这种方式下，VM 可以完全断网，所有外部查询都由宿主机代为完成，方便审计。
+示例只展示后端接线。客体无网卡时仍能借宿主服务查询外部数据。处理敏感材料前应限定宿主可提供的资源、工具和输出，单独检查挂载权限及网络策略。
 
-## 关键设计：怎样适配 mcpfs 的 5 秒硬超时
+## mcpfs 请求时限与重试
 
-mcpfs 对每个 MCP 请求的超时固定为 5 秒，不能配置。实测中，gnomAD 和 VEP 的单次请求经常需要 5–8 秒，体量大的 UniProt 条目有时会超过 30 秒。biomount 的处理方式如下：
+固定版 mcpfs 默认给工具和资源读取各 5 秒。用本仓库脚本重新构建后，可分别设置[空闲期限与总时限](docs/mcpfs-deadlines.md)。只有请求令牌匹配的进度消息才会延长空闲期限，响应仍受总时限约束。
 
 1. **截止时间**：每次 MCP 调用默认给上游查询 4 秒（`BIOMOUNT_DEADLINE`），给挂载客户端留出返回响应的时间。
 2. **后台补完**：如果上游请求还没结束，工具返回 `BIOMOUNT_PENDING` 和非零退出码，但请求会在后台继续执行，结果写入磁盘缓存（SQLite，默认保存 7 天）。
@@ -559,7 +582,9 @@ BIOMOUNT_CLINVAR_INDEX="$PWD/clinvar-counts.sqlite" python -m biomount warm --pr
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `BIOMOUNT_GENES` / `BIOMOUNT_GENES_FILE` | 40 个基因 | 投影到 `resources/bio/gene/` 下的基因 panel |
-| `BIOMOUNT_DEADLINE` | 4.0 | 每次调用的等待上限（秒），必须小于 5 |
+| `BIOMOUNT_DEADLINE` | 4.0 | 上游等待预算（秒），应给挂载客户端留足响应时间 |
+| `MCPFS_REQUEST_IDLE_MS` | 5000 | 补丁版资源和工具 RPC 的空闲期限（毫秒） |
+| `MCPFS_REQUEST_MAX_MS` | 等于空闲期限 | 补丁版响应总时限（毫秒），最大 120000 |
 | `BIOMOUNT_CACHE_DIR` | `~/.cache/biomount` | 缓存目录 |
 | `BIOMOUNT_CACHE_TTL_DAYS` | 7 | 缓存有效期（天） |
 | `NCBI_API_KEY`、`BIOMOUNT_EMAIL` | 空 | 设置 NCBI key 后，限速从 3 次/秒提高到 10 次/秒 |

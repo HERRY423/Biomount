@@ -23,7 +23,7 @@ def _sibling(file, suffix):
 
 
 def _key(file, create):
-    supplied = os.environ.get("BIOMOUNT_LEDGER_KEY")
+    supplied = CONFIG.ledger_key
     if supplied:
         return supplied.encode()
     keyfile = _sibling(file, ".key")

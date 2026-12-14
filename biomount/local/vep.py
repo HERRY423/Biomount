@@ -13,11 +13,11 @@ import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import contextmanager
-from contextvars import ContextVar, copy_context
+from contextvars import copy_context
 from functools import lru_cache
 from pathlib import Path
 
-from ..config import CONFIG
+from ..config import CONFIG, runtime_pin
 from ..fetch import LocalMiss, Pending, current
 from ..local_knowledge import observe
 from ..storage import atomic_json
@@ -263,7 +263,7 @@ def _verify_sif(spec):
         _verified_index(sif, spec["image"], _stamp(sif))
 
 
-_pinned_workers = ContextVar("biomount_frozen_vep_workers", default=None)
+_pinned_workers = runtime_pin("biomount_frozen_vep_workers", default=None)
 
 
 def _worker_selection(assembly):
@@ -447,7 +447,7 @@ class Engine:
                     if stale is None:
                         raise Pending(["local Ensembl VEP"])
                     del self.jobs[stale]
-                self.jobs[key] = self.pool.submit(self.exchange, lines)
+                self.jobs[key] = self.pool.submit(copy_context().run, self.exchange, lines)
             job = self.jobs[key]
             self.jobs.move_to_end(key)
             return job

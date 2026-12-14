@@ -13,6 +13,10 @@
     biomount columnar export | verify | query
     biomount incremental --baseline DIR --current DIR --rules FILE --engine BINARY
     biomount audit advisories --stream STREAM [--snapshot DIR | --project FILE | --name NAME | --all]
+    biomount watch --demo | INPUT.vcf --assembly GRCh38 --stream STREAM
+    biomount report build DIRECTORY --out FILE.html
+    biomount domain build | lookup | compare
+    biomount omics rna | graph | verify
     biomount audit claims --baseline DIR --current DIR --rules FILE --out DIR [--fail-on any]
     biomount audit FILE_OR_SNAPSHOT --stream STREAM
     biomount data list | install | pull | use | verify
@@ -24,6 +28,7 @@
     biomount freeze --store DIR [--genes GENE ...]
     biomount recheck BASELINE --against SNAPSHOT_OR_current [--out DIR]
     biomount verify DIRECTORY [--expect SHA256] [--ids | --compare OTHER_DIRECTORY]
+    biomount verify report --template FILE --rules FILE --workspace DIR (--out DIR | --verify DIR)
     biomount eval --snapshot DIRECTORY [--expect SHA256] --describe | --submission FILE
     biomount index-reference --build GRCh38 --fasta reference.fa.gz --store references
     biomount workspace build --baseline DIRECTORY --current DIRECTORY --out DIRECTORY
@@ -36,6 +41,9 @@
     biomount impact evaluate --workspace DIR --rules FILE --out DIR
     biomount impact compile | adjudicate | cache | timeline | fragility | badge | contribute | incremental
     biomount impact history | sync | trace | verify
+    biomount --mode offline serve --dynamic
+    biomount sandbox doctor | probe | plan | run
+    biomount backing DIR --expect ID --socket PATH
     biomount serve --workspace DIRECTORY
     biomount serve --snapshot DIRECTORY
     biomount read --snapshot DIRECTORY PATH
@@ -101,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import policy
     from .projects import Project
     prefix = []
-    mode, legacy = None, False
+    modes, legacy = [], False
     while argv and (argv[0] in ("--private", "--mode") or argv[0].startswith("--mode=")):
         arg = argv.pop(0)
         if arg == "--private":
@@ -109,16 +117,17 @@ def main(argv: list[str] | None = None) -> int:
         elif arg == "--mode" and not argv:
             raise SystemExit("--mode requires open, private or offline")
         else:
-            mode = arg.split("=", 1)[1] if "=" in arg else argv.pop(0)
+            modes.append(arg.split("=", 1)[1] if "=" in arg else argv.pop(0))
     cmd = argv.pop(0) if argv else "serve"
     if cmd == "check":
         opts = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-        opts.add_argument("--mode", choices=policy.MODES)
+        opts.add_argument("--mode", choices=policy.MODES, action="append", default=[])
         args, argv = opts.parse_known_args(argv)
-        if args.mode:
-            if mode is not None and mode not in policy.MODES:
-                opts.error("--mode must be open, private or offline")
-            mode = max(filter(None, (mode, args.mode)), key=policy.MODES.index)
+        modes.extend(args.mode)
+    if any(m not in policy.MODES for m in modes):
+        print("biomount: --mode must be open, private or offline", file=sys.stderr)
+        return 2
+    mode = max(modes, key=policy.MODES.index, default=None)
     if legacy:
         prefix.append("--private")
     if mode:
@@ -149,11 +158,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"biomount: {exc}", file=sys.stderr)
         from .claim_operations import OPERATIONS
         evidence = cmd == "impact" and argv and (argv[0] == "evaluate" or argv[0] in OPERATIONS)
-        return 2 if (cmd in ("recheck", "observatory", "incremental", "columnar") or
+        return 2 if (cmd in ("recheck", "observatory", "incremental", "columnar", "watch", "report", "domain", "omics") or
                      (cmd == "audit" and argv[:1] != ["egress"]) or evidence) else 1
 
 
 def _main(cmd, argv, selected_project, prefix):
+    from . import policy
+    if cmd in ("report", "domain", "omics"):
+        if cmd == "report":
+            from .report_browser import command
+        elif cmd == "domain":
+            from .domain_evidence import command
+        else:
+            from .omics import command
+        with policy.mount("offline"):
+            return command(argv)
+    if cmd == "watch":
+        from .advisory_cli import audit
+        return audit(["advisories", *argv])
+    # Keep a snapshot directory named "report" usable with legacy verify flags.
+    if cmd == "verify" and argv[:1] == ["report"] and any(
+            arg.partition("=")[0] in ("--template", "--rules", "--workspace", "--baseline", "--verify",
+                                      "--out", "-h", "--help") for arg in argv[1:]):
+        from .report import command
+        return command(argv[1:])
     if cmd == "observatory":
         from .observatory import command
         return command(argv)
@@ -171,6 +199,12 @@ def _main(cmd, argv, selected_project, prefix):
         return command(argv)
     if cmd == "impact":
         from .impact import command
+        return command(argv)
+    if cmd == "sandbox":
+        from .sandbox import command
+        return command(argv)
+    if cmd == "backing":
+        from .backing import command
         return command(argv)
     if cmd == "mount":
         from .mount import run
@@ -294,12 +328,14 @@ def _main(cmd, argv, selected_project, prefix):
     if cmd in ("serve", "stdio", "read", "list", "freeze", "verify"):
         from .config import CONFIG
         from .fetch import UpstreamError, start_call
-        from .resources import ResourceNotFound, list_resources, read_resource
+        from .resources import list_resources, read_resource
         from .snapshots import Snapshot, freeze
 
         parser = argparse.ArgumentParser(prog=f"biomount {cmd}")
         if cmd in ("serve", "stdio"):
+            parser.add_argument("--dynamic", action="store_true", help="offline, lazy resource templates")
             parser.add_argument("--live", action="store_true", help="follow changes to local release selections")
+            parser.add_argument("--report-rules", help="enable read-only report compilation on a public --workspace")
         if cmd != "verify":
             mode = parser.add_mutually_exclusive_group()
             mode.add_argument("--project")
@@ -342,6 +378,9 @@ def _main(cmd, argv, selected_project, prefix):
                     snapshot_path = os.environ.get("BIOMOUNT_SNAPSHOT")
             if project_path and snapshot_path:
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
+            if getattr(opts, "dynamic", False) and (
+                    project_path or snapshot_path or workspace_path or opts.live or opts.report_rules is not None):
+                raise ValueError("--dynamic requires a standalone offline server with pinned releases")
             project = selected_project if project_path else None
             if cmd == "freeze":
                 from .local import release_overrides
@@ -377,9 +416,25 @@ def _main(cmd, argv, selected_project, prefix):
                     sys.stdout.write(body.decode("utf-8"))
             else:
                 from .server import serve_stdio
-                serve_stdio(snapshot=snapshot, project=project, live=opts.live)
+                if opts.report_rules is not None:
+                    from .report import ReportCompiler
+                    if not workspace_path or opts.live:
+                        raise ValueError("--report-rules requires a frozen --workspace")
+                    with policy.mount("offline"):
+                        snapshot.report_compiler = ReportCompiler(opts.report_rules, workspace=snapshot)
+                        serve_stdio(snapshot=snapshot)
+                    return 0
+                if opts.dynamic:
+                    serve_stdio(dynamic=True)
+                else:
+                    serve_stdio(snapshot=snapshot, project=project, live=opts.live)
             return 0
-        except (ValueError, OSError, ResourceNotFound, UpstreamError) as exc:
+        except (ValueError, OSError, KeyError, UpstreamError, TypeError, RecursionError, OverflowError) as exc:
+            if getattr(opts, "report_rules", None) is not None:
+                print("biomount: cannot load the public workspace and report rules", file=sys.stderr)
+                return 2
+            if isinstance(exc, (TypeError, RecursionError, OverflowError)):
+                raise
             print(f"biomount: {exc}", file=sys.stderr)
             return 1
 

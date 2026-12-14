@@ -1,0 +1,10 @@
+{
+  "field-1": {
+    "source_units": "pixel", "target": "atlas", "units": "micrometer", "version": "synthetic-1",
+    "affine": [[0.5, 0, 0], [0, 0.5, 0], [0, 0, 1]]
+  },
+  "field-2": {
+    "source_units": "micrometer", "target": "atlas", "units": "micrometer", "version": "synthetic-1",
+    "affine": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  }
+}

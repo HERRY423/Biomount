@@ -189,6 +189,18 @@ claim untested: {RNA.replace("Alpha", "Beta").replace("f01", "f02")}.q < 0.05.
             assert fragment not in b"".join(files.values())
     else:
         assert active["premises"][1]["current"]["actual"] < 0
+        from biomount.report import ReportCompiler
+        rules = tmp_path / "typed-rules.json"
+        rules.write_text(json.dumps(spec))
+        engine = ReportCompiler(rules, baseline=a.root, current=b.root)
+        template = "{{bio:responds:1.entity}} q={{bio:responds:1.current|sci2}}"
+        info, archive = engine.render(template)
+        assert archive["report.txt"].decode().startswith("f01 q=")
+        assert b"family_size" in archive["report.html"]
+        assert info["bindings"][1]["receipts"]["current"] == [active["premises"][0]["current"]["receipt"]]
+        with patch("biomount.row_evidence._check_adjustment", side_effect=ValueError("BH mismatch")):
+            with pytest.raises(ValueError, match="BH mismatch"):
+                engine.render(template)
     for side, snap in (("baseline", a), ("current", b)):
         reads = ReadSet(snap, None).verified(files[side + ".reads.json"], require=[active["id"]])
         assert list(reads["citations"]) == [active["id"]]

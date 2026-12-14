@@ -23,7 +23,8 @@ Mounted with openai/mcpfs this server gives you:
   With `--live`, files opened at different times can come from different releases.
 * JSON output by default (pipe to `jq`); `--format tsv` for list-like tools.
 * Structured query results carry `provenance`. Use `--with_provenance` to save TSV or FASTA and its provenance in one JSON object.
-* mcpfs aborts requests after 5 s. Slow upstreams (VEP, gnomAD) answer
+* Reads and tool calls default to 5 s in mcpfs. The patched client supports
+  MCPFS_REQUEST_IDLE_MS and MCPFS_REQUEST_MAX_MS. Slow upstreams may return
   `BIOMOUNT_PENDING`: the query keeps running in the background and is cached, so
   re-run the same command after the reported retry_after_s, or wrap it with `scripts/bioretry`.
 * Results are cached on disk (default 7 days) in `~/.cache/biomount`.

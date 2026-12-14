@@ -18,24 +18,41 @@ MENTION = re.compile(
 )
 
 
-def _references(path, vcf, checksum):
-    """Only explicit identifiers. Never interpret unqualified coordinates, rsIDs or genotype columns."""
+def _references(path, vcf, checksum, resolver=None):
+    """Only explicit identifiers unless a local reference assembly was selected."""
     header = clinvar = False
-    assembly = None
-    opener = gzip.open if path.suffix == ".gz" else open
+    assembly = resolver.assembly if resolver else None
+    opener = gzip.open if path.suffix.lower() == ".gz" else open
     with opener(path, "rb") as stream:
         for number, raw in enumerate(stream, 1):
             checksum.update(raw)
             line = raw.decode("utf-8").rstrip("\r\n")
             if vcf:
                 if line.startswith("##"):
+                    if header:
+                        raise ValueError("unexpected metadata after the VCF header")
                     clinvar |= line.lower() == "##source=clinvar"
+                    if resolver:
+                        if line.startswith(("##reference=", "##assembly=")):
+                            declared = line.partition("=")[2]
+                            if declared != resolver.assembly:
+                                raise ValueError("VCF reference must agree with --assembly")
+                        if line.startswith("##contig=<") and any(
+                            name.strip('"') != resolver.assembly
+                            for name in re.findall(r"[,<]assembly=([^,>]+)", line)
+                        ):
+                            raise ValueError("VCF contig declaration must agree with --assembly")
                     if line in ("##reference=GRCh37", "##reference=GRCh38"):
                         assembly = line.split("=")[1]
                     continue
                 columns = line.split("\t", 8)
                 if line.startswith("#CHROM\t"):
+                    if header:
+                        raise ValueError("repeated VCF header")
                     header = columns[:8] == "#CHROM POS ID REF ALT QUAL FILTER INFO".split()
+                    continue
+                if header and resolver and len(columns) < 8:
+                    yield number, assembly, resolver.resolve(columns, [])
                     continue
                 if not header or len(columns) < 8:
                     raise ValueError("expected an annotated VCF with eight required columns")
@@ -50,6 +67,8 @@ def _references(path, vcf, checksum):
                         refs.extend(f"VCV{int(k):09d}" for k in data.split(",") if re.fullmatch("[0-9]{1,12}", k))
                 line = " ".join(refs)
             refs = sorted(set(k.replace(" ", "") for k in MENTION.findall(line)))
+            if vcf and resolver:
+                refs = resolver.resolve(columns[:8], refs)
             if vcf or refs:
                 yield number, assembly, refs
     if vcf and not header:
@@ -237,17 +256,18 @@ class Index:
             execution.digest(selectors.readset) if reads else None,
         )
 
-    def mentions(self, path, *, vcf=False, labels=False):
+    def mentions(self, path, *, vcf=False, labels=False, resolver=None, bindings=None):
         """A manuscript mention is a review lead. It cannot prove a claim's dependence or polarity."""
         index = defaultdict(list)
         for (key, _, _), (change, ident) in self.rows.items():
             index[key].append((change, ident))
         checksum, counts, findings = hashlib.sha256(), Counter(), []
-        for number, assembly, refs in _references(path, vcf, checksum):
-            seen = set()
+        for number, assembly, refs in _references(path, vcf, checksum, resolver):
+            seen = {}
             if not refs:
                 counts["unassessed_records"] += 1
             for ref in refs:
+                linked = bindings.on_reference(number, ref) if bindings else ()
                 key = ref.partition(".")[0] if ref.startswith(("ENSG", "VCV")) else ref
                 candidates = [
                     (c, i) for c, i in index[key] if not assembly or c["scope"].get("assembly") == assembly
@@ -256,14 +276,18 @@ class Index:
                     counts["uncovered"] += 1
                 for row, ident in candidates:
                     token = ident or execution.digest(row)
-                    if token in seen:
-                        continue
-                    seen.add(token)
-                    if ident is None and row["value_sha256"] is not None:
-                        counts["unchanged"] += 1
-                        continue
+                    # One line can mention both an old and an already-current
+                    # revision. Only the former belongs to this review lead.
                     if ident and ref == advisory.version_token(row["versions"]["to"]):
                         counts["current"] += 1
+                        continue
+                    if token in seen:
+                        if seen[token]:
+                            _link_labels(seen[token], linked)
+                        continue
+                    seen[token] = None
+                    if ident is None and row["value_sha256"] is not None:
+                        counts["unchanged"] += 1
                         continue
                     finding = {
                         "advisory_id": ident,
@@ -279,12 +303,19 @@ class Index:
                     }
                     if ident and labels:
                         _details(finding, row)
+                    _link_labels(finding, linked)
+                    seen[token] = finding
                     findings.append(finding)
+        if bindings:
+            bindings.finish(checksum.hexdigest())
         if not findings and not counts:
             counts["unassessed_records"] += 1
-        return self._report(checksum.hexdigest(), "vcf" if vcf else "manuscript", labels, counts, findings)
+        return self._report(checksum.hexdigest(), "vcf" if vcf else "manuscript", labels, counts, findings,
+                            dependencies=bindings.digest if bindings else None,
+                            normalization=resolver.stats if resolver else None)
 
-    def _report(self, baseline, kind, labels, counts, findings, unresolved=0, dependencies=None, readset=None):
+    def _report(self, baseline, kind, labels, counts, findings, unresolved=0, dependencies=None, readset=None,
+                normalization=None):
         for finding in findings:
             _render(finding, labels)
         matches = counts["matched"] + counts["in_range"]
@@ -310,6 +341,8 @@ class Index:
             },
             "findings": findings,
         }
+        if normalization is not None:
+            result["normalization"] = normalization
         return {**result, "audit_id": execution.digest(result)}
 
     def subscription(self, name, *, labels=False):
@@ -405,6 +438,12 @@ def _link(findings, selectors, graph, bindings):
             for claim in set(bindings[name].get("claims", ())) - inputs:
                 f["claims"].setdefault(claim, "REVIEW")
     return unresolved
+
+
+def _link_labels(finding, linked):
+    for claim, output in linked:
+        finding["claims"][claim] = "REVIEW"
+        finding["outputs"].add(output)
 
 
 def _render(finding, labels):

@@ -5,8 +5,9 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
-from .config import CONFIG
+from .config import CONFIG, runtime_resource
 
 
 class Upstreams:
@@ -44,7 +45,7 @@ class Upstreams:
                     stat["in_flight"] -= 1
                     stat["recent"].append((time.monotonic() - start, failed))
 
-        return self.pools[group].submit(run)
+        return self.pools[group].submit(copy_context().run, run)
 
     def status(self):
         with self.lock:
@@ -64,4 +65,19 @@ class Upstreams:
         return max(1, min(60, math.ceil(max((stats.get(s, {}).get("p50_s") or 2 for s in sources), default=2))))
 
 
-UPSTREAMS = Upstreams(CONFIG.workers)
+class _CurrentUpstreams:
+    def _current(self):
+        workers = CONFIG.workers
+        return runtime_resource("upstreams", workers, lambda: Upstreams(workers))
+
+    def submit(self, source, fn, *args):
+        return self._current().submit(source, fn, *args)
+
+    def status(self):
+        return self._current().status()
+
+    def retry_after(self, sources):
+        return self._current().retry_after(sources)
+
+
+UPSTREAMS = _CurrentUpstreams()

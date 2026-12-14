@@ -10,22 +10,21 @@ import sqlite3
 import tempfile
 import threading
 from contextlib import closing, contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 from .. import __version__
-from ..config import CONFIG
+from ..config import CONFIG, runtime_pin
 from ..dossier import ResourceNotFound, dossier_markdown
 from ..storage import atomic_json, locked
 from . import GENE_SPANS, PROVIDERS, _hash, _stamp, _verified_index, active_versions, load, pointer_stamps, release_selection, verify
 
 SOURCES = ("hgnc", GENE_SPANS, "mane", "gnomad-constraint", "clinvar", "uniprot-human")
 _UNSET = object()
-_mounted = ContextVar("biomount_gene_catalog", default=_UNSET)
-_live_stamps = ContextVar("biomount_live_catalog_stamps", default=None)
-_reader = ContextVar("biomount_catalog_reader", default=None)
+_mounted = runtime_pin("biomount_gene_catalog", default=_UNSET)
+_live_stamps = runtime_pin("biomount_live_catalog_stamps", default=None)
+_reader = runtime_pin("biomount_catalog_reader", default=None)
 
 
 @dataclass

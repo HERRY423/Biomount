@@ -55,3 +55,34 @@ def test_reference_check_rejects_wrong_records_even_with_correct_counts(monkeypa
         replay["check_results"](pairs, rows)
     with pytest.raises(ValueError, match="duplicate"):
         replay["check_results"](pairs, [rows[0], rows[0]])
+
+
+def test_same_study_notice_rules_output_and_unavailable_evidence(tmp_path):
+    work = tmp_path / "study"
+    result = json.loads(subprocess.check_output(
+        [sys.executable, CASE / "demo.py", "--work", work, "--decisions"], cwd=tmp_path))
+    assert result["summary"]["matches"] == 4
+    data = result["decisions"]
+    assert data["versions"] == ["VCV000598618.1", "VCV000598618.10"]
+    assert data["stars"] == [1, 2]
+    assert data["rules"] == {
+        "below-two": {"notice": "REVIEW", "update": "now_false", "missing_control": "undetermined"},
+        "at-least-one": {"notice": "REVIEW", "update": "still_holds", "missing_control": "undetermined"},
+    }
+    assert data["figure.tsv"] == {"update": "rerun", "missing_control": "review"}
+    assert data["update_steps"] == {"rerun": 2, "reuse": 1}
+    bundle = work / "handoff"
+    pin = (work / "handoff.id").read_text().strip()
+    assert pin == data["bundle_id"]
+    table = bundle / "artifacts/figure.tsv"
+    assert table.read_text().splitlines()[-1] == "VCV000598618\t1"
+    # Isolate the handoff from the originating registry, notice and original table.
+    bundle.rename(tmp_path / "received")
+    work.rename(tmp_path / "unavailable")
+    verify = ["impact", "verify", "--bundle", tmp_path / "received", "--expect", pin]
+    checked = offline_cli(tmp_path, *verify)
+    assert checked["baseline"] == data["baseline"] and checked["contains_sample_data"]
+    assert [x["evaluation"]["summary"]["undetermined"] for x in checked["events"]] == [0, 2]
+    (tmp_path / "received/artifacts/figure.tsv").write_text("VCV\tstars\nVCV000598618\t2\n")
+    proc = subprocess.run([sys.executable, "-m", "biomount", *verify], capture_output=True)
+    assert proc.returncode == 1 and b"impact bundle file digest mismatch" in proc.stderr
