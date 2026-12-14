@@ -611,6 +611,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "futures",
+ "libc",
  "reqwest",
  "rmcp",
  "serde_json",
@@ -1284,6 +1285,7 @@ dependencies = [
  "anyhow",
  "mcpfs-vfs",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 

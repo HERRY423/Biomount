@@ -1,14 +1,16 @@
 """Export and query private Parquet projections of installed, verified releases."""
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 from itertools import islice, zip_longest
 import json
+import re
 from pathlib import Path
 import sqlite3
 import tempfile
+from threading import Lock
 
-from . import clinvar_variants, local, policy, variants
+from . import clinvar_variants, columnar_blocks, local, policy, variants
 from .assemblies import DATASET_BUILDS
 from .config import CONFIG
 from .execution import digest
@@ -17,7 +19,8 @@ from .recheck import _safe_output
 from .reference import chromosome
 from .snapshots import safe_path
 
-FORMAT = "biomount.columnar.v1"
+LEGACY = "biomount.columnar.v1"
+FORMAT = "biomount.columnar.v2"
 CLINVAR = "clinvar-variants"
 DELTA = ("source", "key", "change", "before", "after")
 BATCH = 4096
@@ -48,7 +51,7 @@ def _schema(dataset):
     return pa.schema(fields)
 
 
-def _write(path, rows, schema):
+def _write(path, rows, schema, *, proof=None):
     pa, pq = _arrow()
     iterator = iter(rows)
     n = 0
@@ -62,6 +65,8 @@ def _write(path, rows, schema):
             stream.close()
             path.unlink(missing_ok=True)
             raise
+    if proof is not None:
+        return {"rows": n, **columnar_blocks.build(path, proof)}
     return {"rows": n, "sha256": local._hash(path).removeprefix("sha256:")}
 
 
@@ -152,7 +157,7 @@ def _export(args):
         stage = Path(tmp) / "projection"
         stage.mkdir(mode=0o700)
         with _source(args.dataset, args.release, args.assembly) as (source, rows):
-            table = _write(stage / "records.parquet", rows, schema)
+            table = _write(stage / "records.parquet", rows, schema, proof=stage / "records.merkle")
             if not table["rows"] and args.dataset == CLINVAR:
                 raise ValueError("no ClinVar rows for this assembly")
         manifest = {"format": FORMAT, "dataset": args.dataset, "assembly": args.assembly,
@@ -163,61 +168,172 @@ def _export(args):
     return manifest
 
 
-def _query(path, args, manifest):
+def _ranges(table):
+    """Only use inclusive bounds that the full verifier checks against actual rows."""
+    def bounds(column):
+        stats = column.statistics
+        return (stats.min, stats.max) if stats and stats.has_min_max else None
+
+    for i in range(table.metadata.num_row_groups):
+        group = table.metadata.row_group(i)
+        yield bounds(group.column(0)), bounds(group.column(1))
+
+
+def _replay(table, groups):
+    for i, ranges in enumerate(groups):
+        for batch in table.iter_batches(batch_size=BATCH, row_groups=[i], use_threads=False):
+            for row in batch.to_pylist():
+                for field, bounds in zip(("chrom", "position"), ranges):
+                    value = row[field]
+                    if bounds is not None and value is not None and not bounds[0] <= value <= bounds[1]:
+                        raise ValueError("Parquet row group statistics exclude a source row")
+                yield row
+
+
+def _connection():
     try:
         import duckdb
-        import pyarrow.dataset as ds
-        from pyarrow.fs import LocalFileSystem
     except ImportError as exc:
         raise ValueError("query needs the optional biomount[columnar] extra") from exc
-    contig = chromosome(manifest["assembly"], args.chrom)
-    if not 1 <= args.start <= args.end <= contig.length or not 1 <= args.limit <= 1000:
-        raise ValueError("use a valid 1-based closed interval and a limit of 1 to 1000")
-    predicate = ((ds.field("chrom") == contig.chrom) & (ds.field("position") >= args.start)
-                 & (ds.field("position") <= args.end))
-    data = ds.dataset([str(path)], filesystem=LocalFileSystem(), format="parquet")
-    scanner = data.scanner(filter=predicate, batch_size=BATCH, batch_readahead=1, use_threads=False)
-    # Give DuckDB only Arrow batches, never a filename, URL, extension or SQL from the caller.
     opts = {"enable_external_access": "false", "threads": "1", "memory_limit": "128MB"}
-    with closing(duckdb.connect(":memory:", config=opts)) as conn:
-        conn.register("slice_rows", scanner.to_reader())
-        key = "variation_id" if manifest["dataset"] == CLINVAR else "allele"
-        rows = conn.execute(f"SELECT * FROM slice_rows ORDER BY position,{key} LIMIT ?", [args.limit+1]).fetchall()
-    return {"projection_id": manifest["projection_id"], "dataset": manifest["dataset"],
-            "assembly": manifest["assembly"], "release": manifest["source"]["release"],
-            "chrom": contig.chrom, "start": args.start, "end": args.end, "truncated": len(rows) > args.limit,
-            "records": [dict(zip(data.schema.names, row)) for row in rows[:args.limit]]}
+    return closing(duckdb.connect(":memory:", config=opts))
+
+
+def _query(conn, table, groups, manifest, chrom, start, end, limit, reader=None):
+    import duckdb
+    pa, _ = _arrow()
+    if not isinstance(chrom, str) or not all(type(x) is int for x in (start, end, limit)):
+        raise ValueError("expected chromosome name and integer bounds and limit")
+    contig = chromosome(manifest["assembly"], chrom)
+    if not 1 <= start <= end <= contig.length or not 1 <= limit <= 1000:
+        raise ValueError("use a valid 1-based closed interval and a limit of 1 to 1000")
+    selected = [i for i, (c, p) in enumerate(groups)
+                if (c is None or c[0] <= contig.chrom <= c[1]) and (p is None or p[0] <= end and start <= p[1])]
+    batches = table.iter_batches(batch_size=BATCH, row_groups=selected, use_threads=False)
+    stream = pa.RecordBatchReader.from_batches(table.schema_arrow, batches)
+    # DuckDB only receives Arrow batches, never a filename, URL, extension or SQL from the caller.
+    key = "variation_id" if manifest["dataset"] == CLINVAR else "allele"
+    try:
+        conn.register("slice_rows", stream)
+        try:
+            rows = conn.execute("SELECT * FROM slice_rows WHERE chrom=? AND position BETWEEN ? AND ? "
+                                f"ORDER BY position,{key} LIMIT ?", [contig.chrom, start, end, limit+1]).fetchall()
+        finally:
+            conn.unregister("slice_rows")
+    except duckdb.Error as exc:
+        raise ValueError("Parquet query failed: " + str(exc)) from exc
+    result = {"projection_id": manifest["projection_id"], "dataset": manifest["dataset"],
+              "assembly": manifest["assembly"], "release": manifest["source"]["release"],
+              "chrom": contig.chrom, "start": start, "end": end, "truncated": len(rows) > limit,
+              "records": [dict(zip(table.schema_arrow.names, row)) for row in rows[:limit]]}
+    if reader is not None:
+        result["verification"] = {"scope": "pinned_blocks", "source_rechecked": False,
+                                  "table_bytes": manifest["table"]["bytes"], "data_bytes_read": reader.data_bytes,
+                                  "proof_bytes_read": reader.proof_bytes, "groups_read": len(selected),
+                                  "groups_total": len(groups)}
+    return result
+
+
+def _manifest(root, expect):
+    with safe_path(root, "manifest.json").open("rb") as stream:
+        raw = stream.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise ValueError("oversized columnar manifest")
+    m = json.loads(raw)
+    if (not isinstance(m, dict) or m.get("format") not in (FORMAT, LEGACY) or raw != json_bytes(m)
+            or not isinstance(m.get("source"), dict) or not isinstance(m.get("table"), dict)
+            or m.get("projection_id") != digest({k: v for k, v in m.items() if k != "projection_id"})
+            or (expect is not None and m["projection_id"] != expect)):
+        raise ValueError("columnar manifest or expected digest mismatch")
+    meta = m["table"]
+    hashes = ("sha256", "merkle_root") if m["format"] == FORMAT else ("sha256",)
+    if (type(meta.get("rows")) is not int or meta["rows"] < 0
+            or any(not isinstance(meta.get(k), str) or not re.fullmatch("[0-9a-f]{64}", meta[k]) for k in hashes)):
+        raise ValueError("invalid columnar counts or digests")
+    names = {"manifest.json", "records.parquet"}
+    if m["format"] == FORMAT:
+        names.add("records.merkle")
+    if {p.name for p in root.iterdir()} != names:
+        raise ValueError("unexpected columnar file inventory")
+    return m
+
+
+@contextmanager
+def _open_table(root, m, *, pinned):
+    _, pq = _arrow()
+    path = safe_path(root, "records.parquet")
+    with ExitStack() as stack:
+        reader = None
+        if m["format"] == FORMAT:
+            proof = safe_path(root, "records.merkle")
+            data = stack.enter_context(path.open("rb", buffering=0))
+            index = stack.enter_context(proof.open("rb", buffering=0))
+            reader = stack.enter_context(columnar_blocks.VerifiedFile(data, index, m["table"]))
+            if not pinned:
+                reader.check_all(m["table"]["sha256"])
+        elif pinned:
+            raise ValueError("pinned queries require a v2 projection, re-export the local release")
+        elif local._hash(path) != "sha256:" + str(m["table"].get("sha256")):
+            raise ValueError("Parquet digest mismatch")
+        table = stack.enter_context(pq.ParquetFile(reader if reader is not None else path,
+                                                   memory_map=False, pre_buffer=False))
+        if table.schema_arrow != _schema(m["dataset"]) or table.metadata.num_rows != m["table"].get("rows"):
+            raise ValueError("Parquet schema or row count mismatch")
+        yield table, list(_ranges(table)), reader
+
+
+@contextmanager
+def open_pinned(directory, *, expect):
+    """Query a trusted, immutable projection ID, independently of today's installed release.
+
+    The callable is serial and valid only inside this context. Its cached metadata
+    and all payload bytes are authenticated against the same external commitment.
+    """
+    if not expect:
+        raise ValueError("pinned queries require an independently trusted --expect projection ID")
+    with policy.mount("offline"):
+        root = Path(directory).resolve()
+        m = _manifest(root, expect)
+        with _open_table(root, m, pinned=True) as (table, groups, reader), _connection() as conn:
+            lock = Lock()  # The seek cursor and the DuckDB registration belong to one call at a time.
+            closed = False
+
+            def query(chrom, start, end, limit=100):
+                with lock:
+                    if closed:
+                        raise ValueError("closed columnar query handle")
+                    try:
+                        return _query(conn, table, groups, m, chrom, start, end, limit, reader)
+                    finally:
+                        reader.reset()
+
+            try:
+                yield query
+            finally:
+                with lock:
+                    closed = True
 
 
 def _read(args):
-    _, pq = _arrow()
+    if getattr(args, "pinned", False):
+        with open_pinned(args.directory, expect=args.expect) as query:
+            return query(args.chrom, args.start, args.end, args.limit)
     root = args.directory.resolve()
-    if {p.name for p in root.iterdir()} != {"manifest.json", "records.parquet"}:
-        raise ValueError("unexpected columnar file inventory")
-    raw = safe_path(root, "manifest.json").read_bytes()
-    m = json.loads(raw)
-    if (not isinstance(m, dict) or m.get("format") != FORMAT or raw != json_bytes(m)
-            or not isinstance(m.get("source"), dict) or not isinstance(m.get("table"), dict)
-            or m.get("projection_id") != digest({k: v for k, v in m.items() if k != "projection_id"})
-            or (args.expect is not None and m["projection_id"] != args.expect)):
-        raise ValueError("columnar manifest or expected digest mismatch")
-    path = safe_path(root, "records.parquet")
-    stamp = local._stamp(path)
-    if local._hash(path) != "sha256:" + str(m["table"].get("sha256")):
-        raise ValueError("Parquet digest mismatch")
-    with _source(m["dataset"], m["source"]["release"], m["assembly"]) as (source, rows):
-        if source != m["source"]:
-            raise ValueError("projection differs from the installed source")
-        with pq.ParquetFile(path) as table:
-            if table.schema_arrow != _schema(m["dataset"]) or table.metadata.num_rows != m["table"].get("rows"):
-                raise ValueError("Parquet schema or row count mismatch")
+    paths = sorted(root.iterdir())
+    stamps = local.pointer_stamps(paths)
+    m = _manifest(root, args.expect)
+    with _open_table(root, m, pinned=False) as (table, groups, _):
+        with _source(m["dataset"], m["source"]["release"], m["assembly"]) as (source, rows):
+            if source != m["source"]:
+                raise ValueError("projection differs from the installed source")
             if args.columnar_action == "verify":
-                actual = (row for batch in table.iter_batches(batch_size=BATCH, use_threads=False)
-                          for row in batch.to_pylist())
-                if any(a != b for a, b in zip_longest(rows, actual)):
+                if any(a != b for a, b in zip_longest(rows, _replay(table, groups))):
                     raise ValueError("Parquet rows differ from the installed source")
-        result = m if args.columnar_action == "verify" else _query(path, args, m)
-    if local._stamp(path) != stamp:
+                result = m
+            else:
+                with _connection() as conn:
+                    result = _query(conn, table, groups, m, args.chrom, args.start, args.end, args.limit)
+    if sorted(root.iterdir()) != paths or local.pointer_stamps(paths) != stamps:
         raise ValueError("Parquet file changed during operation")
     return result
 
@@ -240,6 +356,9 @@ def _options(parser):
         p.add_argument("directory", type=Path)
         p.add_argument("--expect", help="independent projection ID")
         if action == "query":
+            p.add_argument("--pinned", action="store_true",
+                           help="verify only blocks read against an independently trusted v2 --expect ID, "
+                                "without checking the installed source")
             p.add_argument("--chrom", required=True)
             p.add_argument("--start", type=int, required=True, help="first 1-based position, inclusive")
             p.add_argument("--end", type=int, required=True, help="last 1-based position, inclusive")

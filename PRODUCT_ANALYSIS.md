@@ -1,5 +1,7 @@
 # mcpfs × 计算生物学：产品方向分析
 
+后续定位更新见[从数据库变更追到研究条件与结果表](docs/blue-ocean.md)和[可重放案例](docs/positioning-pilot.md)。以下保留早期以文件系统为中心的方案，便于追溯取舍。
+
 ## 1. mcpfs 是什么（结合源码和实测）
 
 mcpfs 会把一个或多个 MCP server 挂成 Linux 文件系统。挂载方式有两种：FUSE，或者给 VM 用的 virtio-fs。挂载后的映射关系如下：
@@ -53,7 +55,7 @@ mcpfs 会把一个或多个 MCP server 挂成 Linux 文件系统。挂载方式�
 - SRA/ENA 的 run 元数据；
 - 项目内样本的 QC 汇总（MultiQC JSON）。
 
-大文件仍然应该走原生存储（S3、HTTP range、htsget），因为 mcpfs 的文件内容要经过 MCP 一次性返回，不适合 GB 级数据。
+通用大文件可走原生存储（S3、HTTP range、htsget）。常规 MCP 资源需要一次返回完整内容。已固定的本地 v2 Parquet 还可通过 [mcpfs 只读文件描述符通道](docs/mcpfs-paged.md)按块验证和读取。
 
 ### E. 异步计算任务接口（结构预测、对接、比对、单细胞批处理）
 

@@ -5,13 +5,12 @@ import hashlib
 import io
 import json
 from contextlib import closing, contextmanager
-from contextvars import ContextVar
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .config import CONFIG
+from .config import CONFIG, runtime_pin
 from .local import _stamp, selected
 from .local.indexes import hgnc_row
 from .fetch import LocalMiss, current
@@ -65,8 +64,8 @@ def _genes(path, stamp):
     return records, identifiers, hashlib.sha256(data).hexdigest(), provider, url
 
 
-_pinned_genes = ContextVar("biomount_legacy_genes", default=None)
-_pinned_layer = ContextVar("biomount_legacy_snapshot", default=None)
+_pinned_genes = runtime_pin("biomount_legacy_genes", default=None)
+_pinned_layer = runtime_pin("biomount_legacy_snapshot", default=None)
 
 
 def catalog():

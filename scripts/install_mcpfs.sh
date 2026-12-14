@@ -14,7 +14,8 @@ ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
 DEST="$ROOT/third_party/mcpfs"
 # Commit biomount was validated against (2026-12-01). mcpfs is a developer demo with no
 # releases, so pin it; set MCPFS_REF=main to track upstream.
-REF="${MCPFS_REF:-48b359f59fb58b7d679594d42dadaa205fd2e62c}"
+PIN=48b359f59fb58b7d679594d42dadaa205fd2e62c
+REF="${MCPFS_REF:-$PIN}"
 
 if [[ $(uname -s) != Linux ]]; then
   echo "mcpfs only runs on Linux (FUSE or vhost-user virtio-fs)." >&2
@@ -48,5 +49,11 @@ git -C "$DEST" checkout --quiet "$REF"
 echo
 echo "built: $DEST/target/release/mcpfs-fusefs  (local FUSE mounts)"
 echo "       $DEST/target/release/mcpfs-virtiofs (VM backend)"
-echo "       $DEST/target/release/mcpfs          (guest helper)"
+echo "       $DEST/target/release/mcpfs          (guest helper and local tool bridge)"
+if [[ $(git -C "$DEST" rev-parse HEAD) == "$PIN" ]]; then
+  echo "offline paths, observed reads, fd backing and sandbox: docs/mcpfs-architecture.md"
+  echo "request deadlines: MCPFS_REQUEST_IDLE_MS and MCPFS_REQUEST_MAX_MS (docs/mcpfs-deadlines.md)"
+else
+  echo "warning: this revision is outside the pinned Biomount patch series" >&2
+fi
 echo "next:  scripts/mount.sh ~/bio"

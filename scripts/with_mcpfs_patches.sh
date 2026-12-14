@@ -9,7 +9,7 @@ fi
 exec 9>"$(git -C "$repo" rev-parse --absolute-git-dir)/biomount-build.lock"
 flock 9
 patches=()
-for name in preserve-readonly-cache initialize-first catalog-limits text-envelope; do
+for name in preserve-readonly-cache initialize-first catalog-limits text-envelope request-deadlines biomount-vfs control-bridge; do
   patches+=("$scripts/mcpfs-patches/$name.patch")
 done
 added=()
@@ -20,22 +20,33 @@ cleanup() {
   rm -rf -- "$state"
 }
 trap cleanup EXIT
-# Adjacent changes can make individual reverse checks fail in a fully patched checkout.
-# Test the whole series in a disposable index without touching the caller's staged files.
-fully_applied() (
-  export GIT_INDEX_FILE="$state/index"
-  git -C "$repo" read-tree HEAD || return 1
-  git -C "$repo" add -u || return 1
-  for ((i=${#patches[@]}-1; i>=0; i--)); do
-    git -C "$repo" apply --cached --reverse "${patches[i]}" 2>/dev/null || return 1
-  done
-)
-if ! fully_applied; then
-  for patch in "${patches[@]}"; do
-    if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
-      git -C "$repo" apply "$patch"
-      added+=("$patch")
+# Unwind in a disposable index. Adjacent changes can hide earlier patches, including
+# when upgrading a checkout with a previous patch series already applied.
+present=()
+detect_applied() {
+  local -x GIT_INDEX_FILE="$state/index"
+  local i
+  git -C "$repo" read-tree HEAD
+  git -C "$repo" add -u
+  # The series also adds files. Include only those files in the disposable
+  # index so reverse checks recognize pre-applied, still untracked modules.
+  local path
+  for path in vfs/src/{dynamic,observed,paged}.rs ioctl/src/control.rs; do
+    if [[ -f "$repo/$path" ]]; then
+      git -C "$repo" add -f -- "$path"
     fi
   done
-fi
+  for ((i=${#patches[@]}-1; i>=0; i--)); do
+    if git -C "$repo" apply --cached --reverse "${patches[i]}" 2>/dev/null; then
+      present[i]=yes
+    fi
+  done
+}
+detect_applied
+for i in "${!patches[@]}"; do
+  if [[ ${present[i]:-} != yes ]]; then
+    git -C "$repo" apply "${patches[i]}"
+    added+=("${patches[i]}")
+  fi
+done
 "$@"

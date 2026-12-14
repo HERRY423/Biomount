@@ -111,6 +111,18 @@ def _safe_output(out):
                     raise ValueError(f"output would modify an immutable {match[1]}")
 
 
+def _private_output(path):
+    """Keep local review products out of public feeds and sealed evaluations."""
+    from . import advisory_store
+    target = path.resolve()
+    _safe_output(target)
+    if advisory_store._root() in (target, *target.parents):
+        raise ValueError("keep private outputs outside the public feed store")
+    if any((p / "claims.json").is_file() and (p / "current.reads.json").is_file()
+           for p in target.parents):
+        raise ValueError("store outputs outside the immutable evaluation")
+
+
 def _atomic(path, data):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
         tmp = Path(handle.name)

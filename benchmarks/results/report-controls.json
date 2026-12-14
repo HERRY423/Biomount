@@ -1,0 +1,80 @@
+{
+  "accepted": 4,
+  "controls": {
+    "archived_pmid": {
+      "value": "PMID:1671712"
+    },
+    "inverted_direction": {
+      "refusal": "free_prose"
+    },
+    "known_stars": {
+      "value": "2"
+    },
+    "measured_af": {
+      "value": "1.37e-06"
+    },
+    "measured_q": {
+      "value": "1.19e-02"
+    },
+    "missing_pmid": {
+      "refusal": "unknown_or_ambiguous_paper"
+    },
+    "mixed_assembly": {
+      "refusal": "assembly_mismatch"
+    },
+    "negation": {
+      "refusal": "free_prose"
+    },
+    "rounded_predicate": {
+      "refusal": "rounding_changes_predicate"
+    },
+    "rounded_zero": {
+      "refusal": "rounding_to_zero"
+    },
+    "synthetic_retraction": {
+      "refusal": "retracted_paper"
+    },
+    "tampered_bh": {
+      "refusal": "inconsistent_bh_family"
+    },
+    "unbound_accession": {
+      "refusal": "unbound_number_or_id"
+    },
+    "unbound_gene": {
+      "refusal": "unbound_number_or_id"
+    },
+    "unbound_grade": {
+      "refusal": "free_prose"
+    },
+    "unbound_percentage": {
+      "refusal": "unbound_number_or_id"
+    },
+    "unbound_pmid": {
+      "refusal": "unbound_number_or_id"
+    },
+    "uncovered_genome": {
+      "refusal": "frequency_unknown"
+    },
+    "unknown_rule": {
+      "refusal": "unknown_claim"
+    },
+    "wrong_field": {
+      "refusal": "field_mismatch"
+    },
+    "wrong_ordinal": {
+      "refusal": "field_mismatch"
+    }
+  },
+  "format": "biomount.report-controls.v1",
+  "human_review": false,
+  "model": "not_run",
+  "public_app_snapshot": "257382fb8d8b3684d3bb187c279ec95d281126bf8a073a5de59145ff1769c5cf",
+  "public_panel": {
+    "changes_in_class": 3,
+    "measurements": 200,
+    "reference_sha256": "ea8bd3553638a69b90d8375b5776e0f5a038543e7b1674e6b4f367431a3653d9",
+    "stars_down": 1,
+    "stars_up": 14
+  },
+  "refused": 17
+}

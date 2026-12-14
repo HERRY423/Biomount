@@ -1,0 +1,18 @@
+provider	key	field	value	context	release	source_url	synthetic
+clinvar	VCV000000001	somatic_impact	"Tier II"	{"allele_id":"17","assembly":"GRCh38","condition":"NCIT:C0001","review_status":"criteria provided, single submitter","revision":"1","setting":"diagnostic","taxon":"9606"}	fixture-1	https://example.org/synthetic/clinvar/before	true
+clinvar	VCV000000001	oncogenicity	"Likely oncogenic"	{"allele_id":"17","assembly":"GRCh38","condition":"NCIT:C0001","review_status":"criteria provided, single submitter","revision":"1","setting":"disease","taxon":"9606"}	fixture-1	https://example.org/synthetic/clinvar/before	true
+clinvar	VCV000000001	germline	"Uncertain significance"	{"allele_id":"17","assembly":"GRCh38","condition":"MONDO:0000001","review_status":"criteria provided, single submitter","revision":"1","setting":"disease","taxon":"9606"}	fixture-1	https://example.org/synthetic/clinvar/before	true
+spliceai	chr1:100:A:T:ENST00000000001	DS_AG	0.09	{"assembly":"GRCh38","calibration":"fixture-v1","model":"fixture-SpliceAI.1","taxon":"9606","transcript":"ENST00000000001.1"}	fixture-1	https://example.org/synthetic/spliceai/before	true
+alphamissense	chr1:100:A:T:ENST00000000001	am_pathogenicity	0.27	{"assembly":"GRCh38","calibration":"fixture-v1","model":"fixture-AM.1","taxon":"9606","transcript":"ENST00000000001.1"}	fixture-1	https://example.org/synthetic/alphamissense/before	true
+revel	chr1:100:A:T:ENST00000000001	score	0.14	{"assembly":"GRCh38","calibration":"fixture-v1","model":"fixture-REVEL.1","taxon":"9606","transcript":"ENST00000000001.1"}	fixture-1	https://example.org/synthetic/revel/before	true
+clingen	HGNC:1@MONDO:0000001	validity	"Limited"	{"inheritance":"HP:0000006","panel":"Synthetic VCEP"}	fixture-1	https://example.org/synthetic/clingen/before	true
+clingen	HGNC:1@MONDO:0000001	cspec	"1.0"	{"inheritance":"HP:0000006","panel":"Synthetic VCEP"}	fixture-1	https://example.org/synthetic/clingen/before	true
+clingen	HGNC:1	haploinsufficiency	3	{"assembly":"GRCh38"}	fixture-1	https://example.org/synthetic/clingen/before	true
+clingen	HGNC:1	triplosensitivity	0	{"assembly":"GRCh38"}	fixture-1	https://example.org/synthetic/clingen/before	true
+hpo	OMIM:100001	phenotypes	["HP:0000001","HP:0000002"]	{"ontology_release":"fictional-test"}	fixture-1	https://example.org/synthetic/hpo/before	true
+ensembl	ENSG00000000001@10090	orthologs	["ENSMUSG00000000001","ENSMUSG00000000002"]	{"assembly":"GRCh38","sequence_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_assembly":"GRCm39","target_sequence_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target_taxon":"10090","taxon":"9606"}	fixture-1	https://example.org/synthetic/ensembl/before	true
+opentargets	ENSG00000000001@EFO_0000001	score	0.4	{"dataset":"associationByOverallDirect"}	fixture-1	https://example.org/synthetic/opentargets/before	true
+civic	EID1	evidence_level	"C"	{"disease":"DOID:1","evidence_type":"Predictive","molecular_profile":"MP1"}	fixture-1	https://example.org/synthetic/civic/before	true
+chembl	CHEMBL1	target_type	"SINGLE PROTEIN"	{"taxon":"9606"}	fixture-1	https://example.org/synthetic/chembl/before	true
+cpic	1	level	"B"	{"drug":"CHEMBL1","gene":"HGNC:1"}	fixture-1	https://example.org/synthetic/cpic/before	true
+pharmgkb	PA1	evidence_level	"2B"	{"drug":"CHEMBL1","gene":"HGNC:1"}	fixture-1	https://example.org/synthetic/pharmgkb/before	true

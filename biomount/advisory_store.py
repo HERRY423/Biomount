@@ -1,7 +1,6 @@
 """Import reviewed public snapshots of drift. No project registry, URLs or network clients here."""
 
 from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import date
 import json
 from pathlib import Path
@@ -9,7 +8,7 @@ import re
 import tempfile
 
 from . import advisory, attest, feed_signature, workflow
-from .config import CONFIG
+from .config import CONFIG, runtime_pin
 from .execution import digest
 from .projects import json_bytes
 from .recheck import _atomic, _safe_output
@@ -20,7 +19,7 @@ INDEX = "bio://drift/index.json"
 PREFIX = "bio://drift/"
 CATALOG = "biomount.drift-index.v1"
 URI = re.compile(r"bio://drift/([a-z][a-z0-9-]{0,63})/(latest|[0-9]{4}-W[0-9]{2}|[0-9a-f]{64})\.json")
-_pinned = ContextVar("pinned_advisory_catalog", default=None)
+_pinned = runtime_pin("pinned_advisory_catalog", default=None)
 
 
 @contextmanager

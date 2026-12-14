@@ -1,0 +1,30 @@
+{
+  "accepted_wrong_direction_control": true,
+  "changed_classes": 3,
+  "human_review": false,
+  "model": "not_run",
+  "pairs": 50,
+  "reference": {
+    "two_xml": 50
+  },
+  "reference_sha256": "ea8bd3553638a69b90d8375b5776e0f5a038543e7b1674e6b4f367431a3653d9",
+  "refused": {
+    "inline_expression": "invalid_slot",
+    "invalid_format": "format_requires_number",
+    "missing_term": "unknown_premise",
+    "substituted_id": "ambiguous_slot_boundary",
+    "synthetic_sign": "ambiguous_slot_boundary",
+    "unbound_accession": "unbound_number_or_id",
+    "unbound_assembly": "unbound_number_or_id",
+    "unbound_statistic": "unbound_number_or_id",
+    "unknown_paper": "unknown_or_ambiguous_paper",
+    "unknown_rule": "unknown_claim"
+  },
+  "scope": "machine_grounded_slots_only",
+  "slots_checked": 300,
+  "statuses": {
+    "now_false": 16,
+    "still_holds": 34
+  },
+  "text_sha256": "46b2b0217299e8d6a966a3966553fc314ffcb2f59aa9732c8b9d737954a73ebe"
+}

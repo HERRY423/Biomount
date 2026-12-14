@@ -1,0 +1,223 @@
+"""Offline claim drafting from archived records and strictly bounded VFS observations."""
+
+import json
+from pathlib import Path
+import shutil
+import tarfile
+
+import pytest
+
+import biomount as bm
+from biomount import capture, claims, policy, snapshots
+from biomount.brief_cli import main
+from biomount.config import CONFIG
+from biomount.local import rna
+from biomount.projects import Project, json_bytes
+from biomount.readset import ReadSet
+from biomount.snapshots import Snapshot, digest
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+GENE = "gene/APP/record.json"
+VARIANT = "variant/GRCh38/21-25891784-C-T/annotation.json"
+STARS = "/clinvar_variants/rows/0/stars"
+CHOSEN = dict(path=GENE, pointer=STARS, claim="review", predicate={"op": ">=", "value": 2})
+
+
+@pytest.fixture
+def snap(tmp_path):
+    source = EXAMPLES / "hybrid-discovery"
+    ident = (source / "baseline.id").read_text().strip()
+    with tarfile.open(source / "baseline.tar.gz") as archive:
+        for entry in archive:
+            if entry.isfile():
+                path = snapshots.safe_path(tmp_path, entry.name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.extractfile(entry).read())
+    return Snapshot(tmp_path / ident, ident)
+
+
+def resource(snap, path, fh=1):
+    data = snap.read(path)[1]
+    return {"fh": fh, "scope": "vfs_bytes", "state": "byte_complete", "size": len(data),
+            "ranges": [[0, len(data)]], "released": True, "uri_sha256": digest((snap.prefix + path).encode()),
+            "sha256": digest(data)}
+
+
+def log(*items):
+    return {"format": capture.OBSERVED, "scope": "vfs_calls_only", "truncated": False, "dropped_tools": 0,
+            "dropped_resources": 0, "resources": list(items), "tools": []}
+
+
+def export(path, journal):
+    data = json_bytes(journal)
+    path.write_bytes(data)
+    return {"observed": path, "expect_observed": digest(data)}
+
+
+def test_cli_requires_anchored_selection_and_never_creates_a_receipt(tmp_path, snap, capsys):
+    out, source = tmp_path / "draft.json", tmp_path / "paper.md"
+    source.write_text("APP VCV000018088. PMID: 1671712")
+    args = [str(source), "--snapshot", str(snap.root), "--expect", snap.id, "--out", str(out)]
+    assert main(["claim", "draft", *args]) == 0
+    assert capsys.readouterr().out.strip() == digest(out.read_bytes())
+    scan = json.loads(out.read_bytes())
+    pairs = {(m["selection"]["path"], m["selection"]["pointer"]) for m in scan["candidates"]}
+    assert pairs == {(GENE, "/gene/symbol"), ("paper/1671712/record.json", "/papers/0/pmid"),
+                     (GENE, "/clinvar_variants/rows/0/variation_id"), (VARIANT, "/clinvar_variants/rows/0/variation_id")}
+    assert all("predicate" not in item and "claim" not in item for item in scan["candidates"])
+    with pytest.raises(FileExistsError):
+        capture.command(args)
+    journal = export(tmp_path / "log", log(resource(snap, GENE)))
+    output = tmp_path / "selection.json"
+    args[-1] = str(output)
+    args += ["--path", GENE, "--pointer", STARS, "--claim", "review", "--predicate", '{"op":">=","value":2}',
+             "--observed", str(journal["observed"]), "--expect-observed", journal["expect_observed"]]
+    assert capture.command(args) == 0
+    result = json.loads(output.read_bytes())
+    assert result["status"] == "draft" and not result["human_endorsed"] and not result["machine_grounded"]
+    assert result["human_review_required"] and "citations" not in result
+    candidate, = result["candidates"]
+    assert candidate["selection"]["payload_sha256"] == digest(json_bytes(2))
+    assert candidate["observed"]["handles"] == [1]
+    assert candidate["observed"]["observations_sha256"] == journal["expect_observed"]
+    assert candidate["v2_term"] == {"field": "clinvar.review_status", "variation_id": 18088,
+                                    "record": GENE, "op": ">=", "value": 2}
+    assert claims.parse(json_bytes({"format": claims.FORMAT, "claims": [
+        {"id": "review", "all": [candidate["v2_term"]]}]}))
+    with pytest.raises(ValueError):
+        ReadSet(snap, output).verified()
+    with pytest.raises(ValueError):
+        capture.command([*args, "--expect", "f" * 64])
+
+
+def test_notebook_scan_ignores_outputs_execution_and_wrong_revisions(snap, tmp_path):
+    source = tmp_path / "note.ipynb"
+    source.write_bytes(json_bytes({"nbformat": 4, "cells": [
+        {"cell_type": "markdown", "source": ["APPX VCV000018088.42 or aaa-APP"]},
+        {"cell_type": "code", "source": "raise RuntimeError()", "outputs": ["APP VCV000018088"]}]}))
+    assert not capture.draft(snap, source=source)["candidates"]
+    with pytest.raises(ValueError, match="identifier"):
+        capture.draft(snap, source=source, **CHOSEN)
+    source.write_bytes(json_bytes({"nbformat": 4, "cells": [
+        {"cell_type": "markdown", "source": ["APP", " VCV000018088"]}]}))
+    assert len(capture.draft(snap, source=source)["candidates"]) == 3
+    assert capture.draft(snap, source=source, **CHOSEN)["candidates"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"state": "observed_partial"}, {"scope": "open_only"}, {"size": 0}, {"size": True},
+    {"ranges": [[0, 2], [1, 3]]}, {"ranges": [[False, 3]]}, {"ranges": []}, {"released": False},
+    {"sha256": "0" * 64}, {"uri_sha256": "a" * 64}, {"fh": False}, {"fh": 1}, {"extra": "hidden"},
+])
+def test_reject_even_one_unrelated_inconsistent_handle(snap, tmp_path, bad):
+    entry = resource(snap, VARIANT, 2)
+    journal = log(resource(snap, GENE), {**entry, **bad})
+    with pytest.raises(ValueError):
+        capture.draft(snap, **CHOSEN, **export(tmp_path / "readset", journal))
+
+
+def test_export_snapshot_and_predicate_guards(snap, tmp_path):
+    path = tmp_path / "readset"
+    first = resource(snap, GENE)
+    for override in ({"format": "future"}, {"dropped_resources": 1}, {"truncated": True},
+                     {"dropped_tools": True}, {"tools": [{}]}, {"scope": "client"}, {"resources": []}):
+        with pytest.raises(ValueError):
+            capture.draft(snap, **CHOSEN, **export(path, {**log(first), **override}))
+    journal = export(path, log(first))
+    path.write_bytes(json_bytes(log({**first, "fh": 44})))
+    with pytest.raises(ValueError, match="export digest"):
+        capture.draft(snap, **CHOSEN, **journal)
+    for invalid in ({"observed": path}, {"claim": None}, {"pointer": ""}, {"pointer": "/bogus"},
+                    {"predicate": None}, {"predicate": {"op": ">", "value": "2"}},
+                    {"predicate": {"op": "==", "value": 5}}, {"predicate": {"op": "<", "value": True}}):
+        with pytest.raises(ValueError):
+            capture.draft(snap, **{**CHOSEN, **invalid})
+    with pytest.raises(ValueError, match="duplicate"):
+        capture._journal(b'{"scope":"a","scope":"b"}')
+    with pytest.raises(ValueError, match="immutable"):
+        capture._publish(snap.root / "bad.json", {})
+    (snap.root / GENE).write_bytes(b"{}")
+    with pytest.raises(ValueError, match="digest"):
+        capture.draft(snap, **CHOSEN)
+
+
+def test_scoped_session_and_rollback(snap, tmp_path):
+    path, out = tmp_path / "readset", tmp_path / "session.json"
+    export(path, log())
+    with bm.session(observed=path, out=out) as run:
+        end = export(path, log(resource(snap, GENE)))
+        run.artifact(tmp_path / "secret-record").write_bytes(b"private bytes")
+    assert run.receipt == json.loads(out.read_bytes())
+    assert run.receipt["observations_sha256"] == end["expect_observed"]
+    assert run.receipt["artifacts"] == [{"size": 13, "sha256": digest(b"private bytes")}]
+    assert b"secret" not in out.read_bytes() and b"private" not in out.read_bytes()
+    aborted = tmp_path / "aborted"
+    with pytest.raises(ValueError, match="reset"):
+        with bm.session(observed=path, out=aborted):
+            export(path, log())
+    assert not aborted.exists()
+    with pytest.raises(RuntimeError):
+        with bm.session(out=aborted):
+            raise RuntimeError("abort")
+    assert not aborted.exists()
+
+
+def test_keyed_table_uses_file_observation_not_parent(tmp_path, monkeypatch):
+    for name, value in {"data_dir": tmp_path / "data", "cache_dir": tmp_path / "cache",
+                        "ledger_path": str(tmp_path / "ledger"), "l0_snapshot": None,
+                        "hgnc_tsv": None, "clinvar_index": None}.items():
+        monkeypatch.setattr(CONFIG, name, value)
+    inputs = shutil.copytree(EXAMPLES / "rna", tmp_path / "inputs")
+    with policy.mount("offline"):
+        rna.install([inputs / "cells.json"], "fixture", "https://example.org/synthetic-rna")
+        project = Project.parse({"format": "biomount.project.v1", "name": "demo", "assembly": "GRCh38",
+                                 "transcriptomes": ["cells-demo"], "sample_derived": []})
+        snap = Snapshot(snapshots.freeze(tmp_path / "store", project=project)["directory"])
+        private = Project.parse({"format": "biomount.project.v1", "name": "demo", "assembly": "GRCh38",
+                                 "transcriptomes": ["cells-demo"], "sample_derived": ["transcriptomes"]})
+        protected = Snapshot(snapshots.freeze(tmp_path / "store", project=private)["directory"])
+    table = "transcriptome/cells-demo/differential.tsv"
+    key = {"cell_type": "Alpha", "feature_id": "f01"}
+    opts = dict(path=table, row=key, column="q_value", claim="selected", predicate={"op": "<", "value": 0.05})
+    export_path = tmp_path / "readset"
+    parent = table.rpartition("/")[0] + "/record.json"
+    with pytest.raises(ValueError, match="selected resource"):
+        capture.draft(snap, **opts, **export(export_path, log(resource(snap, parent))))
+    paper = tmp_path / "report.md"
+    paper.write_text(table + " feature_id=f01 cell_type=Alpha")
+    item, = capture.draft(snap, source=paper, **opts, **export(export_path, log(resource(snap, table))))["candidates"]
+    assert item["selection"]["selector"]["row"] == key and item["selection"]["family_size"] == 12
+    assert item["selection"]["table_sha256"] == snap.files[table]["sha256"]
+    assert item["v2_term"]["engine"] == "permutation" and item["v2_term"]["field"] == "rna.differential.q"
+    paper.write_text(table + " feature_id=f01 cell_type=Alpha column=q_value")
+    scan, = capture.draft(snap, source=paper)["candidates"]
+    assert scan == {"kind": "row_mention", "selection": item["selection"]}
+    redacted = json_bytes(capture.draft(protected, source=paper, **opts))
+    assert b"row_sha256" in redacted and b"v2_term" not in redacted
+    for label in (b'"selected"', b'"Alpha"', b'"f01"', b"cells-demo"):
+        assert label not in redacted
+    paper.write_text(table + " feature_id=f02 cell_type=Alpha")
+    with pytest.raises(ValueError, match="identifier"):
+        capture.draft(snap, source=paper, **opts)
+    with pytest.raises(ValueError):
+        capture.draft(snap, **{**opts, "row": {"feature_id": "f01"}})
+
+
+def test_nextflow_trace_records_cooccurrence_only(snap, tmp_path):
+    trace, journal = tmp_path / "trace.txt", tmp_path / "readset"
+    header = "task_id\thash\tname\tstatus\texit\tduration\n"
+    first = "1\tab/001234\tsecret-task\tCOMPLETED\t0\t1s\n"
+    cached = "2\tcd/005678\tother-task\tCACHED\t0\t2s\n"
+    export(journal, log())
+    with bm.session(trace=trace, observed=journal) as run:
+        trace.write_text(header + first + cached)
+        export(journal, log(resource(snap, GENE)))
+    info = run.receipt["nextflow"]
+    assert info["sha256"] == digest(trace.read_bytes()) and info["attribution"] == "unassigned"
+    assert [t["status"] for t in info["tasks"]] == ["COMPLETED", "CACHED"]
+    assert b"secret" not in json_bytes(run.receipt) and "citations" not in run.receipt
+    for body in ("", first + first, first.replace("COMPLETED", "FAILED"), first.split("\t0")[0]):
+        trace.write_text(header + body)
+        with pytest.raises(ValueError):
+            with bm.session(trace=trace):
+                pass

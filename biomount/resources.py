@@ -2,11 +2,12 @@
 
 import json
 import re
+from contextlib import closing
 
 from . import __version__, ledger, policy
 from .config import CONFIG
 from .dossier import ResourceNotFound, dossier_markdown, gene_dossier
-from .fetch import cache, public_url, redact_credentials
+from .fetch import LocalMiss, cache, public_url, redact_credentials
 from .mount_docs import ABOUT
 from .releases import _releases
 from .skill_catalog import SKILLS, list_skills as list_skills
@@ -14,6 +15,22 @@ from .tools import TOOLS
 from .upstreams import UPSTREAMS
 
 GENE_URI = re.compile(r"^bio://gene/([A-Za-z0-9_@.\-]+)/(summary\.md|record\.json)$")
+DYNAMIC_GENE = re.compile(r"bio://gene/[A-Z0-9][A-Z0-9_@.-]{0,63}/(?:summary\.md|record\.json)")
+CLINVAR_URI = re.compile(r"bio://clinvar/(VCV(?!000000000)[0-9]{9})")
+REGION_URI = re.compile(r"bio://region/GRCh38/(chr(?:[1-9]|1[0-9]|2[0-2]|X|Y|MT?)):([1-9][0-9]{0,8})-([1-9][0-9]{0,8})\.fa")
+
+DYNAMIC_ABOUT = """# Offline Biomount
+
+Open a known path directly. Listing a directory does not enumerate the underlying dataset.
+
+* `bio/gene/TP53/record.json` or `bio/gene/TP53/summary.md` reads one uppercase gene symbol.
+* `bio/clinvar/VCV000018088` reads JSON from the selected clinvar-variants index or, if none is installed, clinvar.
+* `bio/region/GRCh38/chr11:5227001-5227003.fa` reads forward-strand FASTA. Coordinates are 1-based,
+  inclusive, limited to 10,000 bases and subject to the configured region limit.
+
+This mount uses pinned local releases. A missing file can mean limited local coverage.
+Remount to use new releases. Do not use for clinical decisions without independent verification.
+"""
 
 
 def _panel_tsv() -> str:
@@ -72,16 +89,20 @@ def list_resources(project=None) -> list[dict]:
     return out + _panel_resources()
 
 
-def _base_resources():
-    from . import advisory_store
+def _about_resources(about=ABOUT):
     return [
         {"uri": "bio://about/README.md", "name": "About this mount", "mimeType": "text/markdown",
-         "description": "How to use the biomount filesystem (tools, resources, skills, PENDING retries).",
-         "size": len(ABOUT.encode())},
+         "description": "How to use the biomount filesystem.", "size": len(about.encode())},
         {"uri": "bio://about/status.json", "name": "Server status", "mimeType": "application/json",
          "description": "biomount configuration and on-disk cache statistics."},
         {"uri": "bio://about/releases.json", "name": "Data releases", "mimeType": "application/json",
          "description": "Selected local gene catalog sources or live upstream release information."},
+    ]
+
+
+def _base_resources():
+    from . import advisory_store
+    return _about_resources() + [
         {"uri": "bio://panel/genes.tsv", "name": "Gene panel", "mimeType": "text/tab-separated-values",
          "description": "Genes projected under resources/bio/gene/.", "size": len(_panel_tsv().encode())},
     ] + advisory_store.resources()
@@ -97,14 +118,21 @@ def _panel_resources():
     return out
 
 
+def _descriptors(items, digest=None):
+    """Attach metadata from the same release that supplied this page's sizes."""
+    return [{**item, "_meta": {**item.get("_meta", {}),
+                              "biomount": resource_metadata(item["uri"], catalog_digest=digest)}}
+            for item in items]
 
-def resource_page(cursor=None):
+
+def resource_page(cursor=None, *, dynamic=False):
     from .local import catalog
-    path = catalog.current_catalog()
+    path = None if dynamic else catalog.current_catalog()
     if not path:
         if cursor is not None:
             raise ValueError("invalid resource cursor")
-        return {"resources": list_resources()}
+        items = _about_resources(DYNAMIC_ABOUT) if dynamic else _base_resources() + _panel_resources()
+        return {"resources": _descriptors(items)}
     after = ""
     if cursor is not None:
         if not isinstance(cursor, str):
@@ -115,7 +143,7 @@ def resource_page(cursor=None):
     rows = catalog.entries(path, after, 513)
     out = [] if after else _base_resources() + catalog.index_resources(path)
     out.extend(catalog.resources(rows[:512]))
-    page = {"resources": out}
+    page = {"resources": _descriptors(out, None if catalog.follows_updates() else path.stem)}
     if len(rows) > 512:
         page["nextCursor"] = path.stem + "/" + rows[511][0]
     return page
@@ -127,6 +155,103 @@ TEMPLATES = [
     {"uriTemplate": "bio://gene/{symbol}/record.json", "name": "Gene dossier (JSON)", "mimeType": "application/json",
      "description": "Any human gene symbol."},
 ]
+
+DYNAMIC_TEMPLATES = [
+    *({**item, "description": "One uppercase human gene symbol available locally."} for item in TEMPLATES),
+    {"uriTemplate": "bio://clinvar/{accession}", "name": "Local ClinVar record", "mimeType": "application/json",
+     "description": "VCV followed by nine digits. A revision is returned only if recorded in the local release."},
+    {"uriTemplate": "bio://region/GRCh38/{interval}.fa", "name": "Local GRCh38 sequence", "mimeType": "text/x-fasta",
+     "description": "Primary chromosome, 1-based inclusive, e.g. chr11:5227001-5227003. At most 10,000 bases."},
+]
+
+
+def resource_metadata(uri, *, project=None, snapshot=None, catalog_digest=None, assembly=None):
+    """Classify the resource conservatively, independently of the mount's network policy."""
+    if project is not None or snapshot is not None:
+        # Avoid copying project identifiers, sample-derived alleles or review fields into xattrs.
+        return {"privacy_class": "private"}
+    if uri == "bio://about/README.md" or uri.startswith("skill://"):
+        return {"privacy_class": "public"}
+    attrs = {"privacy_class": "private"}
+    if catalog_digest and uri.startswith(("bio://gene/", "bio://index/")):
+        attrs.update(assembly="GRCh38", release="gene-catalog:" + catalog_digest)
+    elif uri.startswith("bio://gene/") and assembly in ("GRCh37", "GRCh38"):
+        attrs["assembly"] = assembly
+    return attrs
+
+
+def _clinvar_resource(accession):
+    """Read by primary key only. Never fall through to an older projection on a miss."""
+    from .clinvar_variants import FIELDS
+    from .local import selected
+    dataset = selected("clinvar-variants", local_only=True) or selected("clinvar", local_only=True)
+    if not dataset:
+        raise LocalMiss("No local ClinVar index selected.")
+    identifier = int(accession[3:])
+    name = dataset.meta["dataset"]
+    payload = {"accession": accession, "provenance": {"backend": "local", "dataset": name, **dataset.version}}
+    attrs = {"release": dataset.meta["release"]}
+    with closing(dataset.connect()) as db:
+        if name == "clinvar":
+            result = db.execute("SELECT data FROM records WHERE id=?", (accession,)).fetchone()
+            rows = [json.loads(result[0])] if result else []
+            if rows and rows[0].get("grch38_location"):
+                attrs["assembly"] = "GRCh38"
+        else:
+            rows = [dict(zip(FIELDS, row)) for row in db.execute(
+                "SELECT * FROM variants WHERE variation_id=? ORDER BY assembly", (identifier,))]
+            for row in rows:
+                key = (identifier, row["assembly"])
+                row["genes"] = [g for g, in db.execute(
+                    "SELECT gene FROM genes WHERE variation_id=? AND assembly=? ORDER BY gene", key)]
+                alternatives = [dict(zip(FIELDS, json.loads(raw))) for raw, in db.execute(
+                    "SELECT raw FROM alternatives WHERE variation_id=? AND assembly=? ORDER BY raw", key)]
+                if alternatives:
+                    row["source_rows"] = alternatives
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accessions'").fetchone():
+                revision = db.execute("SELECT accession FROM accessions WHERE variation_id=?", (identifier,)).fetchone()
+                if revision:
+                    payload["vcv"] = revision[0]
+            # Retain all placements in JSON. A multi-assembly result has no single assembly.
+            if len(rows) == 1:
+                if rows[0]["assembly"] in ("GRCh37", "GRCh38"):
+                    attrs["assembly"] = rows[0]["assembly"]
+                if rows[0]["vrs_id"]:
+                    attrs["vrs_id"] = rows[0]["vrs_id"]
+    if not rows:
+        raise LocalMiss("No match in the selected local ClinVar index.")
+    return "application/json", json.dumps({**payload, "rows": rows}, indent=2) + "\n", attrs
+
+
+def _region_resource(chrom, start, end, ctx):
+    from .reference import Sequence, chromosome
+    contig = chromosome("GRCh38", chrom)
+    if not (start <= end <= contig.length and end - start + 1 <= min(CONFIG.max_region_bp, 10_000)):
+        raise ResourceNotFound("invalid or oversized reference interval")
+    bases = Sequence(contig, online=False).read(start - 1, end)
+    attrs = {"assembly": contig.assembly}
+    # A packaged window may have supplied the bases even if a different contig was installed.
+    source = ctx.data_versions.get("datasets", {}).get("reference:GRCh38")
+    if source:
+        attrs["release"] = source["release"]
+    return "text/x-fasta", f">{contig.accession}:{start}-{end}:1\n{bases}\n", attrs
+
+
+def read_dynamic_resource(uri, ctx):
+    """Match exactly the templates advertised to mcpfs. Never interpret path escapes."""
+    if policy.current().mode != "offline" or policy.current().project_bound or CONFIG.l0_snapshot:
+        raise ValueError("dynamic resources require an offline non-project mount")
+    if m := CLINVAR_URI.fullmatch(uri):
+        return _clinvar_resource(m[1])
+    if m := REGION_URI.fullmatch(uri):
+        return _region_resource(m[1], int(m[2]), int(m[3]), ctx)
+    if uri == "bio://about/README.md":
+        return "text/markdown", DYNAMIC_ABOUT, {}
+    if (DYNAMIC_GENE.fullmatch(uri) or uri.startswith("skill://")
+            or uri in ("bio://about/status.json", "bio://about/releases.json")):
+        mime, text = read_resource(uri, ctx)
+        return mime, text, {}
+    raise ResourceNotFound("unsupported dynamic path")
 
 
 def resource_kind(uri, project=None):
@@ -256,6 +381,7 @@ def read_resource(uri: str, ctx, project=None) -> tuple[str, str]:
         from .local import catalog
         path = catalog.current_catalog()
         if path:
+            ctx.data_versions["gene_catalog_sha256"] = path.stem
             return catalog.read_index(path, uri.removeprefix("bio://index/"))
         raise ResourceNotFound(uri)
     m = GENE_URI.match(uri)
@@ -263,6 +389,7 @@ def read_resource(uri: str, ctx, project=None) -> tuple[str, str]:
         from .local import catalog
         path = catalog.current_catalog()
         if path:
+            ctx.data_versions["gene_catalog_sha256"] = path.stem
             return catalog.read(path, *m.groups())
         d = gene_dossier(m.group(1))
         prov = ctx.provenance()

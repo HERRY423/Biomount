@@ -7,3 +7,9 @@ hash-verified skills (``cat /mnt/bio/skills/variant-annotation/SKILL.md``).
 """
 
 __version__ = "0.3.0.dev0"
+
+
+def session(*, out=None, observed=None, trace=None):
+    """Scope local artifact capture, optionally with a VFS observation journal."""
+    from .capture import session as scoped_session
+    return scoped_session(out=out, observed=observed, trace=trace)

@@ -113,8 +113,22 @@ def _validate(term):
         raise ValueError("invalid comparison value or empty membership list")
 
 
+def _invalid_number(_):
+    raise ValueError("non-finite number in claim rules")
+
+
+def _decode(raw):
+    try:
+        return json.loads(raw, object_pairs_hook=_unique, parse_float=parse_float, parse_constant=_invalid_number)
+    except RecursionError as exc:
+        raise ValueError("excessive rules nesting") from exc
+
+
 def parse(raw):
-    spec = json.loads(raw, object_pairs_hook=_unique, parse_float=parse_float)
+    return _validated(_decode(raw))
+
+
+def _validated(spec):
     if (not isinstance(spec, dict) or set(spec) != {"format", "claims"} or spec["format"] != FORMAT
             or not isinstance(spec["claims"], list) or not spec["claims"]):
         raise ValueError(f"expected {FORMAT} with a nonempty claims array")
@@ -186,13 +200,16 @@ def _counted(record, stratum):
 def _frequency_guard(data, term):
     stratum = term["stratum"]
     counts = data["combined" if stratum == "joint" else stratum]
+    if data.get("found") is False:
+        return "inconsistent_frequency"
+    if not VALID[AF](counts.get("af")) or not math.isclose(counts["af"], counts["ac"] / counts["an"], rel_tol=1e-6):
+        return "inconsistent_frequency"
+    if "template" not in term:
+        return None
     if data.get("dataset") != term["dataset"]:
         return "dataset_mismatch"
     if counts["an"] < term["min_an"]:
         return "insufficient_allele_number"
-    if (not VALID[AF](counts.get("af"))
-            or not math.isclose(counts["af"], counts["ac"] / counts["an"], rel_tol=1e-6)):
-        return "inconsistent_frequency"
     if counts.get("filters") != []:
         return "missing_or_failed_filters"
     return None
@@ -321,7 +338,7 @@ class _Comparison:
             if not VALID[field](actual):
                 return {**proof, "reason": "invalid_value"}
             proof[side] = {"actual": actual, "pointer": pointers[side], "receipt": receipt}
-            if "template" in term:
+            if field == AF:
                 data, key = self.reads[side].measure(targets[side][0], "/population_frequency", claim)
                 proof[side]["context_receipt"] = key
                 reason = _frequency_guard(data, term)
@@ -407,7 +424,7 @@ def options(parser):
     source.add_argument("--baseline", type=Path, help="verified baseline snapshot")
     source.add_argument("--workspace", type=Path, help="replay a frozen comparison or impact event workspace")
     parser.add_argument("--current", type=Path, help="current snapshot, required with --baseline")
-    parser.add_argument("--rules", type=Path, required=True, help="local biomount.claim.v2 JSON")
+    parser.add_argument("--rules", type=Path, required=True, help="local biomount.claim.v2 or biomount.claim.v3 JSON")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--out", type=Path, help="new private directory for proofs and read sets")
     target.add_argument("--verify", type=Path, help="replay and compare all files of a previous evaluation")
@@ -415,11 +432,46 @@ def options(parser):
     parser.add_argument("--fail-on", choices=("any", *STATUSES[1:]), help="exit 1 on the selected result")
 
 
-def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on):
+def publish(files, out, verify):
+    """Replay every byte or stage a new local artifact without replacing an existing study."""
+    if verify:
+        root = verify.resolve()
+        if {p.name for p in root.iterdir()} != set(files):
+            raise ValueError("unexpected proof file set")
+        for name, data in files.items():
+            path = safe_path(root, name)
+            if not path.is_file() or path.stat().st_size != len(data) or path.read_bytes() != data:
+                raise ValueError("proof files or read receipts differ from replay")
+    else:
+        dest = out.resolve()
+        _safe_output(dest)
+        if out.is_symlink() or dest.exists() or advisory_store._root() in (dest, *dest.parents):
+            raise ValueError("choose a new private output directory outside the public feed store")
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            folder = Path(tmp) / "evaluation"
+            folder.mkdir(mode=0o700)
+            for filename, data in files.items():
+                _atomic(folder / filename, data)
+            folder.rename(dest)
+
+
+def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, require_v3=False):
     if bool(current) != bool(baseline):
         raise ValueError("use --baseline with --current, or --workspace alone")
     with policy.mount("offline"):
-        spec = parse(rules.read_bytes())
+        from . import claim_v3
+        if require_v3 and rules.stat().st_size > claim_v3.MAX_BYTES:
+            raise ValueError("claim graph exceeds 4 MiB")
+        raw = rules.read_bytes()
+        spec = _decode(raw)
+        if require_v3 or (isinstance(spec, dict) and spec.get("format") == claim_v3.FORMAT):
+            if len(raw) > claim_v3.MAX_BYTES:
+                raise ValueError("claim graph exceeds 4 MiB")
+            evaluator = claim_v3.evaluate
+        else:
+            _validated(spec)
+            evaluator = evaluate
         if workspace:
             view = Workspace(workspace)
             report = view.verify(replay=True)
@@ -427,26 +479,10 @@ def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on):
         else:
             snaps = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
             report = drift.compare(**snaps)
-        result, files = evaluate(snaps, report, spec)
+        result, files = evaluator(snaps, report, spec)
         if expect is not None and result["evaluation_id"] != expect:
             raise ValueError("claim evaluation differs from expected digest")
-        if verify:
-            root = verify.resolve()
-            if ({p.name for p in root.iterdir()} != set(files)
-                    or any(safe_path(root, k).read_bytes() != data for k, data in files.items())):
-                raise ValueError("claim results or read receipts differ from replay")
-        else:
-            dest = out.resolve()
-            _safe_output(dest)
-            if out.is_symlink() or dest.exists() or advisory_store._root() in (dest, *dest.parents):
-                raise ValueError("choose a new private output directory outside the public feed store")
-            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-                folder = Path(tmp) / "evaluation"
-                folder.mkdir(mode=0o700)
-                for filename, data in files.items():
-                    _atomic(folder / filename, data)
-                folder.rename(dest)
+        publish(files, out, verify)
     print(json.dumps(result, indent=2))
     counts = result["summary"]
     return int(any(counts[k] for k in STATUSES[1:]) if fail_on == "any" else bool(counts.get(fail_on)))

@@ -3,7 +3,9 @@
 import argparse
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
+import zlib
 
 from . import advisory, advisory_store as store, attest, execution, impact, policy, review
 from .advisory_audit import Index
@@ -55,6 +57,8 @@ def _write(out, result, *, draft_stream=None):
             "| 本地基线 | 匹配 | 待复核 | 未覆盖字段 | 范围外记录 | 未解析依赖 | 相关结论 | 步骤 | 产物 |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
+        if "demo" in result:
+            lines[2:2] = ["**仅为内置历史演示。未经发布方签名，不可用于真实项目。**", ""]
         rows = []
         for report in reports:
             if report.get("error"):
@@ -81,6 +85,8 @@ def _write(out, result, *, draft_stream=None):
                 + " |"
             )
             rows.extend({"baseline": report["baseline"], **f} for f in report["findings"])
+        if "demo" in result or "normalization" in result:
+            _atomic(staged / "SUMMARY.txt", (_brief(result) + "\n").encode())
         selected = [r for r in rows if r["claims"] or r["steps"]]
         if selected:
             lines += [
@@ -139,17 +145,90 @@ def _summary(result):
             "subscriptions": len(result["reports"]),
             "matches": sum(r["summary"]["matches"] for r in result["reports"] if "summary" in r),
         }
-    return {k: result[k] for k in ("audit_id", "feed_id", "summary")}
+    return {k: result[k] for k in ("audit_id", "feed_id", "summary", "demo", "normalization") if k in result}
+
+
+def _brief(result):
+    """Never echo a private filename, row, variant, revision or annotation to the terminal."""
+    lines = ["Biomount | Offline evidence check"]
+    if "demo" in result:
+        lines += [result["demo"]["notice"], result["demo"]["source"] + " | " + result["demo"]["trust"],
+                  result["demo"]["coverage"]]
+        for item in result["findings"]:
+            lines.append(f"{' -> '.join(item['versions'])}  {item['field']}  {item['before']} -> {item['after']}")
+    if result.get("input_kind") in ("vcf", "manuscript"):
+        lines.append("Identifier leads require review. They do not establish a change to your study.")
+    if result.get("input_kind") == "manuscript" and result.get("dependencies_sha256"):
+        lines.append(f"Linked for review | {result['summary']['claims']} claims | {result['summary']['outputs']} outputs")
+    if "normalization" in result:
+        info = result["normalization"]
+        lines.append(f"{info['assembly']} | {info['records']} VCF rows | {info['provided_identifiers']} annotated | "
+                     f"{info['normalized']} normalized locally | {info['clinvar_links']} ClinVar links")
+        if info["clinvar_index_missing"] or info["clinvar_unmapped"]:
+            lines.append(f"ClinVar lookup gaps | {info['clinvar_index_missing']} without local index | "
+                         f"{info['clinvar_unmapped']} without a local mapping")
+        if info["failures"]:
+            lines.append("Unresolved rows | " + " | ".join(f"{k} {n}" for k, n in sorted(info["failures"].items())))
+    reports = result.get("reports", [result])
+    if "failed" in result:
+        lines.append(f"Subscriptions checked: {len(reports)} | verification failures: {result['failed']}")
+    totals = {k: sum(r["summary"][k] for r in reports if "summary" in r)
+              for k in ("matches", "review", "uncovered", "unassessed_records", "unresolved_dependencies")}
+    lines.extend([f"{totals['matches']} matches | {totals['review']} review leads | "
+                  f"{totals['uncovered']} uncovered | {totals['unassessed_records']} unassessed records | "
+                  f"{totals['unresolved_dependencies']} unresolved dependencies",
+                  "Coverage gaps are not evidence of no change.", "Feed ID: " + result["feed_id"]])
+    return "\n".join(lines)
 
 
 def _run_audit(args):
-    index = Index(store.load(args.stream, args.revision, args.expect))
+    from . import watch_demo
+    if args.demo:
+        return watch_demo.run()
+    if args.stream is None:
+        streams = store.catalog()["streams"]
+        if not streams:
+            raise ValueError("no installed feed. Install a trusted feed with biomount advisory install, "
+                             "or run bm watch --demo without private input")
+        if len(streams) != 1:
+            raise ValueError("multiple installed feeds. Choose --stream NAME using biomount advisory list")
+        args.stream = next(iter(streams))
+    entry = store.resolve(args.stream, args.revision if args.revision is not None else "latest")
+    trust = entry.get("trust") or {}
+    sigstore = trust.get("sigstore") if isinstance(trust, dict) else None
+    signed = isinstance(sigstore, dict) and all(
+        advisory.SHA.fullmatch(str(sigstore.get(k))) for k in ("bundle_sha256", "trusted_root_sha256")
+    )
+    if not isinstance(trust, dict) or not (
+        trust.get("pinned") is True or advisory.SHA.fullmatch(str(trust.get("receipt_sha256"))) or signed
+    ):
+        raise ValueError("missing verified installation record. Reinstall a trusted feed")
+    feed = store.load(args.stream, entry["feed_id"], args.expect)
+    if feed["feed_id"] == watch_demo.FEED:
+        raise ValueError("the bundled watch exercise cannot be used to audit local inputs")
+    index = Index(feed)
     if args.show_local_labels and not args.out:
         raise ValueError("--show-local-labels requires --out for private local files")
     if args.manuscript or args.vcf:
         if args.dependencies or args.read_set:
             raise ValueError("workflow dependencies require a frozen study")
-        return index.mentions(args.manuscript or args.vcf, vcf=bool(args.vcf), labels=args.show_local_labels)
+        if args.manuscript:
+            from . import watch_lock
+            bindings = watch_lock.load(args.claims, args.expect_lock) if args.claims else None
+            try:
+                return index.mentions(args.manuscript, labels=args.show_local_labels, bindings=bindings)
+            except (OSError, UnicodeError) as exc:
+                raise ValueError("cannot read local manuscript") from exc
+        try:
+            if args.assembly:
+                from . import local
+                from .watch_vcf import LocalAlleles
+                with local.pin_releases({}):
+                    resolver = LocalAlleles(args.assembly, index.sources)
+                    return index.mentions(args.vcf, vcf=True, labels=args.show_local_labels, resolver=resolver)
+            return index.mentions(args.vcf, vcf=True, labels=args.show_local_labels)
+        except (OSError, UnicodeError, EOFError, zlib.error, sqlite3.Error) as exc:
+            raise ValueError("could not read local VCF or reference data") from exc
     if (args.name or args.all) and (args.dependencies or args.read_set):
         raise ValueError("registered subscriptions already bind their own dependencies and read sets")
     if args.name:
@@ -168,54 +247,78 @@ def audit(argv):
     p = argparse.ArgumentParser(
         prog="biomount audit advisories",
         allow_abbrev=False,
-        description="Check private evidence against a verified local public stream offline.",
+        description="Check local evidence offline. Try bm watch --demo --text without installing any streams.",
     )
-    p.add_argument("--stream", required=True)
-    p.add_argument("--revision", default="latest", help="latest, ISO week or installed feed digest")
+    p.add_argument("--stream", help="installed stream, required when several are installed")
+    p.add_argument("--revision", help="latest (default), ISO week or installed feed digest")
     p.add_argument("--expect", help="independent pin of the selected feed digest")
     target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("path", nargs="?", type=Path, help="VCF, manuscript, project JSON or snapshot")
+    target.add_argument("--demo", action="store_true", help="use only the bundled public historical exercise")
     target.add_argument("--name", help="registered impact subscription")
     target.add_argument("--all", action="store_true", help="all registered impact subscriptions")
     target.add_argument("--project", type=Path, help="freeze using current local data only")
     target.add_argument("--snapshot", type=Path)
     target.add_argument("--manuscript", type=Path, help="review explicit stable identifiers in Markdown")
-    target.add_argument("--vcf", type=Path, help="review explicit stable identifiers in an annotated VCF")
+    target.add_argument("--vcf", type=Path, help="review stable IDs in VCF or VCF.gz")
+    p.add_argument("--claims", type=Path, help="local manuscript lock made with bm claim lock")
+    p.add_argument("--expect-lock", help="independent pin of the canonical manuscript lock ID")
+    p.add_argument("--assembly", choices=["GRCh37", "GRCh38"],
+                   help="also normalize unannotated small VCF alleles using only local reference bases")
+    p.add_argument("--text", action="store_true", help="print a short English summary instead of JSON")
     p.add_argument("--dependencies", type=Path)
     p.add_argument("--read-set", type=Path)
     p.add_argument("--out", type=Path)
     p.add_argument("--show-local-labels", action="store_true", help="include private names only in --out")
     p.add_argument("--draft", action="store_true", help="prepare a local draft for human review in --out")
     p.add_argument("--fail-on", choices=["matches", "review", "incomplete", "any"])
-    path = Path(argv[0])
-    if argv[0] == "advisories":
-        argv = argv[1:]
-    else:
+    args = p.parse_args(argv[1:] if argv[:1] == ["advisories"] else argv)
+    if args.path:
+        path = args.path
         if path.is_dir():
-            option = "--snapshot"
+            args.snapshot = path
         elif path.name.lower().endswith((".vcf", ".vcf.gz")):
-            option = "--vcf"
+            args.vcf = path
         elif path.name.lower().endswith((".md", ".markdown", ".txt")):
-            option = "--manuscript"
+            args.manuscript = path
         elif path.suffix.lower() == ".json":
-            option = "--project"
+            args.project = path
         else:
-            p.error("expected a snapshot, project JSON, annotated VCF or manuscript")
-        argv = [option, *argv]
-    args = p.parse_args(argv)
+            p.error("expected a snapshot, project JSON, VCF or manuscript")
+    if args.claims and not args.manuscript:
+        p.error("--claims requires a manuscript")
+    if args.expect_lock and not args.claims:
+        p.error("--expect-lock requires --claims")
+    if args.assembly and not args.vcf:
+        p.error("--assembly requires a VCF")
+    if args.demo and (args.stream is not None or args.revision is not None or args.expect is not None
+                      or args.dependencies or args.read_set or args.show_local_labels or args.draft):
+        p.error("--demo uses only the bundled public exercise")
     if args.draft and not args.out:
         p.error("--draft requires --out")
     with policy.mount("offline"):
         result = _run_audit(args)
         if args.out:
             _write(args.out, result, draft_stream=args.stream if args.draft else None)
-    print(json.dumps(_summary(result) if args.out else result, indent=2))
+    if args.text:
+        print(_brief(result))
+    else:
+        print(json.dumps(_summary(result) if args.out else result, indent=2))
     if result.get("failed"):
         return 2
+    reports = result.get("reports", [result])
+    if args.fail_on in ("incomplete", "any"):
+        if any(f["reason"] == "coverage_gap" for report in reports for f in report["findings"]):
+            return 1
+        # A mixed-source feed may cover a VRS while the corresponding ClinVar
+        # lookup is still unresolved. Preserve that gap in the exit status.
+        if any(result.get("normalization", {}).get(k) for k in ("clinvar_unmapped", "clinvar_index_missing")):
+            return 1
     incomplete = ("uncovered", "unassessed_records", "unresolved_dependencies")
     checks = {"incomplete": incomplete, "any": ("matches", "review", *incomplete)}.get(
         args.fail_on, (args.fail_on,)
     )
-    return int(any(r["summary"].get(k) for r in result.get("reports", [result]) for k in checks))
+    return int(any(r["summary"].get(k) for r in reports for k in checks))
 
 
 def command(argv):

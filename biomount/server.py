@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import sys
 import threading
+from contextlib import contextmanager
 from contextvars import copy_context
+from time import monotonic
 
 from . import policy, tool_views
 import traceback
@@ -21,11 +23,12 @@ from . import __version__
 from .config import CONFIG
 from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentials, start_call
 from .resources import (
+    DYNAMIC_TEMPLATES,
     TEMPLATES,
     ResourceNotFound,
     change_token, list_resources, resource_kind, resource_page, subscribable, ttl_ms,
     list_skills,
-    read_resource,
+    read_dynamic_resource, read_resource, resource_metadata,
 )
 from .tools import TOOLS, Text, ToolInputError
 
@@ -222,12 +225,22 @@ class Subscriptions:
             self.thread.join()
 
 
-def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None, subscriptions=None) -> dict:
+def _check_dynamic(snapshot, project, live=False):
+    if (snapshot is not None or project is not None or live or policy.current().project_bound
+            or policy.current().mode != "offline" or CONFIG.l0_snapshot):
+        raise ValueError("--dynamic requires offline mode without --live, a project, snapshot or workspace")
+
+
+def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None, subscriptions=None,
+           dynamic=False) -> dict:
+    if dynamic:
+        _check_dynamic(snapshot, project)
     with policy.mount(project=project):
-        return _handle(method, params, client_version, snapshot, project, subscriptions)
+        return _handle(method, params, client_version, snapshot, project, subscriptions, dynamic)
 
 
-def _handle(method, params, client_version, snapshot, project, subscriptions):
+def _handle(method, params, client_version, snapshot, project, subscriptions, dynamic):
+    compiler = getattr(snapshot, "report_compiler", None)
     if method == "initialize":
         requested = params.get("protocolVersion")
         version = requested if requested in SUPPORTED else SUPPORTED[0]
@@ -235,6 +248,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
         instructions = INSTRUCTIONS
         if snapshot:
             instructions = f"Frozen evidence {snapshot.id}. Read {snapshot.prefix}{snapshot.entrypoint} for the evidence index."
+            if compiler:
+                instructions += " Use verify_report with the operator's fixed claim IDs for grounded fields only."
         elif CONFIG.restricted:
             instructions = (f"{policy.current().mode} mount. BIOMOUNT_LOCAL_MISS means missing local coverage. "
                             "BIOMOUNT_POLICY_DENIED means this mount forbids the request.")
@@ -243,8 +258,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
         return {
             "protocolVersion": version,
             "capabilities": {
-                **({"tools": {"listChanged": False}} if not snapshot else {}),
-                "resources": {"listChanged": False, "subscribe": not bool(snapshot)},
+                **({"tools": {"listChanged": False}} if not snapshot or compiler else {}),
+                "resources": {"listChanged": False, "subscribe": not (snapshot or dynamic)},
                 # mcpfs indexes settings["directoryRead"] directly and panics if the key is absent.
                 "extensions": {SKILLS_EXT: {"directoryRead": False}},
             },
@@ -254,6 +269,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
     if method == "ping":
         return {}
     if method == "tools/list":
+        if compiler:
+            return {"tools": [compiler.tool_schema()]}
         if snapshot:
             return {"tools": []}
         # Keep discovery pages bounded. Put the selected project's expression tools first.
@@ -267,29 +284,45 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
                           if ("study" in t.properties or "section" in t.properties) == expression_page],
                 **({"nextCursor": following} if cursor is None else {})}
     if method == "tools/call":
+        if compiler:
+            if params.get("name") != "verify_report":
+                raise RpcError(-32601, "unknown workspace tool")
+            return compiler.call(params.get("arguments"))
         if snapshot:
             raise RpcError(-32601, "offline snapshot provides resources only")
         return _call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project)
     if method == "resources/list":
-        if not project and (not snapshot or getattr(snapshot, "has_review", False)):
-            try:
-                page = snapshot.resource_page if snapshot else resource_page
-                return page(params.get("cursor"))
-            except ValueError as exc:
-                raise RpcError(-32602, str(exc)) from None
-        return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
+        try:
+            if snapshot and getattr(snapshot, "has_review", False):
+                return snapshot.resource_page(params.get("cursor"))
+            if snapshot or project:
+                return {"resources": snapshot.list_resources() if snapshot else list_resources(project)}
+            return resource_page(params.get("cursor"), dynamic=dynamic)
+        except ValueError as exc:
+            raise RpcError(-32602, str(exc)) from None
     if method == "resources/templates/list":
-        return {"resourceTemplates": [] if snapshot or project else TEMPLATES}
+        return {"resourceTemplates": DYNAMIC_TEMPLATES if dynamic else [] if snapshot or project else TEMPLATES}
     if method in ("resources/subscribe", "resources/unsubscribe"):
-        if snapshot or subscriptions is None:
+        if snapshot or dynamic or subscriptions is None:
             raise RpcError(-32601, "resource subscriptions unavailable on this transport")
         return subscriptions.change(params.get("uri"), method == "resources/subscribe")
     if method == "resources/read":
         uri = params.get("uri", "")
+        if not isinstance(uri, str):
+            raise RpcError(-32602, "expected a resource URI")
         try:
             if snapshot:
-                return {**snapshot.mcp_contents(uri), "ttlMs": ttl_ms("immutable")}
-            mime, text = read_resource(uri, start_call(CONFIG.deadline_s), project)
+                attrs = resource_metadata(uri, snapshot=snapshot)
+                return {**snapshot.mcp_contents(uri), "ttlMs": ttl_ms("immutable"), "_meta": {"biomount": attrs}}
+            ctx = start_call(CONFIG.deadline_s)
+            details = {}
+            if dynamic:
+                mime, text, details = read_dynamic_resource(uri, ctx)
+            else:
+                mime, text = read_resource(uri, ctx, project)
+            attrs = resource_metadata(uri, project=project, catalog_digest=ctx.data_versions.get("gene_catalog_sha256"),
+                                      assembly=ctx.data_versions.get("reference_assembly"))
+            attrs.update(details)
         except ResourceNotFound as exc:
             raise RpcError(-32002, f"resource not found: {exc}") from None
         except policy.PolicyDenied as exc:
@@ -304,7 +337,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
             raise RpcError(-32603, f"upstream error: {exc}") from None
         except (OSError, ValueError) as exc:
             raise RpcError(-32603, str(exc)) from None
-        return {"contents": [{"uri": uri, "mimeType": mime, "text": text}], "ttlMs": ttl_ms(resource_kind(uri, project))}
+        return {"contents": [{"uri": uri, "mimeType": mime, "text": text}],
+                "_meta": {"biomount": attrs}, "ttlMs": ttl_ms(resource_kind(uri, project))}
     if method == "skills/list":
         return {"skills": snapshot.manifest["skills"] if snapshot else list_skills()}
     raise RpcError(-32601, f"method not found: {method}")
@@ -313,29 +347,95 @@ def _handle(method, params, client_version, snapshot, project, subscriptions):
 # ------------------------------------------------------------------ transport
 
 
-def serve_stdio(*, snapshot=None, project=None, live=False) -> None:
+class _Progress:
+    """One timer per stdio session. Elapsed ticks never extend the server deadline."""
+
+    def __init__(self, send, interval=1.0):
+        self.send, self.interval = send, interval
+        self.active = {}
+        self.changed = threading.Condition()
+        self.closed = False
+        self.thread = None
+
+    @contextmanager
+    def track(self, req):
+        params = req.get("params")
+        meta = params.get("_meta") if isinstance(params, dict) else None
+        token = meta.get("progressToken") if isinstance(meta, dict) else None
+        if req.get("method") not in ("resources/read", "tools/call") or not (
+                (type(token) is int and abs(token) < 2**53) or
+                (isinstance(token, str) and 0 < len(token) <= 256 and token.isprintable())):
+            yield
+            return
+        key = object()
+        with self.changed:
+            first = not self.active
+            self.active[key] = token, monotonic() + self.interval, 0
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, name="biomount-progress", daemon=True)
+                self.thread.start()
+            elif first:
+                self.changed.notify()
+        try:
+            yield
+        finally:
+            # Serialize removal with send. No ticks can follow the final response.
+            with self.changed:
+                del self.active[key]
+
+    def _run(self):
+        with self.changed:
+            while not self.closed:
+                if not self.active:
+                    self.changed.wait()
+                    continue
+                delay = min(t for _, t, _ in self.active.values()) - monotonic()
+                if delay > 0:
+                    self.changed.wait(delay)
+                    continue
+                now = monotonic()
+                for key, (token, due, n) in self.active.items():
+                    if now >= due:
+                        self.active[key] = token, now + self.interval, n + 1
+                        try:
+                            self.send({"jsonrpc": "2.0", "method": "notifications/progress",
+                                       "params": {"progressToken": token, "progress": n + 1, "message": "Processing"}})
+                        except (OSError, ValueError):
+                            return
+
+    def close(self):
+        with self.changed:
+            self.closed = True
+            self.changed.notify()
+        if self.thread:
+            self.thread.join()
+
+
+def serve_stdio(*, snapshot=None, project=None, live=False, dynamic=False) -> None:
     from . import advisory_store
     from .local import catalog, pin_sources
     from contextlib import nullcontext
+    if dynamic:
+        _check_dynamic(snapshot, project, live)
     if snapshot and live:
         raise ValueError("--live cannot follow updates on a snapshot or workspace")
     sources = nullcontext()
     if not snapshot:
         sources = catalog.pin(follow_updates=True) if live else pin_sources(("GRCh37", "GRCh38"))
-    feeds = nullcontext() if snapshot or project or live else advisory_store.pin()
+    feeds = nullcontext() if snapshot or project or live or dynamic else advisory_store.pin()
     with policy.mount(project=project), sources, feeds:
-        _serve(snapshot, project)
+        _serve(snapshot, project, dynamic)
 
 
-def _serve(snapshot, project):
+def _serve(snapshot, project, dynamic):
     from .local import vep
     startup = None
-    if not snapshot and (project is None or project.variants):
+    if not snapshot and not dynamic and (project is None or project.variants):
         assemblies = (project.assembly,) if project else ("GRCh37", "GRCh38")
         startup = threading.Thread(target=copy_context().run, args=(vep.prewarm, assemblies),
                                    name="biomount-vep-prewarm", daemon=True)
         startup.start()
-    if CONFIG.restricted and not snapshot:
+    if CONFIG.restricted and not snapshot and not dynamic:
         from .local_knowledge import prepare
         prepare()
     for stream in (sys.stdin, sys.stdout):
@@ -356,12 +456,14 @@ def _serve(snapshot, project):
             stdout.flush()
 
     subscriptions = Subscriptions(project, send)
+    progress = _Progress(send)
 
     def work(req: dict) -> None:
         reply = {"jsonrpc": "2.0", "id": req["id"]}
         try:
-            reply["result"] = handle(req.get("method", ""), req.get("params") or {}, client_version,
-                                     snapshot=snapshot, project=project, subscriptions=subscriptions)
+            with progress.track(req):
+                reply["result"] = handle(req.get("method", ""), req.get("params") or {}, client_version,
+                                         snapshot=snapshot, project=project, subscriptions=subscriptions, dynamic=dynamic)
         except RpcError as exc:
             reply["error"] = {"code": exc.code, "message": redact_credentials(str(exc))}
             if exc.data is not None:
@@ -411,6 +513,7 @@ def _serve(snapshot, project):
         subscriptions.close()
         slow_pool.shutdown(wait=True)
         pool.shutdown(wait=True)
+        progress.close()
         if startup:
             startup.join()
         if not snapshot:

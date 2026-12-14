@@ -2,7 +2,6 @@
 
 from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
-from contextvars import ContextVar
 import hashlib
 import json
 import re
@@ -11,6 +10,7 @@ import sqlite3
 from . import PATHWAY_DATASETS, _release, load, release_selection, verify
 from .projections import _text
 from .. import execution
+from ..config import runtime_pin
 from ..projects import json_bytes
 from ..sources import UNIPROT_ACC
 
@@ -20,7 +20,7 @@ CODE = re.compile("[A-Z]{2,6}")
 COLUMNS = ["source", "pathway", "accession", "evidence", "qualifier", "gene_ids", "status"]
 VIEWS = {"pathways.gmt": "text/plain", "members.tsv": "text/tab-separated-values", "recipe.json": "application/json"}
 ISSUES = {"mapping-issues.tsv": "text/tab-separated-values"}
-_candidate = ContextVar("biomount_pathway_candidate", default=False)
+_candidate = runtime_pin("biomount_pathway_candidate", default=False)
 
 
 class Unresolved(ValueError):

@@ -1,0 +1,350 @@
+{
+  "date": "2026-12-14",
+  "host": "Linux x86_64, Python 3.12.14, Rust 1.100.1, 4 CPU quota",
+  "mcpfs_upstream": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
+  "control": {
+    "task": "offline gene_lookup HBB",
+    "profile": "release",
+    "latency_unit": "ms",
+    "runs": [
+      {
+        "load": "concurrent builds and tests",
+        "socket": {
+          "n": 31,
+          "median_ms": 1.075,
+          "p95_ms": 2.631
+        },
+        "invoke": {
+          "n": 31,
+          "median_ms": 5.635,
+          "p95_ms": 7.37
+        },
+        "python_cli": {
+          "n": 11,
+          "median_ms": 216.861,
+          "p95_ms": 385.005
+        },
+        "progress_s": 5.594,
+        "fast_fail_s": 4.02
+      },
+      {
+        "load": "concurrent builds and tests",
+        "socket": {
+          "n": 31,
+          "median_ms": 2.395,
+          "p95_ms": 173.858
+        },
+        "invoke": {
+          "n": 31,
+          "median_ms": 48.998,
+          "p95_ms": 223.793
+        },
+        "python_cli": {
+          "n": 11,
+          "median_ms": 464.014,
+          "p95_ms": 708.73
+        },
+        "progress_s": 5.535,
+        "fast_fail_s": 4.015
+      },
+      {
+        "load": "concurrent builds and tests",
+        "socket": {
+          "n": 31,
+          "median_ms": 1.113,
+          "p95_ms": 15.258
+        },
+        "invoke": {
+          "n": 31,
+          "median_ms": 6.201,
+          "p95_ms": 25.932
+        },
+        "python_cli": {
+          "n": 11,
+          "median_ms": 215.585,
+          "p95_ms": 330.779
+        },
+        "progress_s": 5.523,
+        "fast_fail_s": 4.017
+      },
+      {
+        "load": "after builds and tests",
+        "socket": {
+          "n": 31,
+          "median_ms": 0.741,
+          "p95_ms": 1.17
+        },
+        "invoke": {
+          "n": 31,
+          "median_ms": 4.984,
+          "p95_ms": 7.194
+        },
+        "python_cli": {
+          "n": 11,
+          "median_ms": 179.495,
+          "p95_ms": 298.417
+        },
+        "progress_s": 5.52,
+        "fast_fail_s": 4.013
+      }
+    ]
+  },
+  "limits_s": {
+    "probe": "progressing read, progressing tool, tool cut off by total deadline",
+    "idle": 1.8,
+    "total": 6.6,
+    "measured": {
+      "read": 5.401725037,
+      "tool": 2.406404099,
+      "total": 6.601406394
+    }
+  },
+  "lookup": {
+    "genes": 20000,
+    "pairs": 6,
+    "medians": {
+      "static": {
+        "connect_ms": 1626.5951575,
+        "first_read_ms": 14.168422
+      },
+      "dynamic": {
+        "connect_ms": 344.39905799999997,
+        "first_read_ms": 2.5914935
+      }
+    },
+    "runs": [
+      {
+        "pair": 0,
+        "mode": "static",
+        "connect_ms": 1692.226817,
+        "debug_assertions": false,
+        "first_read_ms": 14.603809,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 0,
+        "mode": "dynamic",
+        "connect_ms": 310.253919,
+        "debug_assertions": false,
+        "first_read_ms": 2.033519,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 1,
+        "mode": "dynamic",
+        "connect_ms": 319.433944,
+        "debug_assertions": false,
+        "first_read_ms": 3.565827,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 1,
+        "mode": "static",
+        "connect_ms": 1584.165989,
+        "debug_assertions": false,
+        "first_read_ms": 6.242705,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 2,
+        "mode": "static",
+        "connect_ms": 1627.789013,
+        "debug_assertions": false,
+        "first_read_ms": 4.273589,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 2,
+        "mode": "dynamic",
+        "connect_ms": 369.364172,
+        "debug_assertions": false,
+        "first_read_ms": 5.071299,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 3,
+        "mode": "dynamic",
+        "connect_ms": 374.620171,
+        "debug_assertions": false,
+        "first_read_ms": 1.928318,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 3,
+        "mode": "static",
+        "connect_ms": 1625.401302,
+        "debug_assertions": false,
+        "first_read_ms": 13.733035,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 4,
+        "mode": "static",
+        "connect_ms": 1652.380844,
+        "debug_assertions": false,
+        "first_read_ms": 43.143877999999994,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 4,
+        "mode": "dynamic",
+        "connect_ms": 426.428433,
+        "debug_assertions": false,
+        "first_read_ms": 3.1494679999999997,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 5,
+        "mode": "dynamic",
+        "connect_ms": 261.699124,
+        "debug_assertions": false,
+        "first_read_ms": 2.004971,
+        "listed_symbols": 0,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      },
+      {
+        "pair": 5,
+        "mode": "static",
+        "connect_ms": 1522.7966579999998,
+        "debug_assertions": false,
+        "first_read_ms": 18.621205,
+        "listed_symbols": 20000,
+        "sha256": "77564b0b96daf7da61a8efee85c90159b3c483092939f4cfafa23ac9dec23625"
+      }
+    ],
+    "kernel_mount": false,
+    "fixture": "generated HGNC-shaped TSV, fresh server each time, OS caches retained"
+  },
+  "lookup_profile": "release, Vfs::connect_with_catalog_limits including stdio discovery, first_read includes path lookup and open",
+  "vfs": {
+    "debug": [
+      {
+        "broker": {
+          "descriptors_sent": 2,
+          "projection_id": "e679bf06fa5234115156e210cfdde6ea6cbfb0e5a329015e98b04f7b6e3112a2"
+        },
+        "checked_slice_bytes": 308,
+        "connect_ms": 406.554442,
+        "corruption_rejected": true,
+        "held_open_after_forget": true,
+        "kernel_mount": false,
+        "observations": 5,
+        "payload": "Parquet",
+        "projection_bytes": 19268197,
+        "template_families": 3,
+        "xattrs": [
+          "sha256",
+          "privacy_class",
+          "assembly",
+          "release",
+          "vrs_id"
+        ]
+      },
+      {
+        "broker": {
+          "descriptors_sent": 2,
+          "projection_id": "cdbad0104bf3efddbcdf28700115c22009d3594bc14fc8649a966e0f3206d8bc"
+        },
+        "checked_slice_bytes": 1172,
+        "connect_ms": 412.230278,
+        "corruption_rejected": true,
+        "held_open_after_forget": true,
+        "kernel_mount": false,
+        "observations": 5,
+        "payload": "sparse bytes",
+        "projection_bytes": 10737418240,
+        "template_families": 3,
+        "xattrs": [
+          "sha256",
+          "privacy_class",
+          "assembly",
+          "release",
+          "vrs_id"
+        ]
+      }
+    ],
+    "release": {
+      "broker": {
+        "descriptors_sent": 2,
+        "projection_id": "8ef87bd658d29d214fe8da91d16ef9fa03a68a6708e6c8fc0317ff4492861205"
+      },
+      "checked_slice_bytes": 308,
+      "connect_ms": 368.30733399999997,
+      "corruption_rejected": true,
+      "held_open_after_forget": true,
+      "kernel_mount": false,
+      "observations": 5,
+      "payload": "synthetic bytes",
+      "projection_bytes": 16842789,
+      "template_families": 3,
+      "xattrs": [
+        "sha256",
+        "privacy_class",
+        "assembly",
+        "release",
+        "vrs_id"
+      ]
+    },
+    "snapshot_limit_bytes": 1048576,
+    "scope": "Generated records and sparse test bytes. Selected slices compared, mutations inside an affected block rejected. No disk throughput comparison."
+  },
+  "sandbox": {
+    "doctor": {
+      "action": "doctor",
+      "attested": false,
+      "checks": {
+        "backend_executable": true,
+        "kvm_api_12": false,
+        "linux_x86_64": true,
+        "memfd": true,
+        "nonroot": true,
+        "qemu_executable": false
+      },
+      "format": "biomount.sandbox.v1",
+      "status": "blocked"
+    },
+    "probe": {
+      "action": "probe",
+      "attested": false,
+      "checks": {
+        "backend_executable": true,
+        "linux_x86_64": true,
+        "nonroot": true
+      },
+      "contains_sample_data": false,
+      "features": 5637144576,
+      "format": "biomount.sandbox.v1",
+      "snapshot_id": "d0be09210d47a273f985edfd94e88e6a56a96ef8ea62b68ebbd8c1bb0be5181b",
+      "status": "vhost_features_received"
+    },
+    "guest_boot_tested": false
+  },
+  "validation": {
+    "python": {
+      "passed": 647,
+      "skipped": 5,
+      "warnings": 20
+    },
+    "mcpfs_rust": {
+      "passed": 78,
+      "ignored": 1,
+      "vhost_user_tests_included": 4
+    },
+    "kernel_fuse": {
+      "passed": false,
+      "reason": "fusermount3: mount failed: Operation not permitted",
+      "exit_code": 77
+    },
+    "wheel": "offline installation, templates, HBB snapshot probe and pip check passed"
+  }
+}

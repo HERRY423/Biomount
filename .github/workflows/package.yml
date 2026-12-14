@@ -66,6 +66,10 @@ jobs:
           python examples/public-drift/claims.py --work replay
           bm claim --baseline replay/frozen/[0-9a-f]* --current replay/drift/snapshots/[0-9a-f]* \
             --rules replay/rules.json --verify replay/evaluation
+          printf 'VCV000598618.1\n' > manuscript.md
+          lock=$(bm claim lock manuscript.md --bind review 1 VCV000598618.1 figure --out claims.lock)
+          echo "PANEL_LOCK=$(jq -er .lock_id <<< "$lock")" >> "$GITHUB_ENV"
+          echo "PANEL_FEED=$(jq -er .feed_id report/audit.json)" >> "$GITHUB_ENV"
       - name: Check the Bioconda recipe, MCP manifest and candidate entry points
         env:
           PUBLISH_VERSION: ${{ inputs.publish_version }}
@@ -96,6 +100,18 @@ jobs:
               info = json.loads(raw)["result"]["serverInfo"]
               assert info["name"] == package["identifier"] and info["version"] == package["version"], info
           PY
+          echo "$RUNNER_TEMP/smoke/bin" >> "$GITHUB_PATH"
+      - name: Check the local action with the public manuscript fixture
+        uses: ./.github/actions/biomount-watch
+        env:
+          BIOMOUNT_DATA_DIR: ${{ runner.temp }}/test/case/recipient/data
+        with:
+          path: ${{ runner.temp }}/test/manuscript.md
+          claims: ${{ runner.temp }}/test/claims.lock
+          expect-lock: ${{ env.PANEL_LOCK }}
+          stream: clinvar-replay
+          expect: ${{ env.PANEL_FEED }}
+          fail-on: incomplete
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: channel-review
@@ -107,8 +123,36 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  publish:
+  installed-wheel:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: dist/
+      - name: Install the same wheel and run the local exercise outside a checkout
+        shell: python
+        env:
+          BIOMOUNT_MODE: offline
+        run: |
+          import json, pathlib, subprocess, sys
+          wheel, = pathlib.Path("dist").glob("*.whl")
+          subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)], check=True)
+          for cli in ("bm", "biomount"):
+              result = json.loads(subprocess.check_output([cli, "watch", "--demo"], timeout=60))
+              assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
+              subprocess.run([cli, "verify", "report", "--help"], check=True, timeout=30)
+
+  publish:
+    needs: [build, installed-wheel]
     if: github.event_name == 'workflow_dispatch' && inputs.publish_version != '' && github.ref_type == 'tag' && github.ref_protected
     runs-on: ubuntu-latest
     environment: pypi

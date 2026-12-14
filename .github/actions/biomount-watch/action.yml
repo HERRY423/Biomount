@@ -1,0 +1,61 @@
+name: Biomount offline watch
+description: Check local inputs against an installed pinned feed. Requires an installed Biomount wheel.
+inputs:
+  path:
+    description: Local manuscript or VCF
+    required: true
+  stream:
+    description: Installed feed stream
+    required: true
+  expect:
+    description: Independently pinned feed ID
+    required: true
+  claims:
+    description: Local manuscript lock, required for a manuscript
+    required: false
+    default: ''
+  expect-lock:
+    description: Trusted manuscript lock ID, required with claims
+    required: false
+    default: ''
+  assembly:
+    description: Local VCF reference assembly, GRCh37 or GRCh38
+    required: false
+    default: ''
+  fail-on:
+    description: Fail on review, matches, incomplete or any
+    required: false
+    default: any
+runs:
+  using: composite
+  steps:
+    - name: Check locally and print aggregate counts only
+      shell: python
+      env:
+        BM_PATH: ${{ inputs.path }}
+        BM_STREAM: ${{ inputs.stream }}
+        BM_EXPECT: ${{ inputs.expect }}
+        BM_CLAIMS: ${{ inputs.claims }}
+        BM_LOCK_ID: ${{ inputs.expect-lock }}
+        BM_ASSEMBLY: ${{ inputs.assembly }}
+        BM_GATE: ${{ inputs.fail-on }}
+      run: |
+        import os, re, subprocess, sys
+        env = os.environ
+        path, feed = env["BM_PATH"], env["BM_EXPECT"]
+        lock, pin = env["BM_CLAIMS"], env["BM_LOCK_ID"]
+        assembly = env["BM_ASSEMBLY"]
+        if not (path and env["BM_STREAM"] and re.fullmatch("[0-9a-f]{64}", feed)):
+            raise SystemExit("A local input, stream and pinned feed ID are required")
+        args = [sys.executable, "-I", "-m", "biomount.brief_cli", "--mode", "offline", "watch", "--text",
+                "--stream=" + env["BM_STREAM"], "--revision=" + feed, "--expect=" + feed, "--fail-on=" + env["BM_GATE"]]
+        if assembly and not (lock or pin):
+            args.extend(["--vcf=" + path, "--assembly=" + assembly])
+        elif lock and re.fullmatch("[0-9a-f]{64}", pin) and not assembly:
+            args.extend(["--manuscript=" + path, "--claims=" + lock, "--expect-lock=" + pin])
+        else:
+            raise SystemExit("Provide a VCF assembly or a manuscript lock and its trusted ID")
+        proc = subprocess.run(args, stderr=subprocess.PIPE)
+        if proc.returncode not in (0, 1) or proc.stderr:
+            raise SystemExit("Local watch failed. Check the installation, trusted inputs and pins privately")
+        raise SystemExit(proc.returncode)

@@ -1,0 +1,17 @@
+{
+  "format": "biomount.claim.v3",
+  "nodes": {
+    "low": {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.review_status", "op": "<", "value": 2},
+    "vus": {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.classification", "op": "==", "value": "VUS"},
+    "missing": {"record": "gene/BRAF/record.json", "field": "criterion.PP3"},
+    "both": {"all": ["low", "vus"]},
+    "two-or-more": {"not": "low"},
+    "partial": {"any": ["vus", "missing"]}
+  },
+  "claims": [
+    {"id": "same-review-band", "root": "both"},
+    {"id": "still-uncertain", "root": "vus"},
+    {"id": "review-threshold", "root": "two-or-more"},
+    {"id": "evidence-gap", "root": "partial"}
+  ]
+}

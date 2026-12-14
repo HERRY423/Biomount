@@ -24,6 +24,26 @@ jobs:
         run: |
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
             "$(command -v python)" examples/public-drift/claims.py --work "$RUNNER_TEMP/claim-replay"
+      - name: Replay a registered project with two rules and a missing-row control
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" examples/public-drift/demo.py --work "$RUNNER_TEMP/decision-study" --decisions
+      - name: Compare all public slots and check refusal controls
+        run: |
+          case_dir="$RUNNER_TEMP/claim-replay"
+          report="$case_dir/evaluation/claims.json"
+          sources=(--baseline "$case_dir/frozen/$(jq -er .snapshots.baseline "$report")"
+                   --current "$case_dir/drift/snapshots/$(jq -er .snapshots.current "$report")"
+                   --rules "$case_dir/rules.json")
+          offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs
+                   "$(command -v python)")
+          "${offline[@]}" -m benchmarks.grounded_reports "${sources[@]}" --out "$case_dir/grounded"
+          "${offline[@]}" -m biomount verify report "${sources[@]}" --verify "$case_dir/grounded"
+      - name: Check anchored values, three-valued migration and offline review
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            "$(command -v python)" examples/pillars/demo.py --public-case "$RUNNER_TEMP/claim-replay" \
+              --work "$RUNNER_TEMP/pillars"
       - name: Build and test the native dependency index without downloading crates
         working-directory: rust/claim-engine
         run: |
@@ -80,5 +100,5 @@ jobs:
       - name: Test local releases, channel metadata, and public deltas
         run: |
           python -m pytest -q tests/test_observatory*.py tests/test_columnar.py tests/test_distribution.py tests/test_incremental.py
-          python -m pytest -q examples/clinvar-months/test_clinvar_fetch.py tests/test_clinvar_history.py
+          python -m pytest -q examples/clinvar-months/test_clinvar_fetch.py tests/test_clinvar_history.py tests/test_release_screen.py
           python examples/observatory/demo.py --work "$RUNNER_TEMP/public-inputs"

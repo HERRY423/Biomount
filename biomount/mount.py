@@ -124,9 +124,15 @@ def run(argv, prefix):
     parser.add_argument("mountpoint", type=Path, nargs="?", default=Path.home() / "bio")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--live", action="store_true", help="follow local release updates instead of pinning them at mount")
+    parser.add_argument("--dynamic", action="store_true", help="offline /bio template lookups without catalog preload")
+    parser.add_argument("--observe", action="store_true", help="record VFS operations in .session/readset.json")
+    parser.add_argument("--fast-fail-s", type=int, help="fixed MCP deadline in seconds, 1–120 (disables progress renewal)")
+    parser.add_argument("--ctl-sock", type=Path, help="single-server tool socket under a private directory")
+    parser.add_argument("--backing-socket", type=Path, help="one-shot local Parquet fd broker")
+    parser.add_argument("--backing-expect", help="trusted v2 projection ID for the local broker")
     parser.add_argument("--catalog-budget-mib", type=int, help="mount-wide mcpfs discovery budget in MiB")
     parser.add_argument("--max-nodes", type=int, help="mount-wide mcpfs projected node limit")
-    parser.add_argument("--mode", choices=policy.MODES)
+    parser.add_argument("--mode", choices=policy.MODES, action="append", default=[])
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--project", type=Path)
     select.add_argument("--snapshot", type=Path)
@@ -142,6 +148,8 @@ def run(argv, prefix):
     safety.add_argument("--govern-peers", action="store_true", help="isolate local stdio peers and audit peer requests")
     safety.add_argument("--unsafe-unmanaged-peers", action="store_true", help="allow peers outside mount policy and audit")
     opts = parser.parse_args(argv)
+    if opts.fast_fail_s is not None and not 1 <= opts.fast_fail_s <= 120:
+        raise ValueError("--fast-fail-s requires 1 to 120 seconds")
     for limit in (opts.catalog_budget_mib, opts.max_nodes):
         if limit is not None and limit <= 0:
             raise ValueError("--catalog-budget-mib and --max-nodes require positive integers")
@@ -155,8 +163,20 @@ def run(argv, prefix):
         raise ValueError("choose either a project or a snapshot")
     if opts.live and (snapshot or opts.workspace):
         raise ValueError("--live cannot follow updates on a snapshot or workspace")
+    if (opts.backing_socket is None) != (opts.backing_expect is None):
+        raise ValueError("--backing-socket and --backing-expect must be set together")
+    if opts.backing_socket and not re.fullmatch("[0-9a-f]{64}", opts.backing_expect):
+        raise ValueError("--backing-expect requires a lowercase SHA-256")
+    if any(p and not p.is_absolute() for p in (opts.backing_socket, opts.ctl_sock)):
+        raise ValueError("socket paths must be absolute")
+    if (opts.ctl_sock or opts.backing_socket or opts.dynamic) and (peers or snapshot or opts.workspace):
+        raise ValueError("socket and dynamic options require a single core and cannot extend a snapshot or workspace")
+    if (opts.dynamic or opts.backing_socket) and (project_path or opts.live or opts.resource):
+        raise ValueError("dynamic or local backing requires a standalone pinned core without extra resources")
     project = Project.load(project_path) if project_path else None
-    with policy.mount("offline" if snapshot or opts.workspace else opts.mode, project) as effective:
+    requested = max(opts.mode, key=policy.MODES.index, default=None)
+    requires_offline = snapshot or opts.workspace or opts.dynamic or opts.backing_socket
+    with policy.mount("offline" if requires_offline else requested, project) as effective:
         mode = effective.mode
     # Validate every peer before discovery, namespace probing or mountpoint creation.
     used = {"core"}
@@ -177,10 +197,34 @@ def run(argv, prefix):
     if not binary:
         raise ValueError("install mcpfs-fusefs with scripts/install_mcpfs.sh or set MCPFS_FUSEFS")
     mountpoint = opts.mountpoint.expanduser().resolve()
+    # Binding under the mountpoint would hide the control endpoint on mount.
+    for endpoint in (opts.ctl_sock, opts.backing_socket):
+        if endpoint and (endpoint == mountpoint or endpoint.parent.resolve().is_relative_to(mountpoint)):
+            raise ValueError("choose a private socket directory outside the mountpoint")
+    if opts.ctl_sock and opts.backing_socket and opts.ctl_sock.resolve() == opts.backing_socket.resolve():
+        raise ValueError("use distinct sockets for local data and tool calls")
     if mountpoint.is_mount():
         raise ValueError(f"{mountpoint} is already mounted")
     env = os.environ.copy()
+    # Each mount requires explicit opt-in, even if another mcpfs client set these.
+    for key in ("MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_OBSERVE", "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"):
+        env.pop(key, None)
+    if opts.fast_fail_s is not None:
+        fixed = str(opts.fast_fail_s * 1000)
+        env.update(MCPFS_REQUEST_IDLE_MS=fixed, MCPFS_REQUEST_MAX_MS=fixed)
+    elif not {"MCPFS_REQUEST_IDLE_MS", "MCPFS_REQUEST_MAX_MS"}.intersection(env):
+        env.update(MCPFS_REQUEST_IDLE_MS="5000", MCPFS_REQUEST_MAX_MS="30000")
+        # Give a progressing single core time to finish before the RPC ceiling.
+        if not peers:
+            env.setdefault("BIOMOUNT_DEADLINE", "25")
+    if opts.observe:
+        env["MCPFS_OBSERVE"] = "1"
+    if opts.backing_socket:
+        env.update(MCPFS_BACKING_SOCKET=str(opts.backing_socket), MCPFS_BACKING_EXPECT=opts.backing_expect)
     core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve"]
+    if opts.dynamic:
+        env["MCPFS_DYNAMIC"] = "1"
+        core.append("--dynamic")
     if opts.live:
         core.append("--live")
     if opts.project:
@@ -190,10 +234,10 @@ def run(argv, prefix):
     if opts.workspace:
         core.extend(("--workspace", str(opts.workspace.resolve())))
     budget, nodes = opts.catalog_budget_mib, opts.max_nodes
-    if not (project_path or snapshot or opts.workspace) and (CONFIG.data_dir / "gene-catalog/active.json").is_file():
+    if not (project_path or snapshot or opts.workspace or opts.dynamic) and (CONFIG.data_dir / "gene-catalog/active.json").is_file():
         budget = budget or 256
         nodes = nodes or (524288 if peers else 262144)
-    limits = []
+    limits = ["--ctl-sock", str(opts.ctl_sock)] if opts.ctl_sock else []
     for option, value in (("--catalog-budget-mib", budget), ("--max-nodes", nodes)):
         if value is not None:
             limits.extend((option, str(value)))

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "biomount"
 version = "0.3.0.dev0"
-description = "Biological databases (Ensembl, UniProt, ClinVar, gnomAD, VEP, PDB, AlphaFold, Reactome, PubChem, PubMed, Inciteful) as an MCP server for openai/mcpfs"
+description = "Verify frozen biological evidence and check research claims for changes offline, via CLI, MCP or mcpfs"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"
@@ -16,6 +16,7 @@ dependencies = []  # standard library only
 columnar = ["pyarrow>=17", "duckdb>=1.2,<2"]
 h5 = ["h5py>=3.8"]
 anndata = ["anndata>=0.11", "scipy>=1.10", "h5py>=3.8"]
+omics = ["anndata>=0.12.3,<0.13", "scipy>=1.10", "h5py>=3.8", "zarr>=3.1,<4"]
 spatialdata = ["spatialdata>=0.7.3,<0.8", "anndata>=0.12.3,<0.13", "pandas>=2.2,<3", "zarr>=3.1,<4"]
 
 [project.scripts]
@@ -31,4 +32,4 @@ packages = ["biomount", "biomount.local"]
 include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
-biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
