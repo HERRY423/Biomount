@@ -6,6 +6,13 @@ files (``cat /mnt/bio/resources/bio/gene/TP53/summary.md``) and analysis SOPs be
 hash-verified skills (``cat /mnt/bio/skills/variant-annotation/SKILL.md``).
 """
 
+from pathlib import Path as _Path
+
+# One package with private source directories. Preserve existing dotted names,
+# relative imports and singleton state in source checkouts and installed wheels.
+_SOURCE_DIRS = ("_analysis", "_catalog", "_evidence", "_feeds", "_review", "_services", "experimental")
+__path__.extend(str(_Path(__file__).parent / name) for name in _SOURCE_DIRS)
+
 __version__ = "0.3.0"
 
 

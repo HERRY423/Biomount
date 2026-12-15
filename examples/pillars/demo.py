@@ -45,7 +45,7 @@ def main():
     (root / "controls.json").write_text(json.dumps(controls, indent=2) + "\n", encoding="utf-8")
     check((controls["accepted"], controls["refused"]) == (4, 17), "control counts differ")
     report = root / "anchored"
-    compiler = ["verify", "report", *sources, "--anchored", "--rules", old_rules]
+    compiler = ["report", "verify", *sources, "--anchored", "--rules", old_rules]
     bm(*compiler, "--out", report)
     report_id = json.loads((report / "proof.json").read_bytes())["report_id"]
     bm(*compiler, "--verify", report, "--expect", report_id)
@@ -85,11 +85,11 @@ def main():
     views.append(bm("report", "build", root / "watch", "--out", root / "watch.html", "--expect", audit["audit_id"]))
     check((audit["summary"]["matches"], audit["summary"]["uncovered"]) == (3, 4), "incorrect coverage")
     samples = ROOT / "examples/domain-evidence"
-    pins = [bm("admin", "domain", "build", samples / (r + ".tsv"), root / (r + ".db"))["index_sha256"]
+    pins = [bm("exp", "domain", "build", samples / (r + ".tsv"), root / (r + ".db"))["index_sha256"]
             for r in ("before", "after")]
     axes = {}
     for field in ("germline", "somatic_impact", "oncogenicity"):
-        result = bm("admin", "domain", "compare", root / "before.db", root / "after.db", "--expect", pins[0],
+        result = bm("exp", "domain", "compare", root / "before.db", root / "after.db", "--expect", pins[0],
                     "--expect-after", pins[1], "--provider", "clinvar", "--key", "VCV000000001", "--field", field)
         check(result["before"]["synthetic"] and result["after"]["synthetic"], "expected synthetic control")
         axes[field] = result["status"]

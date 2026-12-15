@@ -1,6 +1,6 @@
 # 给一条可复核条件签发限时徽章
 
-`bm claim badge` 在本地检查另一份冻结快照中的证据是否仍满足基线指定的一条规则。每枚徽章可以关联一张图。图表的其他前提、整篇论文、临床结论、研究质量与撤稿状态都超出签名范围。
+`bm exp badge` 在本地检查另一份冻结快照中的证据是否仍满足基线指定的一条规则。每枚徽章可以关联一张图。图表的其他前提、整篇论文、临床结论、研究质量与撤稿状态都超出签名范围。
 
 ## 用历史修订重放一次
 
@@ -20,9 +20,9 @@ trust=(--identity editor@example.org --allowed-signers "$work/allowed_signers")
 issue=(--public --key "$work/demo-key" --identity editor@example.org
        --observed "$observed" --valid-days 7)
 
-bm claim badge build "${issue[@]}" "${evidence[@]}" --out "$work/badge"
-bm claim badge verify "$work/badge" "${trust[@]}" "${evidence[@]}"
-bm claim badge subscribe "$work/badge" "${trust[@]}" --out "$work/site"
+bm exp badge build "${issue[@]}" "${evidence[@]}" --out "$work/badge"
+bm exp badge verify "$work/badge" "${trust[@]}" "${evidence[@]}"
+bm exp badge subscribe "$work/badge" "${trust[@]}" --out "$work/site"
 ```
 
 示例先离线核对 50 对公开历史修订，再单独重放 `VCV000598618`。预期 `state=now_false`、`failed_premises=[2]`，带原始输入的核验显示 `replayed=true`。分类条件仍然满足，第二个条件要求评审星级小于 2，星级从 1 升到 2 后该条件不再满足。这个例子说明条件失效也可能源自评审等级提高。两份档案均不代表今天的在线数据库。
@@ -52,8 +52,8 @@ cat > "$work/dag.json" <<'JSON'
 }
 JSON
 plot=(--figure figure.svg --artifacts-root "$work/plots" --dependencies "$work/dag.json")
-bm claim badge build "${issue[@]}" "${evidence[@]}" "${plot[@]}" --out "$work/figure-badge"
-bm claim badge verify "$work/figure-badge" "${trust[@]}" "${evidence[@]}" "${plot[@]}"
+bm exp badge build "${issue[@]}" "${evidence[@]}" "${plot[@]}" --out "$work/figure-badge"
+bm exp badge verify "$work/figure-badge" "${trust[@]}" "${evidence[@]}" "${plot[@]}"
 ```
 
 有 `illustrates` 时必须明确列出目标规则。否则需由产图步骤或其上游声明该规则。签名绑定产物字节和依赖图摘要，图表与规则的关联由作者声明，脚本不解释图像语义。图表、依赖声明、规则或基线发生变化时，`subject_id` 随之改变，订阅者需核对新的绑定。

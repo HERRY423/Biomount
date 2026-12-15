@@ -506,7 +506,7 @@ def sync_all():
 
 def command(argv):
     from . import claim_operations
-    if argv and argv[0] in claim_operations.OPERATIONS:
+    if argv and argv[0] in claim_operations.ALL_OPERATIONS:
         return claim_operations.dispatch(argv)
     parser = argparse.ArgumentParser(prog="biomount impact", epilog=claim_operations.HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)

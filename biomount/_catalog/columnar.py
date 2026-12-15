@@ -23,7 +23,8 @@ LEGACY = "biomount.columnar.v1"
 FORMAT = "biomount.columnar.v2"
 CLINVAR = "clinvar-variants"
 DELTA = ("source", "key", "change", "before", "after")
-BATCH = 4096
+SCAN_BATCH = 4096
+ROW_GROUP = 65_536
 
 
 def _arrow():
@@ -58,9 +59,18 @@ def _write(path, rows, schema, *, proof=None):
     with path.open("xb") as stream:
         try:
             with pq.ParquetWriter(stream, schema, compression="zstd") as writer:
-                while batch := list(islice(iterator, BATCH)):
-                    writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+                # Convert small Python batches, retaining only typed Arrow
+                # buffers until a full row group can be compressed together.
+                chunks, pending = [], 0
+                while batch := list(islice(iterator, min(SCAN_BATCH, ROW_GROUP-pending))):
+                    chunks.append(pa.RecordBatch.from_pylist(batch, schema=schema))
+                    pending += len(batch)
                     n += len(batch)
+                    if pending == ROW_GROUP:
+                        writer.write_table(pa.Table.from_batches(chunks), row_group_size=ROW_GROUP)
+                        chunks, pending = [], 0
+                if chunks:
+                    writer.write_table(pa.Table.from_batches(chunks), row_group_size=ROW_GROUP)
         except BaseException:
             stream.close()
             path.unlink(missing_ok=True)
@@ -181,7 +191,7 @@ def _ranges(table):
 
 def _replay(table, groups):
     for i, ranges in enumerate(groups):
-        for batch in table.iter_batches(batch_size=BATCH, row_groups=[i], use_threads=False):
+        for batch in table.iter_batches(batch_size=SCAN_BATCH, row_groups=[i], use_threads=False):
             for row in batch.to_pylist():
                 for field, bounds in zip(("chrom", "position"), ranges):
                     value = row[field]
@@ -214,7 +224,7 @@ def _query(conn, table, groups, manifest, chrom, start, end, limit, reader=None)
     # DuckDB 1.2.0 can push a null-typed predicate into PyArrow 17. Keep the
     # inclusive filter typed and streaming, then let DuckDB do the global top-k.
     def matches():
-        for batch in table.iter_batches(batch_size=BATCH, row_groups=selected, use_threads=False):
+        for batch in table.iter_batches(batch_size=SCAN_BATCH, row_groups=selected, use_threads=False):
             pos = batch.column("position")
             in_range = pc.and_(pc.greater_equal(pos, start), pc.less_equal(pos, end))
             yield batch.filter(pc.and_(pc.equal(batch.column("chrom"), contig.chrom), in_range))

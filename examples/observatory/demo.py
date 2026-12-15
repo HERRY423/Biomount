@@ -37,7 +37,7 @@ def main():
     work.mkdir(mode=0o700, parents=True, exist_ok=False)
     inputs(work)
     args = ["--baseline", work / "baseline", "--current", work / "current"]
-    cli = [sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "admin", "observatory"]
+    cli = [sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "data", "observatory"]
     folder = work / "candidate"
     built = subprocess.check_output([*cli, "build", *args, "--observed", "2026-12-12", "--out", folder], cwd=ROOT)
     release = json.loads(built)

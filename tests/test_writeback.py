@@ -21,7 +21,7 @@ REVIEWER = "test-reviewer"
 
 
 def cli(*args):
-    return brief_cli.main(["claim", "contribute", *map(str, args)])
+    return brief_cli.main(["exp", "contribute", *map(str, args)])
 
 
 @pytest.fixture(autouse=True)

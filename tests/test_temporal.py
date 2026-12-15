@@ -147,7 +147,7 @@ def test_source_dates_explicit_bounds_and_integrity(archive, tmp_path):
 def test_cli_views_and_receipt(archive, tmp_path, capsys):
     store, _ = archive
     def cli(action, *args):
-        return brief_cli.main(["claim", "timeline", action, "--store", str(store), *args])
+        return brief_cli.main(["exp", "timeline", action, "--store", str(store), *args])
     args = ["--source", "clinvar"]
     assert cli("ingest", *args, "--input", str(XML), "--effective", DAY) == 0
     head = json.loads(capsys.readouterr().out)["release_id"]

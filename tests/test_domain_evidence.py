@@ -177,7 +177,7 @@ def test_open_targets_jsonl_accepts_only_unique_typed_pairs(tmp_path):
 
 def test_admin_cli_offline(tmp_path, capsys):
     def run(*args):
-        assert main(["admin", "domain", *map(str, args)]) == 0
+        assert main(["exp", "domain", *map(str, args)]) == 0
         return json.loads(capsys.readouterr().out)
     first, second = tmp_path / "first.db", tmp_path / "second.db"
     left, right = (run("build", EXAMPLES / (name + ".tsv"), dest)["index_sha256"]
@@ -185,5 +185,5 @@ def test_admin_cli_offline(tmp_path, capsys):
     query = ["--expect", left, "--provider", "clinvar", "--key", VCV, "--field", "somatic_impact"]
     assert run("lookup", first, *query)["value"] == "Tier II"
     assert run("compare", first, second, *query, "--expect-after", right)["status"] == "changed"
-    assert main(["admin", "domain", "lookup", str(second), *query]) == 2
+    assert main(["exp", "domain", "lookup", str(second), *query]) == 2
     assert "digest mismatch" in capsys.readouterr().err

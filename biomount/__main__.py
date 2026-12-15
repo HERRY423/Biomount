@@ -15,6 +15,7 @@
     biomount audit advisories --stream STREAM [--snapshot DIR | --project FILE | --name NAME | --all]
     biomount watch --demo | INPUT.vcf --assembly GRCh38 --stream STREAM
     biomount report build DIRECTORY --out FILE.html
+    biomount report verify --rules FILE --workspace DIR (--out DIR | --verify DIR)
     biomount domain build | lookup | compare
     biomount omics rna | graph | verify
     biomount audit claims --baseline DIR --current DIR --rules FILE --out DIR [--fail-on any]
@@ -156,8 +157,8 @@ def main(argv: list[str] | None = None) -> int:
         return 77
     except (ValueError, OSError, KeyError) as exc:
         print(f"biomount: {exc}", file=sys.stderr)
-        from .claim_operations import OPERATIONS
-        evidence = cmd == "impact" and argv and (argv[0] == "evaluate" or argv[0] in OPERATIONS)
+        from .claim_operations import ALL_OPERATIONS
+        evidence = cmd == "impact" and argv and (argv[0] == "evaluate" or argv[0] in ALL_OPERATIONS)
         return 2 if (cmd in ("recheck", "observatory", "incremental", "columnar", "watch", "report", "domain", "omics") or
                      (cmd == "audit" and argv[:1] != ["egress"]) or evidence) else 1
 
@@ -165,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
 def _main(cmd, argv, selected_project, prefix):
     from . import policy
     if cmd in ("report", "domain", "omics"):
+        if cmd == "report" and argv[:1] == ["verify"]:
+            from .report import command
+            return command(argv[1:])
         if cmd == "report":
             from .report_browser import command
         elif cmd == "domain":

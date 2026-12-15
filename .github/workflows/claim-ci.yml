@@ -69,7 +69,7 @@ jobs:
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
             "$(command -v python)" examples/pillars/demo.py --public-case "$RUNNER_TEMP/claim-replay" \
               --work "$RUNNER_TEMP/pillars"
-      - name: Build and test the native dependency index without downloading crates
+      - name: Build and test the experimental flat scalar evaluator offline
         working-directory: rust/claim-engine
         run: |
           cargo test --locked --offline
@@ -82,7 +82,7 @@ jobs:
           baseline="$case_dir/frozen/$(jq -er .snapshots.baseline "$report")"
           current="$case_dir/drift/snapshots/$(jq -er .snapshots.current "$report")"
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
-            "$(command -v python)" -m biomount.brief_cli admin incremental --baseline "$baseline" \
+            "$(command -v python)" -m biomount.brief_cli exp incremental --baseline "$baseline" \
               --current "$current" --current "$current" --current "$baseline" --rules "$case_dir/rules.json" \
               --engine rust/claim-engine/target/release/biomount-claim-engine --check-full > "$RUNNER_TEMP/check.json"
           jq -e --arg id "$(jq -er .evaluation_id "$report")" \

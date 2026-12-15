@@ -541,8 +541,8 @@ def _stdout(block):
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="bm claim timeline", description=__doc__, allow_abbrev=False,
-                                     epilog="See bm claim timeline project --help for ClinVar monthly archives")
+    parser = argparse.ArgumentParser(prog="bm exp timeline", description=__doc__, allow_abbrev=False,
+                                     epilog="See bm exp timeline project --help for ClinVar monthly archives")
     sub = parser.add_subparsers(dest="action", required=True)
     for action in ("ingest", "view", "read", "verify"):
         p = sub.add_parser(action, allow_abbrev=False)

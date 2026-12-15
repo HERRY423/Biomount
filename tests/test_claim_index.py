@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 import random
-import shutil
+import sqlite3
+from contextlib import closing
 import stat
 import subprocess
 import sys
@@ -25,22 +26,11 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-@pytest.fixture(scope="module")
-def native(tmp_path_factory):
-    if not shutil.which("cargo"):
-        pytest.skip("optional Rust backend needs cargo")
-    target = tmp_path_factory.mktemp("claim-index-rust")
-    subprocess.run(["cargo", "build", "--locked", "--offline", "--release", "--lib", "--target-dir", target],
-                   cwd=ROOT / "rust/claim-engine", check=True)
-    library = ("biomount_claim_engine.dll" if os.name == "nt" else
-               "libbiomount_claim_engine.dylib" if sys.platform == "darwin" else "libbiomount_claim_engine.so")
-    path = target / "release" / library
-    return {"native": path, "native_sha256": sha(path.read_bytes())}
-
-
-@pytest.fixture(params=["python", "rust"])
-def backend(request):
-    return {} if request.param == "python" else request.getfixturevalue("native")
+@pytest.fixture(params=["memory", "portable"])
+def backend(request, monkeypatch):
+    if request.param == "portable":
+        monkeypatch.setattr(ci, "_DESERIALIZE", False)
+    return {}
 
 
 def test_full_scan_parity_and_stable_order(tmp_path, backend):
@@ -86,9 +76,19 @@ def test_reject_structural_corruption_even_with_recomputed_digest(tmp_path, back
     ci.build(GRAPH, path)
     raw = path.read_bytes()
     malformed = [raw[:4], raw[:-1], raw + b"!", b"X" + raw[1:]]
-    # Duplicate digest, non-increasing directory offsets, dangling and repeated ordinals.
-    malformed += [raw[:152] + raw[116:148] + raw[184:], raw[:148] + bytes(4) + raw[152:],
-                  raw[:-4] + b"\xff"*4, raw[:-12] + bytes(12)]
+    for sql in ("DELETE FROM postings WHERE ordinal=1",
+                "UPDATE postings SET ordinal = -1 WHERE ordinal=1",
+                "UPDATE postings SET ordinal = 400 WHERE ordinal=1",
+                "UPDATE postings SET dependency = x'00' WHERE ordinal=1",
+                "UPDATE metadata SET claims = 9223372036854775807",
+                "UPDATE metadata SET keys = 'many'",
+                "INSERT INTO metadata SELECT * FROM metadata",
+                "CREATE TABLE hidden(x TEXT)",
+                "CREATE VIEW surprise AS SELECT ordinal FROM postings"):
+        path.write_bytes(raw)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute(sql)
+        malformed.append(path.read_bytes())
     for data in malformed:
         path.write_bytes(data)
         with pytest.raises(ValueError):
@@ -128,13 +128,25 @@ def test_invalid_graphs_and_immutable_destination(tmp_path):
         ci.build(GRAPH, tmp_path / "index")
 
 
-def test_native_requires_matching_library(tmp_path, native):
+def test_rebuild_legacy_index_without_loading_native_code(tmp_path):
+    path = tmp_path / "legacy.idx"
+    path.write_bytes(b"BMIDX001" + bytes(500))
+    pin = sha(path.read_bytes())
+    with pytest.raises(ValueError, match="rebuild"):
+        ci.Index(path, pin)
+    with pytest.raises(SystemExit):
+        ci.command(["query", "--index", str(path), "--expect", pin, "--changed", "other",
+                    "--native", "lib.so", "--native-sha256", pin])
+
+
+def test_reject_same_size_graph_with_substituted_edge(tmp_path):
     path = tmp_path / "index"
-    pin = ci.build(GRAPH, path)["index_sha256"]
-    for kwargs in ({"native": native["native"]}, {"native_sha256": "a"*64},
-                   {**native, "native_sha256": "a"*64}, {"native": path, "native_sha256": pin}):
-        with pytest.raises(ValueError):
-            ci.Index(path, pin, **kwargs)
+    ci.build(GRAPH, path)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE postings SET ordinal=1 WHERE dependency=?", (hashlib.sha256(SOURCE.encode()).digest(),))
+    pin = sha(path.read_bytes())
+    with pytest.raises(ValueError, match="identity"):
+        ci.Index(path, pin, dependencies=GRAPH)
 
 
 def test_command_across_processes(tmp_path, capsys):
@@ -154,4 +166,4 @@ def test_command_across_processes(tmp_path, capsys):
     raw = subprocess.check_output(args, cwd=ROOT, timeout=20)
     assert json.loads(raw)["affected_ordinals"] == [0] and b"sensitive" not in raw and b"HBB" not in raw
     result = json.loads(subprocess.check_output([*args, "--dependencies", graph], cwd=ROOT, timeout=20))
-    assert result["claim_ids"] == ["sensitive"]
+    assert result["claim_ids"] == ["sensitive"] and result["backend"] == "sqlite"

@@ -418,7 +418,7 @@ def verify(root, *, expect=None, require_full=False, sigstore_bundle=None, trust
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="bm admin observatory", allow_abbrev=False, description=__doc__)
+    parser = argparse.ArgumentParser(prog="bm data observatory", allow_abbrev=False, description=__doc__)
     sub = parser.add_subparsers(required=True)
     make = sub.add_parser("build", allow_abbrev=False, help="compare two public input directories offline")
     make.add_argument("--observed", required=True, metavar="YYYY-MM-DD")

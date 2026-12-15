@@ -35,7 +35,7 @@ jobs:
           BIOMOUNT_MODE: offline
         run: |
           frozen=$(python3 -m biomount freeze --store "$RUNNER_TEMP/sandbox-snapshot" --genes HBB)
-          python3 -m biomount.brief_cli sandbox probe \
+          python3 -m biomount.brief_cli exp sandbox probe \
             --snapshot "$(jq -er .directory <<<"$frozen")" --expect "$(jq -er .snapshot_id <<<"$frozen")"
       - name: Check kernel dynamic mount with local data and session log
         run: python3 tests/mcpfs_kernel.py

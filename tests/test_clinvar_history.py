@@ -80,7 +80,7 @@ def test_source_projection_and_tamper_replay(tmp_path, capsys):
     panel, catalog, out = [tmp_path / k for k in ("ids", "catalog", "output")]
     panel.write_text("41\n45\n")
     catalog.write_bytes(json_bytes({"2016-01": meta}))
-    args = ["claim", "timeline", "project", "--input", str(raw), "--alleles", str(panel),
+    args = ["exp", "timeline", "project", "--input", str(raw), "--alleles", str(panel),
             "--month", "2016-01", "--catalog", str(catalog)]
     assert brief_cli.main([*args, "--out", str(out)]) == 0
     assert json.loads(capsys.readouterr().out)["selected"] == 1

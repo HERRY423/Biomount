@@ -10,6 +10,8 @@ OPERATIONS = {
     "index": ("claim_index", "Build or query a pinned persistent dependency index"),
     "v3": ("claim_v3", "Migrate v2 or evaluate a three-valued claim graph"),
     "compile": ("claim_dsl", "Compile a text rule into a typed claim"),
+}
+EXPERIMENTAL = {
     "adjudicate": ("adjudication", "Prepare a blinded panel or compare independent judgements"),
     "cache": ("action_cache", "Reuse signed results of a public calculation"),
     "timeline": ("temporal", "Read as-of evidence or compare historical views"),
@@ -18,6 +20,7 @@ OPERATIONS = {
     "contribute": ("writeback", "Prepare or check a local contribution for human review"),
     "incremental": ("incremental", "Preview changes and check them against full replay"),
 }
+ALL_OPERATIONS = {**OPERATIONS, **EXPERIMENTAL}
 HELP = "Additional operations, e.g. bm claim compile --help\n" + "\n".join(
     f"  {verb:13} {help_text}" for verb, (_, help_text) in OPERATIONS.items()
 )
@@ -25,6 +28,6 @@ HELP = "Additional operations, e.g. bm claim compile --help\n" + "\n".join(
 
 def dispatch(argv):
     # The module names are fixed by the application, never supplied by the rules file.
-    module = importlib.import_module("." + OPERATIONS[argv[0]][0], __package__)
+    module = importlib.import_module("." + ALL_OPERATIONS[argv[0]][0], __package__)
     with policy.mount("offline"):
         return module.command(argv[1:])

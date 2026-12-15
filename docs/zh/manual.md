@@ -19,10 +19,10 @@ python -m biomount watch --demo --text
 | --- | --- |
 | 检查已有可信公告与本地 VCF 或文稿 | [`bm watch`](../../docs/quickstart.md) |
 | 复核具体条件、定位第一条反例 | [`bm claim`](../../docs/claims.md) |
-| 核验快照、生成固定对照表或逐字段报告 | [`bm verify report`](../../docs/grounded-reports.md) |
+| 核验快照、生成固定对照表或逐字段报告 | [`bm report verify`](../../docs/grounded-reports.md) |
 | 提供只读证据或为指定工作区开放报告工具 | [`bm serve`](../../docs/grounded-reports.md) |
-| 检查 Linux 隔离运行条件与只读快照后端 | [`bm sandbox`](../../docs/mcpfs-sandbox.md) |
-| 管理版本、公告、列式查询或可选挂载 | [`bm admin`](../../docs/round4-infrastructure.md) |
+| 检查 Linux 隔离运行条件与只读快照后端 | [`bm exp sandbox`](../../docs/mcpfs-sandbox.md) |
+| 管理版本、公告、列式查询或可选挂载 | [`bm data` 与 `bm exp`](../../docs/round4-infrastructure.md) |
 
 [本轮技术审阅](../../docs/strategy-review.md)记录核查结论、已修复的问题和未通过验证的目标。另见 [Python 配置隔离](../../docs/runtime-config.md)、[按块校验查询](../../docs/columnar.md)、[mcpfs 超时](../../docs/mcpfs-deadlines.md)和[真实数据回测](../../docs/fragility-backtest.md)。
 
@@ -40,7 +40,7 @@ python -m biomount watch --demo --text
 
 [G1 独立核对与 G3 真实历史](../../docs/round4-validation.md)记录 100 份精确版本 XML 的程序对照、两组独立盲评材料，以及 143 份月表和 22 份早期 RCV 归档的覆盖范围。
 
-[基础设施使用与验收](../../docs/round4-infrastructure.md)介绍周度观测、签名核验、增量求值、列式查询和多渠道发行。维护命令统一从 `bm admin` 进入。
+[基础设施使用与验收](../../docs/round4-infrastructure.md)介绍周度观测、签名核验、增量求值、列式查询和多渠道发行。数据管理从 `bm data` 进入，实验功能由 `bm exp` 显式启用。
 
 [mcpfs 五项升级与实测](../../docs/mcpfs-architecture.md)覆盖无挂载常驻工具调用、按需查询、读取范围记录、本机 Parquet 分块核验和 KVM 运行条件。Linux 上可用 `biomount mount ~/bio --dynamic --observe` 离线按标识查找文件。普通读取只供追查，正式引用仍须固定快照并登记字段。
 

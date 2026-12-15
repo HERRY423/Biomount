@@ -12,10 +12,10 @@ Linux 上可把一份 [Biomount v2 列式投影](columnar.md) 暴露为挂载点
 (
 set -e
 table="$work/clinvar"
-bm admin columnar verify "$table" --expect "$id"
+bm data columnar verify "$table" --expect "$id"
 run=$(mktemp -d /tmp/bm-fd.XXXXXXXX)
 sock="$run/panel.sock"
-bm admin backing "$table" --socket "$sock" --expect "$id" --timeout 60 &
+bm exp backing "$table" --socket "$sock" --expect "$id" --timeout 60 &
 broker=$!
 for _ in {1..100}; do
   if [ -S "$sock" ] && [ "$(stat -c %a "$sock")" = 600 ]; then break; fi
@@ -23,7 +23,7 @@ for _ in {1..100}; do
   sleep 0.05
 done
 test -S "$sock"
-bm admin mount "$run/mnt" --background --backing-socket "$sock" --backing-expect "$id"
+bm exp mount "$run/mnt" --background --backing-socket "$sock" --backing-expect "$id"
 wait "$broker"
 trap 'fusermount3 -u "$run/mnt"' EXIT
 python - "$run/mnt/local/records.parquet" <<'PY'

@@ -94,7 +94,7 @@ def test_archived_empty_delta_runs_real_offline_cli_before_signing(tmp_path, mon
 
     def local(*args, **kw):
         if args[0] != "gh":
-            assert args[1:8] == ("-m", "biomount.brief_cli", "--mode", "offline", "admin", "observatory", "verify")
+            assert args[1:8] == ("-m", "biomount.brief_cli", "--mode", "offline", "data", "observatory", "verify")
             return original(*args, **kw)
         if args[-1].endswith("/zip"):
             with zipfile.ZipFile(kw["stdout"], "w") as z:

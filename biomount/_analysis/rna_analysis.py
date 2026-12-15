@@ -137,7 +137,7 @@ class Reuse:
 
 
 def _model_context(record, qc, features):
-    source = resources.files("biomount")
+    source = resources.files("biomount").joinpath("_analysis")
     code = [_sha(source.joinpath(name).read_text(encoding="utf-8")) for name in ("rna_stats.py", "rna_native.py")]
     vocabulary = {k: v for k, v in record.get("cell_types", {}).items() if k != "assignments_sha256"}
     return execution.digest([code, record["study_identity"], record["reference"], record["pipeline_version"],
@@ -235,7 +235,7 @@ class _Pathways:
             return
         self.members = execution.digest({k: sorted(v) for k, v in gene_sets.items()})
         self.context = execution.digest([record["gene_sets"]["name"], record["mapping"], sorted(allowed)])
-        source = resources.files("biomount")
+        source = resources.files("biomount").joinpath("_analysis")
         self.code = [_sha(source.joinpath(name).read_text(encoding="utf-8")) for name in ("rna_stats.py", "rna_gsea.py")]
         self.selection = {k: v for k, v in record["selection"].items() if k != "selected_sha256"}
 

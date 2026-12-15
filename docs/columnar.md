@@ -1,6 +1,6 @@
 # 从已安装的本地版本导出 Parquet，按坐标查记录
 
-`bm admin columnar` 在本地读取指定版本的 SQLite 索引，按批写出 Parquet。它不会切换活动版本，也不会更新上游数据库。原有的 SQLite 导入、查询、冻结和 [ClinVar 差量比较](clinvar-delta.md) 仍只需要 Python 标准库。
+`bm data columnar` 在本地读取指定版本的 SQLite 索引，按批写出 Parquet。它不会切换活动版本，也不会更新上游数据库。原有的 SQLite 导入、查询、冻结和 [ClinVar 差量比较](clinvar-delta.md) 仍只需要 Python 标准库。
 
 ## 离线复查一个 ClinVar 位点
 
@@ -11,15 +11,15 @@ python -m pip install '.[columnar]'
 work=$(mktemp -d)
 python examples/public-drift/demo.py --work "$work/case"
 export BIOMOUNT_DATA_DIR="$work/case/recipient/data"
-bm admin columnar export --dataset clinvar-variants --release private-slice \
+bm data columnar export --dataset clinvar-variants --release private-slice \
   --assembly GRCh38 --out "$work/clinvar" > "$work/export.json"
 id=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["projection_id"])' "$work/export.json")
-bm admin columnar verify "$work/clinvar" --expect "$id"
-bm admin columnar query "$work/clinvar" --pinned --expect "$id" \
+bm data columnar verify "$work/clinvar" --expect "$id"
+bm data columnar query "$work/clinvar" --pinned --expect "$id" \
   --chrom 7 --start 140781691 --end 140781691 --limit 10
 ```
 
-查询应命中一条 `VCV000598618.1`，审核星级为 1。示例使用两个历史位点构成的模拟私有切片。真实项目请使用自己的数据目录、发布标签和独立保留的投影摘要。也可在仓库根目录用 `python -m biomount columnar` 代替 `bm admin columnar`。
+查询应命中一条 `VCV000598618.1`，审核星级为 1。示例使用两个历史位点构成的模拟私有切片。真实项目请使用自己的数据目录、发布标签和独立保留的投影摘要。也可在仓库根目录用 `python -m biomount columnar` 代替 `bm data columnar`。
 
 ## 选择校验范围
 
@@ -54,10 +54,10 @@ PYTHON
 如果已通过 `biomount data slice gnomad` 导入 GRCh38 的 gnomAD r4 外显子切片，且登记的标签为 `panel`，可在该项目的 `BIOMOUNT_DATA_DIR` 下读取该发布。请将输出写到登记库外的新目录。
 
 ```bash
-bm admin columnar export --dataset gnomad-sites:gnomad_r4:exome \
+bm data columnar export --dataset gnomad-sites:gnomad_r4:exome \
   --assembly GRCh38 --release panel --out ./exomes
-bm admin columnar verify ./exomes
-bm admin columnar query ./exomes --chrom 11 --start 5227001 --end 5227003
+bm data columnar verify ./exomes
+bm data columnar query ./exomes --chrom 11 --start 5227001 --end 5227003
 ```
 
 - 查询范围采用 **1 基闭区间**，按代表位点的起始位置匹配。ClinVar 使用 `PositionVCF`。gnomAD 使用本地索引的等位基因表示，若为 SPDI 则用碱基间起点加一。左移后的 indel 起点可能与原始 VCF 行不同。跨越区间但起点在区间外的记录不会返回。
@@ -67,7 +67,7 @@ bm admin columnar query ./exomes --chrom 11 --start 5227001 --end 5227003
 
 ## 数据块如何校验
 
-v2 导出目录含 `records.parquet`、`records.merkle` 和 `manifest.json`。导出每批最多 4096 行。清单记录组装、版本、源文件和索引摘要、行数、Parquet 字节长度、整文件 SHA-256 与 Merkle 根。投影 ID 覆盖这些字段。导出时只需顺序读一遍 Parquet 即可同时计算整文件摘要和树。
+v2 导出目录含 `records.parquet`、`records.merkle` 和 `manifest.json`。清单记录组装、版本、源文件和索引摘要、行数、Parquet 字节长度、整文件 SHA-256 与 Merkle 根。投影 ID 覆盖这些字段。导出时只需顺序读一遍 Parquet 即可同时计算整文件摘要和树。
 
 - 每个 64 KiB 数据块的叶摘要为 `SHA256(0x00 || 块内容)`。最后一块保留实际长度。证明文件逐层保存 32 字节摘要，每页至多 128 个。上层摘要为 `SHA256(0x01 || 该页摘要字节)`，最后一页不填充。表的字节长度确定每层偏移和证明文件总长度。
 - 查询从可信根向下校验每个所需证明页，再核对数据块。只将已校验的字节交给 Arrow。DuckDB 关闭外部访问，只接收 Arrow 批次。时间戳和文件长度无法代替内容校验。
@@ -85,3 +85,9 @@ python -m benchmarks.columnar --rows 350000 --queries 11
 一次共享 Linux 环境实测使用 Python 3.12.14、PyArrow 26.0.1 和 DuckDB 1.5.6。35 万条合成记录产生 86 个行组，Parquet 共 9,335,852 字节，证明文件 4,640 字节，原 TSV 和 SQLite 共 89,199,819 字节。11 个不同坐标的按块查询每次只选入一个行组，数据加证明读取中位数为 296,524 字节。
 
 同一轮中，预热后默认查询、每次重新打开投影的按块查询和复用句柄的查询中位数分别为 293.07、61.49 和 17.38 毫秒。新 Python 进程运行一次按块查询约 1.32 秒，完整 `verify` 约 3.90 秒。测量没有清除操作系统页缓存，共享负载会影响时间。此次规模不足以证明 10 GB 文件上的延迟目标。
+
+
+The writer converts 4,096 Python rows at a time to typed Arrow buffers and
+combines them into 65,536-row Parquet groups. Only the tail may be smaller.
+Scanning keeps its small batch size. Existing Merkle descriptors remain
+valid for their original files. Re-exporting creates a new file and digest.

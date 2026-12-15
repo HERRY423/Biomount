@@ -52,38 +52,28 @@ def run(args, path):
     result = {"claims": count, "keys": meta["keys"], "edges": meta["edges"],
               "changed": len(changed), "matched": len(expected), "index_bytes": path.stat().st_size,
               "build_ms": build_ms, "full_scan_median_us": full}
-    implementations = {"python": {}}
-    if args.native:
-        implementations["rust"] = {"native": args.native.resolve(), "native_sha256": args.native_sha256}
-    for name, kwargs in implementations.items():
-        pin = meta["index_sha256"]
+    pin = meta["index_sha256"]
 
-        def load():
-            return ci.Index(path, pin, **kwargs)
+    def load():
+        return ci.Index(path, pin)
 
-        opened = timed(lambda: load().query(changed), expected, 5)
-        reader = load()
-        warm = timed(lambda: reader.query(changed), expected, 201)
-        command = [sys.executable, "-m", "biomount.brief_cli", "claim", "index", "query",
-                   "--index", str(path), "--expect", pin]
-        for key in changed:
-            command.extend(("--changed", key))
-        if kwargs:
-            command.extend(("--native", str(kwargs["native"]), "--native-sha256", kwargs["native_sha256"]))
-        fresh = timed(lambda: json.loads(subprocess.check_output(command, cwd=ROOT, timeout=60))["affected_ordinals"],
-                      expected, 3)
-        result[name] = {"open_query_median_us": opened, "warm_query_median_us": warm,
-                        "new_cli_median_us": fresh}
+    opened = timed(lambda: load().query(changed), expected, 5)
+    reader = load()
+    warm = timed(lambda: reader.query(changed), expected, 201)
+    command = [sys.executable, "-m", "biomount.brief_cli", "claim", "index", "query",
+               "--index", str(path), "--expect", pin]
+    for key in changed:
+        command.extend(("--changed", key))
+    fresh = timed(lambda: json.loads(subprocess.check_output(command, cwd=ROOT, timeout=60))["affected_ordinals"],
+                  expected, 3)
+    result["sqlite"] = {"open_query_median_us": opened, "warm_query_median_us": warm,
+                    "new_cli_median_us": fresh}
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claims", type=int, default=100_000)
-    parser.add_argument("--native", type=Path)
-    parser.add_argument("--native-sha256")
     options = parser.parse_args()
-    if bool(options.native) != bool(options.native_sha256):
-        parser.error("pin the selected library with --native and --native-sha256")
     with tempfile.TemporaryDirectory() as tmp:
-        print(json.dumps(run(options, Path(tmp) / "benchmark.idx"), indent=2))
+        print(json.dumps(run(options, Path(tmp) / "benchmark.sqlite"), indent=2))

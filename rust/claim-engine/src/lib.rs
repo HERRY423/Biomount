@@ -1,7 +1,5 @@
 //! Stateful conjunctions over prevalidated scalar observations, with sparse invalidation.
 
-pub mod index;
-
 use std::mem::discriminant;
 
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]

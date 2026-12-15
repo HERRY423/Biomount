@@ -23,7 +23,7 @@ def panel(tmp_path, monkeypatch):
                        "hgnc_tsv": None, "clinvar_index": None}.items():
         monkeypatch.setattr(CONFIG, key, value)
     with policy.mount("offline"), patch("biomount.fetch._http", side_effect=AssertionError("network")):
-        yield ["claim", "fragility", *demo.panel(tmp_path)]
+        yield ["exp", "fragility", *demo.panel(tmp_path)]
 
 
 def table(path):
@@ -152,7 +152,7 @@ def test_archived_app_has_real_dependencies_but_no_follow_up(tmp_path, panel, mo
                 path.write_bytes(archive.extractfile(entry).read())
     temporal.ingest(tmp_path / "history", "snapshot", tmp_path / pinned, "2026-12-07", sha256=pinned)
     out = tmp_path / "review"
-    assert main(["claim", "fragility", "--history", str(tmp_path / "history"),
+    assert main(["exp", "fragility", "--history", str(tmp_path / "history"),
                  "--rules", str(source / "claims.json"), "--dependencies", str(source / "dependencies.json"),
                  "--out", str(out)]) == 0
     rule, = table(out / "fragility.tsv")

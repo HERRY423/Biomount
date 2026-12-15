@@ -55,7 +55,7 @@ def test_replay_and_triage_are_local(candidate, pair, capsys):
     m = manifest(candidate)
     assert m["scope"] == "sample" and set(m["sources"]) == set(obs.INPUTS)
     assert not m["sources"]["hgnc"]["objects"]
-    args = ["--mode", "offline", "admin", "observatory", "verify", str(candidate), "--expect", m["release_id"],
+    args = ["--mode", "offline", "data", "observatory", "verify", str(candidate), "--expect", m["release_id"],
             "--baseline", str(pair[0]), "--current", str(pair[1]),
             "--rules", str(ROOT / "examples/hybrid-discovery/claims.json")]
     assert brief_cli.main(args) == 0

@@ -1,6 +1,6 @@
 # 起草带证据的公共记录核对请求
 
-`bm claim contribute` 只在本地生成和核对文件。它不会联系 ClinVar、PubPeer 或其他平台。两个入口能回答的问题不同。
+`bm exp contribute` 只在本地生成和核对文件。它不会联系 ClinVar、PubPeer 或其他平台。两个入口能回答的问题不同。
 
 | 已有证据 | 可生成的草稿 | 还需研究者确认 |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ cat "$work/question/evidence.json"
 准备一个已获公开许可的 RNA 快照和一份独立取得、已核对 SHA-256 的 UTF-8 TSV。表中至少包括 `cell_type`、`feature_id`、`p_value`、`q_value`。同一分组须包含完整受检集合，每个特征只能出现一次。若含 `status`，选定组每一行都应是 `tested`。输入最多 64 MiB。保留原始文件及任何整理步骤的记录，不要用待检文件自身的摘要冒充独立来源。
 
 ~~~bash
-bm claim contribute draft --public --current "$snapshot" \
+bm exp contribute draft --public --current "$snapshot" \
   --result "transcriptome/$study/differential.tsv" --cell-type "$group" --feature "$feature" \
   --supplement "$table" --expect-table "$table_sha256" --doi "$doi" --atol 1e-8 \
   --identity "$author" --key "$author_key" --out "$new_directory"
@@ -58,10 +58,10 @@ bm claim contribute draft --public --current "$snapshot" \
 `approve` 是由实际审核人主动执行的独立步骤。请在阅读完整草稿、核实证据与披露许可之后再按需执行。接收端的 `allowed_signers` 必须信任指定的作者和审核人。凭据、密钥、信任文件均放在草稿目录外。
 
 ~~~bash
-bm claim contribute approve "$directory" --expect "$reviewed_draft_id" \
+bm exp contribute approve "$directory" --expect "$reviewed_draft_id" \
   --identity "$author" --allowed-signers "$trusted" --reviewer "$reviewer" \
   --key "$reviewer_key" --out "$approval_file"
-bm claim contribute verify "$directory" --expect "$reviewed_draft_id" \
+bm exp contribute verify "$directory" --expect "$reviewed_draft_id" \
   --identity "$author" --allowed-signers "$trusted" --reviewer "$reviewer" --approval "$approval_file"
 ~~~
 

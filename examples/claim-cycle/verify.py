@@ -18,7 +18,8 @@ def verify(root, tmp):
                BIOMOUNT_CACHE_DIR=str(tmp / "cache"), BIOMOUNT_EGRESS_LEDGER=str(tmp / "ledger"))
 
     def cli(*args):
-        cmd = [sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "claim", *map(str, args)]
+        route = "claim" if args[0] == "compile" or str(args[0]).startswith("--") else "exp"
+        cmd = [sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", route, *map(str, args)]
         return json.loads(subprocess.check_output(cmd, cwd=ROOT, env=env))
 
     summary = read(root / "summary.json")

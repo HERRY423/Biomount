@@ -67,7 +67,7 @@ def case(tmp_path):
 def args(root, evidence, op, backend="--store", *, dest="out"):
     options = (["--key", str(root / "signer")] if op == "build" else
                ["--out", str(root / dest), "--allowed-signers", str(root / "allowed")])
-    return ["claim", "cache", op, backend, str(root / "store"), *evidence, *options]
+    return ["exp", "cache", op, backend, str(root / "store"), *evidence, *options]
 
 
 @pytest.mark.parametrize("backend", ["--store", "--oci-layout"])
@@ -136,7 +136,7 @@ def test_verified_hit_does_not_run_the_engine_and_replay_compares_every_file(tmp
     assert replay["replayed"] and replay["cpu_seconds_saved_estimate"] == 0
     for name in outputs:
         assert (out / name).read_bytes() == (tmp_path / "retry" / name).read_bytes()
-    assert main(["claim", "cache", "stats", backend, str(tmp_path / "store")]) == 0
+    assert main(["exp", "cache", "stats", backend, str(tmp_path / "store")]) == 0
     stats = json.loads(capsys.readouterr().out)
     assert stats["builds"] == 1 and stats["misses"] == 1 and stats["replays"] == 1
     assert stats["hit_rate"] == pytest.approx(2 / 3)

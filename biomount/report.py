@@ -679,7 +679,7 @@ def _run(args):
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="bm verify report", allow_abbrev=False, description=__doc__)
+    parser = argparse.ArgumentParser(prog="bm report verify", allow_abbrev=False, description=__doc__)
     sources = parser.add_mutually_exclusive_group(required=True)
     sources.add_argument("--workspace", type=Path)
     sources.add_argument("--baseline", type=Path)

@@ -94,7 +94,7 @@ def test_mcp_diagnostics_avoid_echoing_untrusted_values(app):
 
 def cli(app):
     root = str(app.snapshots["baseline"].root)
-    return ["verify", "report", "--rules", str(suite.RULES), "--baseline", root, "--current", root, "--anchored"]
+    return ["report", "verify", "--rules", str(suite.RULES), "--baseline", root, "--current", root, "--anchored"]
 
 
 def test_canonical_cli_scope_and_no_rule_substitution(app, tmp_path):

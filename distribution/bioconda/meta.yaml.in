@@ -34,7 +34,8 @@ test:
     - biomount --mode offline check
     - bm watch --help
     - bm claim --help
-    - bm verify --help
+    - bm report --help
+    - bm data verify-snapshot --help
     - bm serve --help
 
 about:

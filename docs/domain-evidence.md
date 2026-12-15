@@ -1,6 +1,6 @@
 # 离线核对领域证据
 
-`bm admin domain` 把授权取得的本地摘录建成独立 SQLite 索引。每个可查询值保留提供方、稳定键、字段、上下文、发布版本、来源 URL、输入文件摘要和行号。它可以回答某个判读轴的标签是否变化，不能据此推断患者风险、治疗选择或完整数据库中记录的存在性。
+`bm exp domain` 把授权取得的本地摘录建成独立 SQLite 索引。每个可查询值保留提供方、稳定键、字段、上下文、发布版本、来源 URL、输入文件摘要和行号。它可以回答某个判读轴的标签是否变化，不能据此推断患者风险、治疗选择或完整数据库中记录的存在性。
 
 ## 用两个合成版本验证
 
@@ -11,16 +11,16 @@ set -eu
 dir=$(mktemp -d)
 for rev in before after
 do
-  bm admin domain build "examples/domain-evidence/$rev.tsv" "$dir/$rev.db" > "$dir/$rev.json"
+  bm exp domain build "examples/domain-evidence/$rev.tsv" "$dir/$rev.db" > "$dir/$rev.json"
 done
 pin() { python -c 'import json,sys;print(json.load(open(sys.argv[1]))["index_sha256"])' "$1"; }
 a=$(pin "$dir/before.json")
 b=$(pin "$dir/after.json")
-bm admin domain lookup "$dir/before.db" --expect "$a" \
+bm exp domain lookup "$dir/before.db" --expect "$a" \
   --provider clinvar --key VCV000000001 --field somatic_impact
 for field in somatic_impact oncogenicity germline
 do
-  bm admin domain compare "$dir/before.db" "$dir/after.db" --expect "$a" --expect-after "$b" \
+  bm exp domain compare "$dir/before.db" "$dir/after.db" --expect "$a" --expect-after "$b" \
     --provider clinvar --key VCV000000001 --field "$field"
 done
 ~~~
@@ -46,7 +46,7 @@ done
 两种直接导入都需要 `--release` 和 `--source-url`，模拟数据另加 `--synthetic`。例如已备好一个 Open Targets JSONL 摘录后可运行以下命令。
 
 ~~~bash
-bm admin domain build "$LOCAL_JSONL" release.db --input-format opentargets \
+bm exp domain build "$LOCAL_JSONL" release.db --input-format opentargets \
   --dataset associationByOverallDirect --release "$RELEASE" --source-url "$ORIGIN_URL"
 ~~~
 

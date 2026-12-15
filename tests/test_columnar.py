@@ -67,7 +67,7 @@ def test_optional_dependencies_are_lazy(tmp_path, monkeypatch):
 
 
 def test_clinvar_projection_and_source_binding(tmp_path, parquet, monkeypatch):
-    monkeypatch.setattr(columnar, "BATCH", 1)
+    monkeypatch.setattr(columnar, "ROW_GROUP", 1)
     source = install(tmp_path)
     install(tmp_path, "new", "Benign")
     out = tmp_path / "projection"
@@ -160,7 +160,7 @@ def test_verify_replays_rows_even_after_rehashing(tmp_path, parquet):
 
 
 def test_delta_schema_empty_or_nullable_and_failed_stream(tmp_path, parquet, monkeypatch):
-    monkeypatch.setattr(columnar, "BATCH", 1)
+    monkeypatch.setattr(columnar, "SCAN_BATCH", 1)
     row = dict(source="clinvar", key="VCV000000001", change="added", before=None, after='{"stars":2}')
     for n in (0, 3):
         target = tmp_path / f"{n}.parquet"
@@ -244,7 +244,7 @@ def test_pinned_requires_external_trust_and_never_reads_current_source(tmp_path,
 
 
 def test_authenticated_payload_pruning_reuse_and_full_audit(tmp_path, parquet, monkeypatch):
-    monkeypatch.setattr(columnar, "BATCH", 1024)
+    monkeypatch.setattr(columnar, "ROW_GROUP", 1024)
     src = tmp_path / "synthetic.tsv"
     with src.open("w") as stream:
         stream.write("\t".join(columnar.clinvar_variants.COLUMNS) + "\tVRS_ID\n")
@@ -330,3 +330,12 @@ def test_typed_streaming_predicates_arent_pushed_as_null(parquet, tmp_path):
         assert [r["variation_id"] for r in select(3, 4)["records"]] == [5, 4, 7]
         assert select(3, 4, 2)["truncated"]
         assert not select(9, 10)["records"]
+
+
+def test_scan_batch_size_does_not_fragment_row_groups(tmp_path, parquet, monkeypatch):
+    monkeypatch.setattr(columnar, "SCAN_BATCH", 1907)
+    row = dict(source="clinvar", key="VCV000000001", change="added", before=None, after="{}")
+    target = tmp_path / "many.parquet"
+    columnar.write_delta(target, (row for _ in range(131073)))
+    meta = parquet.read_metadata(target)
+    assert [meta.row_group(i).num_rows for i in range(meta.num_row_groups)] == [65536, 65536, 1]

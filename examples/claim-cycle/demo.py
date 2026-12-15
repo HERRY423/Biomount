@@ -49,7 +49,8 @@ class Demo:
         return json.loads(result)
 
     def cli(self, *args):
-        return self.run("-m", "biomount.brief_cli", "--mode", "offline", "claim", *args)
+        route = "claim" if args[0] == "compile" or str(args[0]).startswith("--") else "exp"
+        return self.run("-m", "biomount.brief_cli", "--mode", "offline", route, *args)
 
     def panel(self):
         root = self.root / "panel"

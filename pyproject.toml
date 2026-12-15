@@ -28,7 +28,11 @@ Repository = "https://github.com/HERRY423/Biomount"
 Documentation = "https://github.com/HERRY423/Biomount/blob/main/docs/quickstart.md"
 
 [tool.setuptools]
-packages = ["biomount", "biomount.local"]
+packages = [
+    "biomount", "biomount.local", "biomount._analysis", "biomount._catalog",
+    "biomount._evidence", "biomount._feeds", "biomount._review", "biomount._services",
+    "biomount.experimental",
+]
 include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
