@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 mod cache;
 mod catalog_budget;
 mod catalog_result;
@@ -58,8 +59,6 @@ impl std::ops::Deref for NodeRef<'_> {
     }
 }
 
-const MAX_OBSERVED_MIME_BYTES: usize = 1024 * 1024;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FsError {
     NotFound,
@@ -108,6 +107,20 @@ pub struct DirEntry<'a> {
 pub struct Opened {
     pub fh: u64,
     pub immutable: bool,
+}
+
+/// Pin the open description before handing a read to a bounded worker.
+pub struct PreparedRead {
+    file: Arc<OpenFile>,
+    fh: u64,
+    offset: u64,
+    size: u32,
+}
+
+impl PreparedRead {
+    pub fn paged(&self) -> bool {
+        self.file.paged
+    }
 }
 
 pub struct ReadBytes {
@@ -178,14 +191,14 @@ struct Handles {
     open: HashMap<u64, Arc<OpenFile>>,
     // Attributes remain available after the cached bytes are evicted.
     observed: HashMap<u64, ObservedResource>,
-    observed_mime_bytes: usize,
+    observed_attr_bytes: usize,
 }
 
 impl Handles {
     fn discard(&mut self, retired: Vec<u64>) {
         for ino in retired {
             if let Some(old) = self.observed.remove(&ino) {
-                self.observed_mime_bytes -= old.attr_bytes();
+                self.observed_attr_bytes -= old.attr_bytes();
             }
         }
     }
@@ -193,19 +206,19 @@ impl Handles {
         &mut self,
         ino: u64,
         mut resource: ObservedResource,
-        limit_mime: bool,
-    ) -> SystemTime {
+        attr_budget: usize,
+    ) -> Result<SystemTime, FsError> {
         let previous = self.observed.get(&ino);
         if let Some(previous) = previous {
             let unchanged = previous.digest == resource.digest;
             // An in-flight fetch can finish after a newer one if invalidation
             // detached its cache slot. Give it a snapshot without rolling back stat.
             if previous.fetched.started > resource.fetched.started {
-                return if unchanged {
+                return Ok(if unchanged {
                     previous.modified
                 } else {
                     resource.fetched.timestamp
-                };
+                });
             }
             resource.modified = if unchanged {
                 previous.modified
@@ -216,19 +229,17 @@ impl Handles {
                     .max(previous.modified + Duration::from_nanos(1))
             };
         }
-        self.observed_mime_bytes -= previous.map_or(0, ObservedResource::attr_bytes);
-        if self.observed_mime_bytes + resource.attr_bytes() > MAX_OBSERVED_MIME_BYTES {
-            resource.bio.clear();
-            if limit_mime
-                && self.observed_mime_bytes + resource.attr_bytes() > MAX_OBSERVED_MIME_BYTES
-            {
-                resource.mime = None;
-            }
+        // Never silently strip provenance. Reserve all attributes before
+        // replacing the previous revision or publishing a handle to the log.
+        let kept = self.observed_attr_bytes - previous.map_or(0, ObservedResource::attr_bytes);
+        let cost = resource.attr_bytes();
+        if cost > attr_budget.saturating_sub(kept) {
+            return Err(FsError::SnapshotBudget);
         }
-        self.observed_mime_bytes += resource.attr_bytes();
+        self.observed_attr_bytes = kept + cost;
         let modified = resource.modified;
         self.observed.insert(ino, resource);
-        modified
+        Ok(modified)
     }
 }
 
@@ -246,6 +257,7 @@ pub struct Vfs {
     paged: Option<paged::Paged>,
     backends: Vec<Backend>,
     handles: Mutex<Handles>,
+    attr_budget: usize,
     open_budget: Option<OpenBudget>,
     next: AtomicU64,
     mounted: SystemTime,
@@ -289,10 +301,10 @@ impl Vfs {
         // Consume the local broker before any stdio process is spawned.
         let paged = paged::Paged::connect()?;
         let node_limit = catalog.nodes;
-        let extra = usize::from(observer.is_some()) + usize::from(paged.is_some());
+        let extra = 3 * usize::from(observer.is_some()) + 2 * usize::from(paged.is_some());
         catalog.nodes = catalog
             .nodes
-            .checked_sub(2 * extra)
+            .checked_sub(extra)
             .ok_or_else(|| anyhow::anyhow!("catalog exceeds projected node limit"))?;
         let (mut tree, sessions) = session::start_servers(servers, helper, catalog).await?;
         let backends: Vec<_> = sessions
@@ -305,17 +317,20 @@ impl Vfs {
             .collect();
         let setup = async {
             if observer.is_some() {
+                let journal = |stream, mime: &[u8]| Entry {
+                    kind: Kind::Readset(stream),
+                    attrs: BioAttrs::from([
+                        (MIME, mime.to_vec()),
+                        ("user.bio.privacy_class", b"private".to_vec()),
+                    ]),
+                    size: 0,
+                };
                 tree.add_local(
                     ".session",
-                    "readset.json",
-                    Entry {
-                        kind: Kind::Readset,
-                        attrs: BioAttrs::from([
-                            (MIME, b"application/json".to_vec()),
-                            ("user.bio.privacy_class", b"private".to_vec()),
-                        ]),
-                        size: 0,
-                    },
+                    [
+                        ("readset.json", journal(false, b"application/json")),
+                        ("events.ndjson", journal(true, b"application/x-ndjson")),
+                    ],
                 )?;
             }
             if let Some(p) = &paged {
@@ -324,6 +339,10 @@ impl Vfs {
                     (SHA256, p.sha256.as_str()),
                     ("user.bio.privacy_class", "private"),
                     ("user.bio.projection_id", &p.projection_id),
+                    (
+                        "user.bio.io_mode",
+                        if p.immutable { "fs-verity" } else { "direct" },
+                    ),
                     ("user.bio.merkle_root", &p.merkle_root),
                     ("user.bio.release", &p.release),
                     ("user.bio.assembly", &p.assembly),
@@ -333,12 +352,14 @@ impl Vfs {
                 .collect();
                 tree.add_local(
                     "local",
-                    "records.parquet",
-                    Entry {
-                        kind: Kind::Paged,
-                        attrs,
-                        size: p.len(),
-                    },
+                    [(
+                        "records.parquet",
+                        Entry {
+                            kind: Kind::Paged,
+                            attrs,
+                            size: p.len(),
+                        },
+                    )],
                 )?;
             }
             dynamic::Dynamic::connect(&tree, &backends, node_limit).await
@@ -359,6 +380,7 @@ impl Vfs {
             paged,
             backends,
             handles: Mutex::default(),
+            attr_budget: catalog.bytes,
             open_budget,
             next: AtomicU64::new(1),
             mounted: SystemTime::now(),
@@ -418,7 +440,7 @@ impl Vfs {
             Kind::Tool(tool) => (0o500, tool.script.len() as u64, self.mounted),
             Kind::Search(script) => (0o500, script.len() as u64, self.mounted),
             Kind::Paged => (0o400, node.entry.size, self.mounted),
-            Kind::Readset => {
+            Kind::Readset(stream) => {
                 let pinned = fh.and_then(|id| {
                     self.handles
                         .lock()
@@ -428,8 +450,7 @@ impl Vfs {
                         .filter(|file| file.ino == ino)
                         .map(|file| file.bytes.len())
                 });
-                let size =
-                    pinned.unwrap_or_else(|| self.observer.as_ref().unwrap().snapshot().len());
+                let size = pinned.unwrap_or_else(|| self.observer.as_ref().unwrap().len(*stream));
                 (0o400, size as u64, self.mounted)
             }
             Kind::Resource(_) => {
@@ -498,6 +519,69 @@ impl Vfs {
             }))
     }
 
+    async fn fetch(
+        &self,
+        ino: u64,
+        node: &NodeRef<'_>,
+        resource: &tree::Resource,
+    ) -> Result<cache::Data, FsError> {
+        let backend = &self.backends[node.server];
+        self.dynamic
+            .prepare(ino, &backend.client, &backend.cache)
+            .await
+            .map_err(|_| FsError::Io)?;
+        backend
+            .cache
+            .read(&backend.client, resource)
+            .await
+            .map_err(|e| {
+                if matches!(e.downcast_ref::<rmcp::service::ServiceError>(),
+                            Some(rmcp::service::ServiceError::McpError(err))
+                                if err.code == rmcp::model::ErrorCode::RESOURCE_NOT_FOUND)
+                {
+                    return FsError::NotFound;
+                }
+                // Dynamic identifiers can disclose research interests.
+                if matches!(node, NodeRef::Catalog(_)) {
+                    eprintln!("mcpfs: resources/read: {e:#}");
+                }
+                FsError::Io
+            })
+    }
+
+    /// Linux sendfile clients can treat an initial i_size of zero as EOF
+    /// without attempting a read. Resolve only the explicitly named leaf.
+    /// Fetching metadata never opens a handle or credits observed bytes.
+    pub async fn describe(&self, attr: Attr) -> Result<Attr, FsError> {
+        if !attr.needs_size() {
+            return Ok(attr);
+        }
+        let ino = attr.ino;
+        let node = self.node(ino)?;
+        let Kind::Resource(resource) = &node.entry.kind else {
+            return Ok(attr);
+        };
+        let data = self.fetch(ino, &node, resource).await?;
+        let mut handles = self.handles.lock().unwrap();
+        if self.dynamic.retired(ino) {
+            return Err(FsError::NotFound);
+        }
+        handles.observe(
+            ino,
+            ObservedResource {
+                bio: data.bio,
+                size: data.bytes.len() as u64,
+                mime: data.mime,
+                digest: data.digest,
+                fetched: data.fetched,
+                modified: self.mounted,
+            },
+            self.attr_budget,
+        )?;
+        drop(handles);
+        self.attr(ino, None)
+    }
+
     pub async fn open(&self, ino: u64) -> Result<Opened, FsError> {
         let node = self.node(ino)?;
         if matches!(node.entry.kind, Kind::Directory) {
@@ -516,7 +600,7 @@ impl Vfs {
             .transpose()?;
         // Local FUSE can run without an OpenBudget. Still bound simultaneously
         // retained copies of the volatile journal, including in-flight reads.
-        let report = matches!(node.entry.kind, Kind::Readset)
+        let report = matches!(node.entry.kind, Kind::Readset(_))
             .then(|| {
                 self.reports
                     .clone()
@@ -528,31 +612,10 @@ impl Vfs {
             Kind::Directory => unreachable!(),
             Kind::Tool(tool) => (tool.script.clone(), None),
             Kind::Search(script) => (script.clone(), None),
-            Kind::Readset => (self.observer.as_ref().unwrap().snapshot().into(), None),
+            Kind::Readset(stream) => (self.observer.as_ref().unwrap().export(*stream), None),
             Kind::Paged => (Arc::from([]), None),
             Kind::Resource(resource) => {
-                let backend = &self.backends[node.server];
-                self.dynamic
-                    .prepare(ino, &backend.client, &backend.cache)
-                    .await
-                    .map_err(|_| FsError::Io)?;
-                let data = backend
-                    .cache
-                    .read(&backend.client, resource)
-                    .await
-                    .map_err(|e| {
-                        if matches!(e.downcast_ref::<rmcp::service::ServiceError>(),
-                            Some(rmcp::service::ServiceError::McpError(err))
-                                if err.code == rmcp::model::ErrorCode::RESOURCE_NOT_FOUND)
-                        {
-                            return FsError::NotFound;
-                        }
-                        // Dynamic identifiers can disclose research interests.
-                        if matches!(node, NodeRef::Catalog(_)) {
-                            eprintln!("mcpfs: resources/read: {e:#}");
-                        }
-                        FsError::Io
-                    })?;
+                let data = self.fetch(ino, &node, resource).await?;
                 (
                     data.bytes,
                     Some((
@@ -571,7 +634,7 @@ impl Vfs {
             .open_budget
             .as_ref()
             .filter(|_| {
-                (metadata.is_some() || matches!(node.entry.kind, Kind::Readset))
+                (metadata.is_some() || matches!(node.entry.kind, Kind::Readset(_)))
                     && !bytes.is_empty()
             })
             .map(|budget| {
@@ -584,8 +647,9 @@ impl Vfs {
             })
             .transpose()?;
         let fh = self.next.fetch_add(1, Ordering::Relaxed);
-        let immutable = matches!(node.entry.kind, Kind::Search(_) | Kind::Tool(_));
         let paged = matches!(node.entry.kind, Kind::Paged);
+        let immutable = matches!(node.entry.kind, Kind::Search(_) | Kind::Tool(_))
+            || (paged && self.paged.as_ref().is_some_and(|p| p.immutable));
         let mut handles = self.handles.lock().unwrap();
         if self.dynamic.retired(ino) {
             return Err(FsError::NotFound);
@@ -598,10 +662,7 @@ impl Vfs {
             );
         }
         let modified = if let Some((mime, digest, fetched, bio, uri)) = metadata {
-            if let Some(log) = &self.observer {
-                log.open(fh, uri, &digest, bytes.len() as u64);
-            }
-            handles.observe(
+            let time = handles.observe(
                 ino,
                 ObservedResource {
                     bio,
@@ -611,8 +672,12 @@ impl Vfs {
                     fetched,
                     modified: self.mounted,
                 },
-                self.open_budget.is_some(),
-            )
+                self.attr_budget,
+            )?;
+            if let Some(log) = &self.observer {
+                log.open(fh, uri, &digest, bytes.len() as u64);
+            }
+            time
         } else {
             self.mounted
         };
@@ -632,6 +697,16 @@ impl Vfs {
     }
 
     pub fn read(&self, ino: u64, fh: u64, offset: u64, size: u32) -> Result<ReadBytes, FsError> {
+        self.read_prepared(self.prepare_read(ino, fh, offset, size)?)
+    }
+
+    pub fn prepare_read(
+        &self,
+        ino: u64,
+        fh: u64,
+        offset: u64,
+        size: u32,
+    ) -> Result<PreparedRead, FsError> {
         let file = self
             .handles
             .lock()
@@ -641,8 +716,26 @@ impl Vfs {
             .filter(|file| file.ino == ino)
             .cloned()
             .ok_or(FsError::BadHandle)?;
+        Ok(PreparedRead {
+            file,
+            fh,
+            offset,
+            size,
+        })
+    }
+
+    pub fn read_prepared(&self, read: PreparedRead) -> Result<ReadBytes, FsError> {
+        let PreparedRead {
+            file,
+            fh,
+            offset,
+            size,
+        } = read;
         if file.paged {
             let page = self.paged.as_ref().unwrap().read(offset, size)?;
+            if let Some(log) = &self.observer {
+                log.read(fh, offset, page.len());
+            }
             return Ok(ReadBytes {
                 file,
                 range: 0..0,
@@ -786,6 +879,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attribute_pressure_is_atomic_and_the_budget_can_be_reclaimed() {
+        let mut handles = Handles::default();
+        let make = || ObservedResource {
+            bio: BioAttrs::from([("user.bio.release", vec![42; 1024])]),
+            size: 1 << 22,
+            mime: Some("application/json".into()),
+            digest: [1; 32],
+            fetched: FetchTime::now(),
+            modified: UNIX_EPOCH,
+        };
+        let budget = make().attr_bytes() * 2048;
+        for ino in 1..=2048 {
+            handles.observe(ino, make(), budget).unwrap();
+        }
+        assert_eq!(handles.observed[&2048].bio["user.bio.release"].len(), 1024);
+        assert_eq!(
+            handles.observe(2049, make(), budget),
+            Err(FsError::SnapshotBudget)
+        );
+        assert!(!handles.observed.contains_key(&2049));
+        let mut next = make();
+        next.digest[0] = 2;
+        next.bio.insert("user.bio.assembly", b"GRCh38".to_vec());
+        assert_eq!(
+            handles.observe(1, next, budget),
+            Err(FsError::SnapshotBudget)
+        );
+        assert_eq!(handles.observed[&1].digest, [1; 32]);
+        handles.discard(vec![1]);
+        handles.observe(2049, make(), budget).unwrap();
+    }
+
+    #[test]
     fn older_fetch_cannot_rollback_resource_attributes() {
         let started = Instant::now();
         let resource = |ordinal: u8| {
@@ -804,9 +930,9 @@ mod tests {
         };
         let mut handles = Handles::default();
         let ino = ROOT + 1;
-        handles.observe(ino, resource(0), false);
-        let latest = handles.observe(ino, resource(2), false);
-        let detached = handles.observe(ino, resource(1), false);
+        handles.observe(ino, resource(0), 64).unwrap();
+        let latest = handles.observe(ino, resource(2), 64).unwrap();
+        let detached = handles.observe(ino, resource(1), 64).unwrap();
         assert!(detached < latest);
         assert_eq!(handles.observed[&ino].modified, latest);
         assert_eq!(handles.observed[&ino].size, 2);
@@ -821,7 +947,7 @@ pub fn capabilities(binary: &str) {
             "binary": binary, "protocol": 1,
             "upstream": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
             "features": ["catalog_limits", "deadlines", "initialize_first", "read_only_cache",
-                         "observation", "dynamic", "verified_backing", "control"]
+                         "observation", "dynamic", "verified_backing", "control", "verified_lru", "fs_verity_cache", "typed_templates", "audit_stream", "control_bearer", "control_backpressure"]
         })
     );
 }

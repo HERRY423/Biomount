@@ -1,9 +1,11 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, anyhow};
 use fuse_backend_rs::abi::fuse_abi::{
     BatchForgetIn, ForgetOne, InHeader, IoctlIn, IoctlOut, Opcode, OpenIn, OpenOut, OutHeader,
+    ReadIn,
 };
 use fuse_backend_rs::api::filesystem::FileSystem;
 use fuse_backend_rs::api::server::{MAX_BUFFER_SIZE, Server};
@@ -46,6 +48,7 @@ struct Backend {
     exit: Mutex<Option<(EventConsumer, EventNotifier)>>,
     opens: Arc<Semaphore>,
     calls: Arc<Semaphore>,
+    reads: Arc<Semaphore>,
 }
 
 struct Job {
@@ -57,6 +60,7 @@ struct Job {
 
 enum Action {
     Open(u64),
+    Read(mcpfs_vfs::PreparedRead),
     Invoke(Run),
 }
 
@@ -206,6 +210,29 @@ impl Backend {
         }
         let writer = job.writer()?;
         let available = writer.available_bytes();
+        if header.opcode == Opcode::Read as u32 {
+            if len != size_of::<InHeader>() + size_of::<ReadIn>() {
+                return job.error(&header, libc::EINVAL);
+            }
+            let request: ReadIn = body.read_obj()?;
+            let size = request.size.min(1 << 20);
+            if available < size_of::<OutHeader>() + size as usize {
+                return job.error(&header, libc::EINVAL);
+            }
+            let Ok(slot) = self.reads.clone().try_acquire_owned() else {
+                return job.error(&header, libc::EAGAIN);
+            };
+            let read =
+                match self
+                    .fs
+                    .vfs
+                    .prepare_read(header.nodeid, request.fh, request.offset, size)
+                {
+                    Ok(read) => read,
+                    Err(error) => return job.error(&header, mcpfs_ioctl::errno(error)),
+                };
+            return Ok(Dispatch::Deferred(header.unique, slot, Action::Read(read)));
+        }
         if header.opcode == Opcode::Open as u32 {
             if len != size_of::<InHeader>() + size_of::<OpenIn>()
                 || available < size_of::<OutHeader>() + size_of::<OpenOut>()
@@ -298,7 +325,6 @@ impl Backend {
             Opcode::Lookup,
             Opcode::Forget,
             Opcode::Getattr,
-            Opcode::Read,
             Opcode::Statfs,
             Opcode::Release,
             Opcode::Fsync,
@@ -349,6 +375,26 @@ impl Backend {
                 self.fs.runtime.spawn(async move {
                     let _slot = slot;
                     match action {
+                        Action::Read(read) => {
+                            let vfs = fs.vfs.clone();
+                            let result =
+                                tokio::task::spawn_blocking(move || vfs.read_prepared(read))
+                                    .await
+                                    .map_err(|_| libc::EIO)
+                                    .and_then(|r| r.map_err(mcpfs_ioctl::errno));
+                            let current = fs.epoch.lock().unwrap();
+                            if *current == epoch {
+                                job.finish(|| {
+                                    job.reply(
+                                        unique,
+                                        result
+                                            .as_ref()
+                                            .map(|bytes| ([0u8; 0], bytes.as_ref()))
+                                            .map_err(|err| *err),
+                                    )
+                                });
+                            }
+                        }
                         Action::Open(inode) => {
                             let result = fs.open_file(inode).await;
                             let current = fs.epoch.lock().unwrap();
@@ -468,6 +514,7 @@ pub(crate) fn serve(fs: GuestFs, listener: &mut Listener) -> Result<()> {
         exit: Mutex::new(Some(new_event_consumer_and_notifier(EventFlag::NONBLOCK)?)),
         opens: Arc::new(Semaphore::new(IN_FLIGHT_OPENS)),
         calls: Arc::new(Semaphore::new(IN_FLIGHT_CALLS)),
+        reads: Arc::new(Semaphore::new(64)),
     });
     let mut daemon = VhostUserDaemon::new("mcpfs-virtiofs".into(), backend, memory)
         .map_err(|error| anyhow!("creating vhost-user daemon: {error}"))?;

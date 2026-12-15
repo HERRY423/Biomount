@@ -294,3 +294,34 @@ def test_explicit_reviewed_draft_reselected_for_strict_graph_report(snap, tmp_pa
     path.write_bytes(json_bytes(doc))
     with pytest.raises(ValueError, match="differs"):
         capture.compile_draft(path, snap.root, digest(path.read_bytes()))
+
+
+def test_session_replays_pinned_ndjson_with_real_nextflow_retries(tmp_path, snap, upstream):
+    expected = resource(snap, GENE)
+    expected["uri_sha256"] = digest(("bio://" + GENE).encode())
+    first = {**expected, "state": "open", "released": False, "ranges": []}
+    tool = {"fh": 2, "name_sha256": "1" * 64, "input_sha256": "2" * 64,
+            "output_sha256": "3" * 64, "status": "json"}
+    lines = [dict(event="start", format=capture.OBSERVED, scope="vfs_calls_only"),
+             dict(event="open", resource=first), dict(event="read", fh=1, offset=4, length=first["size"] - 4),
+             dict(event="read", fh=1, offset=0, length=8), dict(event="release", fh=1),
+             dict(event="tool", tool=tool), dict(event="tool", tool=tool)]
+
+    def encode(items):
+        return b"".join(json.dumps(dict(item, seq=i), separators=(",", ":")).encode() + b"\n"
+                        for i, item in enumerate(items))
+
+    path = tmp_path / "events.ndjson"
+    path.write_bytes(encode(lines[:1]))
+    with bm.session(observed=path, trace=upstream("nf-core-rnaseq-trace.txt")) as run:
+        path.write_bytes(encode(lines))
+    assert run.receipt["resources"] == [expected] and run.receipt["tools"] == [tool, tool]
+    assert run.receipt["nextflow"]["same_name_after_failure"] == 4
+    raw = path.read_bytes()
+    draft = capture.draft(snap, observed=path, expect_observed=digest(raw), **CHOSEN)
+    assert draft["candidates"][0]["observed"]["handles"] == [1]
+    for bad in (raw[:-1], raw.replace(b'"seq":2', b'"seq":4'), encode([*lines, lines[1]]),
+                encode([*lines, lines[2]]), encode([*lines, dict(event="truncated")]),
+                encode([*lines[:2], dict(event="read", fh=1, offset=0, length=2**64)])):
+        with pytest.raises(ValueError):
+            capture._journal(bad)

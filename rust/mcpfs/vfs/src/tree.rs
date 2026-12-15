@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;
@@ -39,7 +40,7 @@ pub(crate) enum Kind {
     Resource(Resource),
     Tool(Tool),
     Search(Arc<[u8]>),
-    Readset,
+    Readset(bool),
     Paged,
 }
 
@@ -82,7 +83,7 @@ impl Entry {
 
     fn payload_bytes(&self) -> usize {
         let identity = match &self.kind {
-            Kind::Directory | Kind::Readset | Kind::Paged => 0,
+            Kind::Directory | Kind::Readset(_) | Kind::Paged => 0,
             Kind::Resource(resource) => {
                 resource.uri.capacity() + resource.digest.as_ref().map_or(0, String::capacity)
             }
@@ -541,14 +542,21 @@ impl Tree {
         })
     }
 
-    pub(crate) fn add_local(&mut self, dir: &str, name: &str, entry: Entry) -> Result<()> {
+    pub(crate) fn add_local(
+        &mut self,
+        dir: &str,
+        entries: impl IntoIterator<Item = (&'static str, Entry)>,
+    ) -> Result<()> {
         ensure!(
             self.nodes[0].child(dir).is_none(),
             "reserved local root {dir}"
         );
-        self.bytes.charge(entry.payload_bytes())?;
         let parent = self.add_node(ROOT, dir.into(), Entry::default())?;
-        self.add_node(parent, name.into(), entry)?;
+        for (name, entry) in entries {
+            self.bytes.charge(entry.payload_bytes())?;
+            self.add_node(parent, name.into(), entry)?;
+        }
+        self.nodes[(parent - ROOT) as usize].sort_children();
         self.nodes[0].sort_children();
         Ok(())
     }

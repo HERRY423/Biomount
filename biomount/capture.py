@@ -50,8 +50,58 @@ def _publish(path, value):
         os.link(stage, path)
 
 
+def _events(raw):
+    """Fold a pinned prefix of the VFS event stream into the existing observation view."""
+    resources, tools = {}, []
+    if not raw.endswith(b"\n"):
+        raise ValueError("incomplete VFS event")
+    for seq, line in enumerate(io.BytesIO(raw)):
+        item = _json(line)
+        if (len(line) > 4096 or not isinstance(item, dict) or type(item.get("seq")) is not int
+                or item.pop("seq") != seq):
+            raise ValueError("missing or reordered VFS events")
+        event = item.pop("event", None)
+        if seq == 0:
+            if event != "start" or item != {"format": OBSERVED, "scope": "vfs_calls_only"}:
+                raise ValueError("invalid VFS event header")
+        elif event == "open" and set(item) == {"resource"}:
+            row = item["resource"]
+            if (not isinstance(row, dict) or type(row.get("fh")) is not int or row["fh"] in resources
+                    or row.get("state") != "open" or row.get("ranges") != [] or row.get("released") is not False
+                    or type(row.get("size")) is not int):
+                raise ValueError("invalid VFS open")
+            resources[row["fh"]] = row
+        elif event == "tool" and set(item) == {"tool"}:
+            tools.append(item["tool"])
+        elif event in ("read", "release"):
+            handle = item.pop("fh", None)
+            if type(handle) is not int or handle not in resources or resources[handle]["released"]:
+                raise ValueError("unknown or released VFS handle")
+            row = resources[handle]
+            if event == "release" and not item:
+                row["released"] = True
+                continue
+            start, length = item.get("offset"), item.get("length")
+            if (event != "read" or set(item) != {"offset", "length"} or type(start) is not int
+                    or type(length) is not int or start < 0 or not 0 < length <= row["size"] - start):
+                raise ValueError("invalid VFS read")
+            ranges = []
+            for a, b in sorted([*row["ranges"], [start, start + length]]):
+                if ranges and a <= ranges[-1][1]:
+                    ranges[-1][1] = max(b, ranges[-1][1])
+                else:
+                    ranges.append([a, b])
+            if len(ranges) > 32:
+                raise ValueError("VFS coverage overflow")
+            row.update(ranges=ranges, state="byte_complete" if ranges == [[0, row["size"]]] else "observed_partial")
+        else:
+            raise ValueError("unknown or truncated VFS event")
+    return dict(format=OBSERVED, scope="vfs_calls_only", resources=[resources[k] for k in sorted(resources)],
+                tools=tools, truncated=False, dropped_resources=0, dropped_tools=0)
+
+
 def _journal(raw):
-    log = _json(raw)
+    log = _events(raw) if raw.startswith(b'{"event":"start",') else _json(raw)
     if isinstance(log, dict) and log.get("format") == "biomount.capture.v1":
         if (log.get("status") != "observed" or any(not HEX.fullmatch(log[k]) for k in
                 ("start_sha256", "observations_sha256"))):
@@ -82,7 +132,7 @@ def _journal(raw):
                 scope, size, ranges = item.get("scope"), item.get("size"), item.get("ranges")
                 hashes = {"uri_sha256", "sha256"} if scope == "vfs_bytes" else {"projection_id"}
                 if (set(item) != fields | hashes or scope not in ("vfs_bytes", "open_only", "paged_bytes")
-                        or type(item["released"]) is not bool or type(size) is not int or not 0 < size < 2**64
+                        or type(item["released"]) is not bool or type(size) is not int or not 0 <= size < 2**64
                         or not isinstance(ranges, list) or len(ranges) > 65536 or (scope == "open_only" and ranges)):
                     raise ValueError("invalid VFS resource")
                 end = -1
@@ -106,6 +156,10 @@ def _observed(snapshot, selected, path, expect):
     log = _journal(raw)
     # Validate the whole exported resource set, including records other than the target.
     files = {digest(uri["uri"].encode()): uri["name"] for uri in snapshot.list_resources()}
+    # A dynamic mount shortens gene URIs. A matching path is only a hint:
+    # require the selected snapshot's exact length AND verified content hash.
+    files.update({digest(("bio://" + name).encode()): name
+                  for name in snapshot.files if name.startswith("gene/")})
     matching, partial, checked = [], [], {}
     for item in log["resources"]:
         if not item["released"]:
@@ -464,6 +518,8 @@ def session(*, out=None, observed=None, trace=None):
     if observed:
         end = bounded(Path(observed))
         final = _journal(end)
+        if start.startswith(b'{"event":"start",') and not end.startswith(start):
+            raise ValueError("VFS event prefix changed during the session")
         for group in ("resources", "tools"):
             n = len(initial[group])
             if final[group][:n] != initial[group]:

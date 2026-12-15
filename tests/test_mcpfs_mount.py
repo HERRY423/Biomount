@@ -51,7 +51,7 @@ def test_lazy_no_preload_and_no_inherited_ambient_authority(tmp_path, monkeypatc
 @pytest.mark.parametrize("args", [
     ["--fast-fail-s", "0"], ["--fast-fail-s", "121"],
     ["--dynamic", "--workspace", "."], ["--dynamic", "--snapshot", "."],
-    ["--dynamic", "--live"], ["--dynamic", "--with-biomcp"],
+    ["--dynamic", "--with-biomcp"],
     ["--dynamic", "--resource", "file:///tmp"], ["--ctl-sock", "relative"],
     ["--ctl-sock", "/private/ctl", "--with-biomcp"], ["--backing-socket", "/private/records"],
     ["--backing-expect", "a"*64], ["--backing-socket", "/private/records", "--backing-expect", "oops"],
@@ -82,4 +82,26 @@ def test_socket_must_remain_reachable_across_mount(tmp_path):
     path = str(tmp_path / "same")
     with pytest.raises(ValueError, match="distinct"):
         mount.run([str(mountpoint), "--ctl-sock", path, "--backing-socket", path, "--backing-expect", "a"*64], [])
+    with pytest.raises(ValueError, match="distinct"):
+        mount.run([str(mountpoint), "--ctl-sock", path, "--backing-socket", path + ".token",
+                   "--backing-expect", "a"*64], [])
     assert not mountpoint.exists()
+
+def test_backing_and_scoped_templates_share_only_one_offline_core(tmp_path):
+    import json
+    from biomount.projects import PROJECT_FORMAT
+
+    project = tmp_path / "project.json"
+    project.write_text(json.dumps({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": ["HBB"]}))
+    bar = ("--dynamic", "--backing-socket", "/private/records", "--backing-expect", "1" * 64)
+    for scope in (("--live",), ("--project", str(project), "--live")):
+        cmd, env = launch(tmp_path / "m", *bar, *scope)
+        assert "--live" in cmd and "offline" in cmd and env["MCPFS_DYNAMIC"] == "1"
+        assert env["MCPFS_BACKING_EXPECT"] == "1" * 64
+    for scope, name in (("--snapshot", "manifest.json"), ("--workspace", "workspace.json")):
+        (tmp_path / name).write_text("{}")
+        cmd, env = launch(tmp_path / "m", *bar, scope, str(tmp_path))
+        assert cmd[-2:] == [scope, str(tmp_path)] and "offline" in cmd and "--dynamic" in cmd
+        assert env["MCPFS_BACKING_SOCKET"] == "/private/records"
+        with pytest.raises(ValueError, match="live"):
+            mount.run([str(tmp_path / "bad"), *bar, scope, str(tmp_path), "--live"], [])

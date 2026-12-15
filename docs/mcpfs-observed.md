@@ -1,10 +1,10 @@
 # 在 mcpfs 中核对实际读取范围
 
-在 `biomount mount` 加上 `--observe`，或启动补丁版 VFS 时设置 `MCPFS_OBSERVE=1`。默认关闭。开启后，挂载根目录的 `.session/readset.json` 展示当前 VFS 实例看到了哪些资源读取与工具调用。它适合查找需要正式登记的证据，不能自动证明某个人读懂了文件、使用了某个字段或认可了结论。
+在 `biomount mount` 加上 `--observe`，或启动仓内 VFS 时设置 `MCPFS_OBSERVE=1`。默认关闭。开启后，挂载根目录的 `.session/readset.json` 展示当前 VFS 实例看到了哪些资源读取与工具调用。它适合查找需要正式登记的证据，不能自动证明某个人读懂了文件、使用了某个字段或认可了结论。
 
 ## 在单用户 Linux 挂载中试用
 
-先用 `scripts/install_mcpfs.sh` 构建固定版本及补丁。下面的操作需要可用的 FUSE 挂载权限。示例使用公开的说明文档，不需要项目资料。每次开启使用独立目录。
+先用 `scripts/install_mcpfs.sh` 构建仓内运行时。下面的操作需要可用的 FUSE 挂载权限。示例使用公开的说明文档，不需要项目资料。每次开启使用独立目录。
 
 ~~~bash
 set -eu
@@ -48,7 +48,7 @@ PY
 | `observed_partial` | 同一句柄有一部分字节范围未覆盖。重复读同一段不会增加覆盖量 |
 | `byte_complete` | 该句柄的非空返回并集覆盖从 0 到文件长度的全部字节。无法据此确认上层应用收到全部字节、科学家阅读或图表引用 |
 | `coverage_overflow` | 该句柄超过跟踪限额，或出现越界、标识冲突等不一致。后续读取不能恢复为完整 |
-| `open`，`scope=open_only` | 分页资源只记录投影 ID 和长度。即使读取过内容，也不推测进程读了哪些行 |
+| `scope=paged_bytes` | Successful VFS byte ranges and a projection ID. This cannot identify a row, record or citation. Legacy `open_only` exports carry no ranges. |
 
 `released` 与覆盖状态分开。释放后保留原有观察，关闭 VFS 时内存中的记录消失。观察范围是整个实例，共享挂载时不可按用户、PID、任务或客户机划分记录。分开研究时请分开进程和挂载。
 
@@ -56,8 +56,14 @@ PY
 
 ## 限额和引用边界
 
-单个实例最多保存前 512 次资源打开和前 256 次工具返回。每个小文件句柄最多同时跟踪 32 段互不相邻的区间。超过限额或遇到无法可靠归属的并发读取时，`truncated` 会设为 `true`。另有 `dropped_resources` 和 `dropped_tools` 分别统计未收录的打开和调用结果。即使计数为 0，也要先检查 `truncated`。检查失败时请缩小工作范围并在新实例中重试。
+单个实例最多保存前 8,192 次资源打开和前 4,096 次工具返回。每个小文件句柄最多同时跟踪 32 段互不相邻的区间。超过限额或遇到无法可靠归属的并发读取时，`truncated` 会设为 `true`。另有 `dropped_resources` 和 `dropped_tools` 分别统计未收录的打开和调用结果。即使计数为 0，也要先检查 `truncated`。检查失败时请缩小工作范围并在新实例中重试。
 
 记录不写入原始 URI、工具名、参数或正文。可枚举的标识、低熵输入、摘要组合与访问大小仍可暴露研究兴趣。仅向同一受信任范围开放，共享给不受信任的使用者时保持关闭。若需留存，请将快照写到挂载点外的受控目录，并核对记录是否发生截断。保存的 JSON 没有签名或防回滚保证。
 
 正式引用需要在指定的冻结快照上用 [`evidence read` 和 `evidence cite`](evidence-workspace.md#核对原值与登记引用) 选择并绑定相应字段。软件可以重放已登记条件，科学结论仍需独立判断。
+
+## Incremental export
+
+Open `.session/events.ndjson` for a pinned prefix of the append-only session history. Reopen to see later events. Sequence numbers start at zero. The stream records opens, successful nonempty ranges, releases and tool results. A dropped record or exhaustion of the 16 MiB stream limit produces a terminal truncation event. A client must reject a discontinuous or truncated stream. A saved prefix needs its own trusted digest. Closing a mount discards both views.
+
+`bm.session(observed=...)` accepts either view. For a reviewed draft, copy the export off the mount and use `bm claim draft --observed FILE --expect-observed SHA256`. The selected snapshot must match the URI, size and actual digest. Repeated tool invocations on one handle remain separate observations. A draft still needs an explicit field and predicate before compilation. Cached pages and read-ahead cannot attribute a claim to an application.

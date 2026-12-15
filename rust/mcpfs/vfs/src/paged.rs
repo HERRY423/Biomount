@@ -1,8 +1,11 @@
 //! One opt-in host-local file, authorized by a digest supplied by the operator.
 //! No path, descriptor or Merkle metadata comes from the MCP server or guest.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
+use std::os::unix::fs::MetadataExt;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -16,7 +19,56 @@ const HASH: u64 = 32;
 const FANOUT: u64 = PAGE / HASH;
 const MAX_READ: u32 = 1024 * 1024;
 
+// At most 4 MiB of retained verified payload per projection. Separate slots
+// coalesce readers of the same block without serializing unrelated preads.
+const CACHE_BLOCKS: usize = 64;
+type Block = Arc<OnceLock<Result<Box<[u8]>, FsError>>>;
+type Stamp = (u64, i64, i64, i64, i64);
+
+fn stamp(file: &File) -> Result<Stamp, FsError> {
+    let m = file.metadata().map_err(|_| FsError::Io)?;
+    Ok((
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
+}
+
+#[derive(Default)]
+struct Blocks {
+    stamp: Option<[Stamp; 2]>,
+    recent: VecDeque<(u64, Block)>,
+}
+
+impl Blocks {
+    fn slot(&mut self, stamp: [Stamp; 2], number: u64) -> Block {
+        if self.stamp != Some(stamp) {
+            self.recent.clear();
+            self.stamp = Some(stamp);
+        }
+        let block = self
+            .recent
+            .iter()
+            .position(|(n, _)| *n == number)
+            .and_then(|i| self.recent.remove(i))
+            .map(|(_, block)| block)
+            .filter(|block| !matches!(block.get(), Some(Err(_))))
+            .unwrap_or_default();
+        if self.recent.len() >= CACHE_BLOCKS {
+            self.recent.pop_back();
+        }
+        self.recent.push_front((number, block.clone()));
+        block
+    }
+}
+
 pub(crate) struct Paged {
+    blocks: Mutex<Blocks>,
+    pub(crate) immutable: bool,
+    #[cfg(test)]
+    verifications: std::sync::atomic::AtomicUsize,
     data: File,
     proof: File,
     size: u64,
@@ -27,6 +79,35 @@ pub(crate) struct Paged {
     pub(crate) sha256: String,
     pub(crate) assembly: String,
     pub(crate) release: String,
+}
+
+// FS_IOC_MEASURE_VERITY succeeds only for an immutable fs-verity file.
+// This authorizes page caching, never the content. Every cache fill still
+// authenticates to the projection root supplied independently by the caller.
+#[cfg(target_os = "linux")]
+fn sealed(file: &File) -> bool {
+    use std::os::fd::AsRawFd;
+    #[repr(C)]
+    struct Measure {
+        algorithm: u16,
+        size: u16,
+        digest: [u8; 64],
+    }
+    // The ioctl encodes only the fixed 4-byte header of fsverity_digest.
+    let request = libc::_IOWR::<[u16; 2]>(b'f' as u32, 134);
+    let mut out = Measure {
+        algorithm: 0,
+        size: 64,
+        digest: [0; 64],
+    };
+    // SAFETY: out lives through this call and reserves the advertised bytes.
+    let status = unsafe { libc::ioctl(file.as_raw_fd(), request, &mut out) };
+    status == 0 && matches!((out.algorithm, out.size), (1, 32) | (2, 64))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sealed(_: &File) -> bool {
+    false
 }
 
 fn is_hash(text: &str) -> bool {
@@ -114,6 +195,10 @@ impl Paged {
             );
         }
         Ok(Self {
+            blocks: Mutex::default(),
+            immutable: sealed(&data) && sealed(&proof),
+            #[cfg(test)]
+            verifications: Default::default(),
             data,
             proof,
             size,
@@ -165,16 +250,28 @@ impl Paged {
         if offset >= self.size || size == 0 {
             return Ok(Vec::new());
         }
-        if size > MAX_READ {
-            return Err(FsError::Io);
-        }
-        let end = (offset + size as u64).min(self.size);
+        let end = (offset + u64::from(size.min(MAX_READ))).min(self.size);
+        let stamp = if self.immutable {
+            [(0, 0, 0, 0, 0); 2]
+        } else {
+            [stamp(&self.data)?, stamp(&self.proof)?]
+        };
         let mut output = Vec::with_capacity((end - offset) as usize);
-        let mut block = vec![0; BLOCK as usize];
         for n in offset / BLOCK..end.div_ceil(BLOCK) {
             let start = n * BLOCK;
-            let buf = &mut block[..(self.size - start).min(BLOCK) as usize];
-            self.checked_block(n, buf)?;
+            let slot = self.blocks.lock().unwrap().slot(stamp, n);
+            let buf = slot
+                .get_or_init(|| {
+                    #[cfg(test)]
+                    self.verifications
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut bytes =
+                        vec![0; (self.size - start).min(BLOCK) as usize].into_boxed_slice();
+                    self.checked_block(n, &mut bytes)?;
+                    Ok(bytes)
+                })
+                .as_ref()
+                .map_err(|err| *err)?;
             output.extend_from_slice(
                 &buf[offset.saturating_sub(start) as usize..(end - start).min(BLOCK) as usize],
             );
@@ -375,9 +472,30 @@ mod tests {
         };
         assert!(open(&"0".repeat(64)).is_err());
         let p = open(&pin).unwrap();
+        assert!(!p.immutable);
         assert_eq!(p.read(split - 1, 16).unwrap(), b"\x07end");
         assert!(p.read(u64::MAX, 1).unwrap().is_empty());
-        assert!(p.read(0, MAX_READ + 1).is_err());
+        let checks = || p.verifications.load(std::sync::atomic::Ordering::Relaxed);
+        let initial = checks();
+        for i in 0..16 {
+            assert_eq!(p.read(i * 4096, 4096).unwrap().len(), 4096);
+        }
+        assert_eq!(checks() - initial, 1);
+        let before = checks();
+        std::thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| assert_eq!(p.read(BLOCK, 16).unwrap(), [7; 16]));
+            }
+        });
+        assert_eq!(checks() - before, 1);
+        assert_eq!(p.read(0, u32::MAX).unwrap().len(), MAX_READ as usize);
+        for i in 0..=CACHE_BLOCKS {
+            assert_eq!(p.read(i as u64 * BLOCK, 1).unwrap(), [7]);
+        }
+        assert_eq!(p.blocks.lock().unwrap().recent.len(), CACHE_BLOCKS);
+        let before = checks();
+        assert_eq!(p.read(0, 1).unwrap(), [7]);
+        assert_eq!(checks() - before, 1);
         data.write_all_at(b"x", split + 2).unwrap();
         assert!(p.read(split, 1).is_err());
         assert!(p.read(split - 1, 2).is_err());

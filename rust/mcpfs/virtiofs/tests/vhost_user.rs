@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 #![cfg(target_os = "linux")]
 
 use std::ffi::CString;

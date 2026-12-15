@@ -1,6 +1,6 @@
 # 在 Linux 上复用一个 Biomount 工具会话
 
-`mcpfs serve` 启动一个常驻的 MCP 标准输入输出服务，完成一次目录发现。之后每个 `mcpfs invoke` 通过本机 Unix 套接字调用同一会话中的工具。无须挂载权限、`/dev/fuse` 或网络端口。此入口依赖 Linux 的 `SO_PEERCRED` 和 `/proc`。macOS 与 Windows 原生环境没有经过验证。
+`mcpfs serve` 启动一个常驻的 MCP 标准输入输出服务，完成一次目录发现。之后每个 `mcpfs invoke` 通过本机 Unix 套接字调用同一会话中的工具。无须挂载权限、`/dev/fuse` 或网络端口。Rust 入口使用 Unix 流套接字、对端 UID 检查和每会话独立凭据。macOS 与 Windows 原生环境没有经过验证。
 
 ## 无挂载调用
 
@@ -58,8 +58,12 @@ fusermount3 -u "$run/bio"
 - `mcpfs serve --ctl-sock PATH` 在两个 MCP 时限变量都未设置时采用 5 秒空闲、30 秒总上限。有效进度只能延长空闲等待。若设置任一变量，按[时限配置](mcpfs-deadlines.md)解析。指定 `--fast-fail-s 4` 会覆盖两项为 4 秒，支持 1 至 120 的整数。此选项紧跟套接字路径，之后依次可写 `--catalog-budget-mib M`、`--max-nodes N`、`--initialize-first`，再写 `-- PROGRAM [ARGS...]`。
 - 这些限制作用于单次 MCP 请求。Biomount 上游仍有独立的 `BIOMOUNT_DEADLINE`，默认 4 秒。按业务需要单独调高。仍可能出现 `BIOMOUNT_PENDING`。超时、断开或结果过大时，请先核实有副作用的调用是否已执行。
 - 使用绝对路径，直接父目录必须由当前有效用户拥有、权限为 0700，且不能是符号链接。服务端拒绝覆盖已有条目，客户端要求套接字归当前用户所有、权限为 0600。双向校验连接对端的有效 UID。服务收到 SIGINT 或 SIGTERM 正常退出时清理自己的套接字。异常退出后建议新建私有目录。
-- 同一 UID 的进程可以调用会话开放的全部工具，共享服务的凭据和策略。勿用于共享账号的租户隔离，勿转交已连接的描述符。控制通道本身不接受命令行、服务器地址或文件路径。具体工具参数仍受服务端权限约束。
-- 每个连接仅一次调用，最多并行处理 8 个连接。超额连接会被关闭。请求名 1–255 字节，参数为最多 1 MiB 的 JSON 对象，响应最多 16 MiB。请求读取与响应发送各限 5 秒。客户端等待回复最多 130 秒，以覆盖可配置的最长 MCP 请求。格式错误、截断及多余数据均拒绝。
+- 同一 UID 且能读取会话凭据的进程可以调用会话开放的全部工具，共享服务的凭据和策略。勿用于共享账号的租户隔离，勿转交已连接的描述符。控制通道本身不接受命令行、服务器地址或文件路径。具体工具参数仍受服务端权限约束。
+- 每个连接仅一次调用，最多并行处理 8 个连接。第 9 个并发连接会在上传参数前收到忙碌响应。请求名 1–255 字节，参数为最多 1 MiB 的 JSON 对象，响应最多 16 MiB。请求读取与响应发送各限 5 秒。客户端等待回复最多 130 秒，以覆盖可配置的最长 MCP 请求。格式错误、截断及多余数据均拒绝。
+
+The server creates `PATH.token` with 32 random bytes and mode 0600. The helper reads it from the same private directory as the socket. Never copy this file, pass a token on the command line, or distribute it with a report. A normal shutdown removes the socket and credential. A crash may leave both behind. Use a new directory for every session. Processes sharing an account may be able to read the credential.
+
+After peer and directory checks, read one admission byte. `0xa2` means the server is busy and no request has been accepted. On `0xa1`, send the 32 credential bytes, then wait for `0xa1` before sending any tool name or arguments. `0xa3` rejects the credential. Older helpers must be upgraded with the server.
 
 调试原始接口时，长度均按字节用大端序编码。请求由工具名长度（u16）、JSON 长度（u32）、UTF-8 工具名和 JSON 正文依次组成。客户端写完后必须关闭写端，服务端确认 EOF 后才会调用工具。响应依次为状态（u8）、正文长度（u32）和正文。状态 1 为 JSON 成功，2 为 JSON 错误，3 为 JSON 字符串编码的文本。自编客户端也要在发送参数前核验服务端 UID 和端点权限。
 

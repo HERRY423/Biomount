@@ -22,7 +22,6 @@ const REGION: u64 = BIO + 3;
 const GRCH38: u64 = BIO + 4;
 const FIRST: u64 = BIO + 16;
 const END: u64 = BIO * 2;
-const MAX_KEYS: usize = 4096;
 
 const JSON: u8 = 1;
 const MD: u8 = 2;
@@ -30,6 +29,10 @@ const VCV: u8 = 4;
 const FASTA: u8 = 8;
 
 impl crate::Attr {
+    pub fn needs_size(&self) -> bool {
+        self.kind == FileKind::File && self.size == 0 && (FIRST..END).contains(&self.ino)
+    }
+
     /// Dynamic entries may be revoked by resources/list_changed.
     pub fn cache_timeout(&self, default: Duration) -> Duration {
         if (BIO..END).contains(&self.ino) {
@@ -40,14 +43,67 @@ impl crate::Attr {
     }
 }
 
-fn template(uri: &str) -> u8 {
-    match uri {
-        "bio://gene/{symbol}/record.json" => JSON,
-        "bio://gene/{symbol}/summary.md" => MD,
-        "bio://clinvar/{accession}" => VCV,
-        "bio://region/GRCh38/{interval}.fa" => FASTA,
-        _ => 0,
-    }
+// An advertised template can only narrow this typed, local allowlist. The
+// same row drives discovery, revocation, child names and URI construction.
+struct Schema {
+    bit: u8,
+    parent: u64,
+    index: usize,
+    leaf: &'static str,
+    uri: &'static str,
+    mime: &'static str,
+}
+
+const SCHEMAS: &[Schema] = &[
+    Schema {
+        bit: JSON,
+        parent: GENE,
+        index: 1,
+        leaf: "record.json",
+        uri: "bio://gene/{symbol}/record.json",
+        mime: "application/json",
+    },
+    Schema {
+        bit: MD,
+        parent: GENE,
+        index: 2,
+        leaf: "summary.md",
+        uri: "bio://gene/{symbol}/summary.md",
+        mime: "text/markdown",
+    },
+    Schema {
+        bit: VCV,
+        parent: CLINVAR,
+        index: 0,
+        leaf: "",
+        uri: "bio://clinvar/{accession}",
+        mime: "application/json",
+    },
+    Schema {
+        bit: FASTA,
+        parent: GRCH38,
+        index: 0,
+        leaf: "",
+        uri: "bio://region/GRCh38/{interval}.fa",
+        mime: "text/x-fasta",
+    },
+];
+
+fn schema(parent: u64, index: usize) -> Option<&'static Schema> {
+    SCHEMAS
+        .iter()
+        .find(|s| s.parent == parent && s.index == index)
+}
+
+fn template(uri: &str, mime: Option<&str>) -> Result<u8> {
+    let Some(s) = SCHEMAS.iter().find(|s| s.uri == uri) else {
+        return Ok(0);
+    };
+    ensure!(
+        mime.is_none_or(|value| value == s.mime),
+        "dynamic template MIME mismatch"
+    );
+    Ok(s.bit)
 }
 
 async fn discover(client: &Client) -> Result<u8> {
@@ -65,7 +121,7 @@ async fn discover(client: &Client) -> Result<u8> {
         };
         ensure!(page.resource_templates.len() <= 64, "too many templates");
         for row in page.resource_templates {
-            let flag = template(&row.uri_template);
+            let flag = template(&row.uri_template, row.mime_type.as_deref())?;
             ensure!(mask & flag == 0, "duplicate dynamic template");
             mask |= flag;
         }
@@ -154,7 +210,7 @@ impl Slots {
         if let Some(&id) = self.by_name.get(&pair) {
             return Ok(id);
         }
-        if self.by_id.len() >= MAX_KEYS || self.nodes + nodes > limit || FIRST + self.next >= END {
+        if nodes > limit.saturating_sub(self.nodes) || FIRST + self.next >= END {
             return Err(FsError::SnapshotBudget);
         }
         let id = FIRST + self.next;
@@ -261,13 +317,9 @@ impl Dynamic {
         let Some((key, index)) = slots.id(ino) else {
             bail!("retired inode")
         };
-        let flag = match (key.parent, index) {
-            (GENE, 1) => JSON,
-            (GENE, 2) => MD,
-            (CLINVAR, 0) => VCV,
-            (GRCH38, 0) => FASTA,
-            _ => bail!("expected a template resource"),
-        };
+        let flag = schema(key.parent, index)
+            .ok_or_else(|| anyhow::anyhow!("expected a template resource"))?
+            .bit;
         ensure!(
             self.mask & confirmed.1 & flag != 0,
             "template no longer available"
@@ -306,8 +358,9 @@ impl Dynamic {
             }
             REGION => add("GRCh38", GRCH38, Directory, FASTA),
             FIRST..END => {
-                add("record.json", ino + 1, File, JSON);
-                add("summary.md", ino + 2, File, MD);
+                for field in SCHEMAS.iter().filter(|s| s.parent == GENE) {
+                    add(field.leaf, ino + field.index as u64, File, field.bit);
+                }
             }
             _ => (),
         }
@@ -340,8 +393,8 @@ impl Dynamic {
         let mut slots = self.slots.lock().unwrap();
         let above = self.parent(parent, &slots).ok_or(FsError::NotDirectory)?;
         let id = match name {
-            "." => parent,
-            ".." => above,
+            "." => return Ok(Some(parent)),
+            ".." => return Ok(Some(above)),
             _ if allowed(parent, name) => {
                 slots.admit(parent, name, self.nodes_for(parent), self.node_limit)?
             }
@@ -372,27 +425,21 @@ impl Dynamic {
             (parent, Entry::default(), 2 + subdirs)
         } else {
             let (key, index) = slots.id(ino)?;
-            let name = &key.name;
-            let (parent, uri, mime) = match (key.parent, index) {
-                (GENE, 1) if self.mask & JSON != 0 => (
-                    base(ino),
-                    format!("bio://gene/{name}/record.json"),
-                    "application/json",
-                ),
-                (GENE, 2) if self.mask & MD != 0 => (
-                    base(ino),
-                    format!("bio://gene/{name}/summary.md"),
-                    "text/markdown",
-                ),
-                (CLINVAR, 0) => (CLINVAR, format!("bio://clinvar/{name}"), "application/json"),
-                (GRCH38, 0) => (
-                    GRCH38,
-                    format!("bio://region/GRCh38/{name}"),
-                    "text/x-fasta",
-                ),
-                _ => return None,
+            let field = schema(key.parent, index).filter(|f| self.mask & f.bit != 0)?;
+            let parent = if index == 0 { key.parent } else { base(ino) };
+            let arg = if key.parent == GRCH38 {
+                key.name.strip_suffix(".fa")?
+            } else {
+                &key.name
             };
-            (parent, Entry::resource(&uri, &json!({"mimeType":mime})), 1)
+            let (prefix, rest) = field.uri.split_once('{')?;
+            let (_, suffix) = rest.split_once('}')?;
+            let uri = format!("{prefix}{arg}{suffix}");
+            (
+                parent,
+                Entry::resource(&uri, &json!({"mimeType":field.mime})),
+                1,
+            )
         };
         Some(Arc::new(Node {
             parent,
@@ -597,10 +644,33 @@ mod tests {
     }
 
     #[test]
-    fn exhaustion_keeps_referenced_identities_and_forget_returns_capacity() {
+    fn typed_schema_refuses_mismatched_media_and_unknown_templates() {
+        for schema in SCHEMAS {
+            assert_eq!(template(schema.uri, Some(schema.mime)).unwrap(), schema.bit);
+            assert!(template(schema.uri, Some("text/html")).is_err());
+        }
+        assert_eq!(template("file:///{path}", None).unwrap(), 0);
+    }
+
+    #[test]
+    fn dot_lookups_do_not_pin_a_forgotten_family() {
         let d = configured(JSON);
+        let parent = lookup(&d, GENE, "TP53");
+        let child = lookup(&d, parent, "record.json");
+        for _ in 0..16 {
+            assert_eq!(lookup(&d, parent, "."), parent);
+            assert_eq!(lookup(&d, parent, ".."), GENE);
+        }
+        assert!(d.forget(parent, 1).is_empty());
+        assert!(d.forget(child, 1).contains(&parent));
+    }
+
+    #[test]
+    fn no_forget_walk_is_limited_only_by_the_projected_node_budget() {
+        const KEYS: usize = 30_000;
+        let d = Dynamic::with_limit(JSON, 0, 2 + 2 * KEYS).unwrap();
         let first = lookup(&d, GENE, "0");
-        for i in 1..MAX_KEYS {
+        for i in 1..KEYS {
             lookup(&d, GENE, &i.to_string());
         }
         assert_eq!(

@@ -27,7 +27,7 @@ from .resources import (
     TEMPLATES,
     ResourceNotFound,
     change_token, list_resources, resource_kind, resource_page, subscribable, ttl_ms,
-    list_skills,
+    list_skills, scoped_uri,
     read_dynamic_resource, read_resource, resource_metadata,
 )
 from .tools import TOOLS, Text, ToolInputError
@@ -228,9 +228,14 @@ class Subscriptions:
 
 
 def _check_dynamic(snapshot, project, live=False):
-    if (snapshot is not None or project is not None or live or policy.current().project_bound
-            or policy.current().mode != "offline" or CONFIG.l0_snapshot):
-        raise ValueError("--dynamic requires offline mode without --live, a project, snapshot or workspace")
+    if (policy.current().mode != "offline" or CONFIG.l0_snapshot
+            or (policy.current().project_bound and project is None)):
+        raise ValueError("--dynamic requires offline mode and an explicit scope for bound projects")
+    if snapshot is not None:
+        from .snapshots import Snapshot
+        from .workspace import Workspace
+        if live or project is not None or not isinstance(snapshot, (Snapshot, Workspace)):
+            raise ValueError("--dynamic requires one frozen snapshot or workspace")
 
 
 def handle(method: str, params: dict, client_version: list, *, snapshot=None, project=None, subscriptions=None,
@@ -295,6 +300,11 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         return _call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project)
     if method == "resources/list":
         try:
+            if dynamic and (snapshot or project):
+                if params.get("cursor") is not None:
+                    raise ValueError("unexpected dynamic cursor")
+                name = snapshot.entrypoint if snapshot else "project.json"
+                return {"resources": [{"uri": (snapshot or project).prefix + name, "name": name}]}
             if snapshot and getattr(snapshot, "has_review", False):
                 return snapshot.resource_page(params.get("cursor"))
             if snapshot or project:
@@ -303,6 +313,9 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         except ValueError as exc:
             raise RpcError(-32602, str(exc)) from None
     if method == "resources/templates/list":
+        if dynamic and (snapshot or project):
+            return {"resourceTemplates": [{**r, "description": "Only genes in this project or current snapshot."}
+                                          for r in TEMPLATES]}
         return {"resourceTemplates": DYNAMIC_TEMPLATES if dynamic else [] if snapshot or project else TEMPLATES}
     if method in ("resources/subscribe", "resources/unsubscribe"):
         if snapshot or dynamic or subscriptions is None:
@@ -313,15 +326,19 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         if not isinstance(uri, str):
             raise RpcError(-32602, "expected a resource URI")
         try:
+            target = scoped_uri(uri, project, snapshot) if dynamic and (snapshot or project) else uri
             if snapshot:
                 attrs = resource_metadata(uri, snapshot=snapshot)
-                return {**snapshot.mcp_contents(uri), "ttlMs": ttl_ms("immutable"), "_meta": {"biomount": attrs}}
+                result = snapshot.mcp_contents(target)
+                if uri != target:
+                    result["contents"][0]["uri"] = uri
+                return {**result, "ttlMs": ttl_ms("immutable"), "_meta": {"biomount": attrs}}
             ctx = start_call(CONFIG.deadline_s)
             details = {}
-            if dynamic:
+            if dynamic and not project:
                 mime, text, details = read_dynamic_resource(uri, ctx)
             else:
-                mime, text = read_resource(uri, ctx, project)
+                mime, text = read_resource(target, ctx, project)
             attrs = resource_metadata(uri, project=project, catalog_digest=ctx.data_versions.get("gene_catalog_sha256"),
                                       assembly=ctx.data_versions.get("reference_assembly"))
             attrs.update(details)
@@ -340,7 +357,7 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         except (OSError, ValueError) as exc:
             raise RpcError(-32603, str(exc)) from None
         return {"contents": [{"uri": uri, "mimeType": mime, "text": text}],
-                "_meta": {"biomount": attrs}, "ttlMs": ttl_ms(resource_kind(uri, project))}
+                "_meta": {"biomount": attrs}, "ttlMs": ttl_ms(resource_kind(target, project))}
     if method == "skills/list":
         return {"skills": snapshot.manifest["skills"] if snapshot else list_skills()}
     raise RpcError(-32601, f"method not found: {method}")

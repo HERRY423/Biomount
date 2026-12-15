@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 use std::ffi::{CStr, OsStr};
 use std::io;
 use std::os::unix::ffi::OsStrExt;

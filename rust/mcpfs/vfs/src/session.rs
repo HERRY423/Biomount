@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;

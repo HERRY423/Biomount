@@ -13,12 +13,14 @@ from biomount import mount
 
 @pytest.mark.parametrize("field,value", [
     ("protocol", 2), ("protocol", True), ("upstream", "main"), ("binary", "mcpfs"),
+    ("features", [*mount._BASE, "control", "dynamic", "observation", "verified_backing"]),
     ("features", []), ("features", list(mount._BASE)), ("features", "all"), ("features", [{}]),
 ])
 def test_probe_requires_selected_capabilities(monkeypatch, tmp_path, field, value):
     opts = SimpleNamespace(dynamic=True, observe=True, ctl_sock="/private/a", backing_socket="/private/b")
     doc = {"binary": "mcpfs-fusefs", "upstream": mount._RUNTIME_PIN, "protocol": 1,
-           "features": [*mount._BASE, "observation", "verified_backing", "dynamic", "control"]}
+           "features": [*mount._BASE, "observation", "verified_backing", "dynamic", "control",
+                        "verified_lru", "typed_templates", "audit_stream", "control_bearer", "control_backpressure"]}
 
     def probe(command, **kw):
         assert command == ["/private/host", "--capabilities-json"]

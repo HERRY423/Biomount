@@ -1,3 +1,4 @@
+// Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 use std::ffi::OsStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +16,7 @@ const TTL: Duration = Duration::from_secs(1);
 pub(crate) struct Mount {
     vfs: Arc<Vfs>,
     ioctls: Ioctls,
+    reads: Arc<tokio::sync::Semaphore>,
     runtime: Handle,
     uid: u32,
     gid: u32,
@@ -32,13 +34,14 @@ impl Mount {
         Self {
             vfs,
             ioctls: Ioctls::default(),
+            reads: Arc::new(tokio::sync::Semaphore::new(64)),
             runtime,
             uid: nix::unistd::geteuid().as_raw(),
             gid: nix::unistd::getegid().as_raw(),
         }
     }
 
-    fn file_attr(&self, attr: Attr) -> FileAttr {
+    fn file_attr(attr: Attr, uid: u32, gid: u32) -> FileAttr {
         FileAttr {
             ino: attr.ino,
             size: attr.size,
@@ -50,8 +53,8 @@ impl Mount {
             kind: file_type(attr.kind),
             perm: attr.perm,
             nlink: attr.nlink,
-            uid: self.uid,
-            gid: self.gid,
+            uid,
+            gid,
             rdev: 0,
             blksize: 4096,
             flags: 0,
@@ -74,7 +77,32 @@ fn xattr(reply: ReplyXattr, size: u32, bytes: &[u8]) {
 impl Filesystem for Mount {
     fn lookup(&mut self, _: &Request<'_>, parent: u64, name: &OsStr, reply: ReplyEntry) {
         match self.vfs.lookup(parent, name) {
-            Ok(attr) => reply.entry(&attr.cache_timeout(TTL), &self.file_attr(attr), 0),
+            Ok(attr) if attr.needs_size() => {
+                let Ok(slot) = self.reads.clone().try_acquire_owned() else {
+                    self.vfs.forget(attr.ino, 1);
+                    return reply.error(libc::EAGAIN);
+                };
+                let (vfs, uid, gid, ino) = (self.vfs.clone(), self.uid, self.gid, attr.ino);
+                self.runtime.spawn(async move {
+                    let _slot = slot;
+                    match vfs.describe(attr).await {
+                        Ok(attr) => reply.entry(
+                            &attr.cache_timeout(TTL),
+                            &Self::file_attr(attr, uid, gid),
+                            0,
+                        ),
+                        Err(error) => {
+                            vfs.forget(ino, 1);
+                            reply.error(errno(error));
+                        }
+                    }
+                });
+            }
+            Ok(attr) => reply.entry(
+                &attr.cache_timeout(TTL),
+                &Self::file_attr(attr, self.uid, self.gid),
+                0,
+            ),
             Err(error) => reply.error(errno(error)),
         }
     }
@@ -85,7 +113,10 @@ impl Filesystem for Mount {
 
     fn getattr(&mut self, _: &Request<'_>, ino: u64, fh: Option<u64>, reply: ReplyAttr) {
         match self.vfs.attr(ino, fh) {
-            Ok(attr) => reply.attr(&attr.cache_timeout(TTL), &self.file_attr(attr)),
+            Ok(attr) => reply.attr(
+                &attr.cache_timeout(TTL),
+                &Self::file_attr(attr, self.uid, self.gid),
+            ),
             Err(error) => reply.error(errno(error)),
         }
     }
@@ -152,13 +183,21 @@ impl Filesystem for Mount {
         let Ok(offset) = u64::try_from(offset) else {
             return reply.error(libc::EINVAL);
         };
-        match self.vfs.read(ino, fh, offset, size) {
-            Ok(bytes) => {
-                self.runtime
-                    .spawn_blocking(move || reply.data(bytes.as_ref()));
+        let read = match self.vfs.prepare_read(ino, fh, offset, size) {
+            Ok(read) => read,
+            Err(error) => return reply.error(errno(error)),
+        };
+        let Ok(slot) = self.reads.clone().try_acquire_owned() else {
+            return reply.error(libc::EAGAIN);
+        };
+        let vfs = self.vfs.clone();
+        self.runtime.spawn_blocking(move || {
+            let _slot = slot;
+            match vfs.read_prepared(read) {
+                Ok(bytes) => reply.data(bytes.as_ref()),
+                Err(error) => reply.error(errno(error)),
             }
-            Err(error) => reply.error(errno(error)),
-        }
+        });
     }
 
     fn release(

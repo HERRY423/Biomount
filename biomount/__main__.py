@@ -382,9 +382,8 @@ def _main(cmd, argv, selected_project, prefix):
                     snapshot_path = os.environ.get("BIOMOUNT_SNAPSHOT")
             if project_path and snapshot_path:
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
-            if getattr(opts, "dynamic", False) and (
-                    project_path or snapshot_path or workspace_path or opts.live or opts.report_rules is not None):
-                raise ValueError("--dynamic requires a standalone offline server with pinned releases")
+            if getattr(opts, "dynamic", False) and opts.report_rules is not None:
+                raise ValueError("--report-rules requires the complete workspace catalog")
             project = selected_project if project_path else None
             if cmd == "freeze":
                 from .local import release_overrides
@@ -428,10 +427,7 @@ def _main(cmd, argv, selected_project, prefix):
                         snapshot.report_compiler = ReportCompiler(opts.report_rules, workspace=snapshot)
                         serve_stdio(snapshot=snapshot)
                     return 0
-                if opts.dynamic:
-                    serve_stdio(dynamic=True)
-                else:
-                    serve_stdio(snapshot=snapshot, project=project, live=opts.live)
+                serve_stdio(snapshot=snapshot, project=project, live=opts.live, dynamic=opts.dynamic)
             return 0
         except (ValueError, OSError, KeyError, UpstreamError, TypeError, RecursionError, OverflowError) as exc:
             if getattr(opts, "report_rules", None) is not None:

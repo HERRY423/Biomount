@@ -1,36 +1,111 @@
 //! Volatile per-mount observations of completed VFS operations. Never a citation.
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256, digest::Output};
 
 use crate::{ToolOutput, ToolStatus};
 
-const RESOURCES: usize = 512;
-const TOOLS: usize = 256;
+const RESOURCES: usize = 8192;
+const TOOLS: usize = 4096;
+const STREAM_BYTES: usize = 16 * 1024 * 1024;
+const START: &[u8] = b"{\"event\":\"start\",\"seq\":0,\"format\":\"biomount.observed.v1\",\"scope\":\"vfs_calls_only\"}\n";
+const MID: &[u8] = b"],\"tools\":[";
+const END: &[u8] = b"]}\n";
 const FRAGMENTS: usize = 32;
 
 #[derive(Default)]
 pub(crate) struct Observed(Mutex<Journal>);
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 struct Journal {
     resources: BTreeMap<u64, Resource>,
-    tools: Vec<Value>,
+    tools: Vec<Arc<[u8]>>,
+    row_bytes: usize,
+    generation: u64,
+    events: Vec<Arc<[u8]>>,
+    event_bytes: usize,
+    overflow: bool,
+    cache: [Option<Arc<[u8]>>; 2],
     dropped_resources: u64,
     dropped_tools: u64,
     truncated: bool,
 }
 
-#[derive(Clone)]
+impl Journal {
+    fn prefix(&self) -> String {
+        format!(
+            r#"{{"format":"biomount.observed.v1","scope":"vfs_calls_only","dropped_resources":{},"dropped_tools":{},"truncated":{},"resources":["#,
+            self.dropped_resources, self.dropped_tools, self.truncated
+        )
+    }
+
+    fn len(&self, stream: bool) -> usize {
+        if stream {
+            START.len() + self.event_bytes
+        } else {
+            self.prefix().len()
+                + MID.len()
+                + END.len()
+                + self.row_bytes
+                + self.resources.len().saturating_sub(1)
+                + self.tools.len().saturating_sub(1)
+        }
+    }
+
+    // Only the changed resource is encoded on mutation. stat never scans the
+    // journal and repeated opens share an immutable generation.
+    fn update(&mut self, fh: u64) {
+        let item = self.resources.get_mut(&fh).unwrap();
+        self.row_bytes -= item.encoded.len();
+        item.encoded = serde_json::to_vec(&item.render(fh)).unwrap().into();
+        self.row_bytes += item.encoded.len();
+    }
+
+    fn append(&mut self, mut event: Value) {
+        self.generation += 1;
+        self.cache = [None, None];
+        if self.overflow {
+            return;
+        }
+        let seq = self.events.len() + 1;
+        event["seq"] = json!(seq);
+        let mut line = serde_json::to_vec(&event).unwrap();
+        if self.truncated || self.event_bytes + line.len() + START.len() + 128 > STREAM_BYTES {
+            self.overflow = true;
+            self.truncated = true;
+            line = serde_json::to_vec(&json!({"event":"truncated","seq":seq})).unwrap();
+        }
+        line.push(b'\n');
+        self.event_bytes += line.len();
+        self.events.push(line.into());
+    }
+
+    fn drop_resource(&mut self) {
+        self.dropped_resources = self.dropped_resources.saturating_add(1);
+        self.truncated = true;
+        self.append(Value::default());
+    }
+
+    fn close(&mut self, fh: u64) {
+        if let Some(r) = self.resources.get_mut(&fh)
+            && !r.released
+        {
+            r.released = true;
+            self.update(fh);
+            self.append(json!({"event":"release","fh":fh}));
+        }
+    }
+}
+
 enum Source {
     Bytes { uri_sha256: String, sha256: String },
     Paged { projection_id: String },
 }
 
-#[derive(Clone)]
 struct Resource {
+    encoded: Arc<[u8]>,
     source: Source,
     size: u64,
     released: bool,
@@ -40,7 +115,7 @@ struct Resource {
 
 impl Resource {
     fn record(&mut self, start: u64, len: usize) {
-        if self.overflow || len == 0 || matches!(self.source, Source::Paged { .. }) {
+        if self.overflow || len == 0 {
             return;
         }
         // Count the actual returned slice, never the requested length. If the
@@ -83,7 +158,7 @@ impl Resource {
                 row["uri_sha256"] = json!(uri_sha256);
             }
             Source::Paged { projection_id } => {
-                row["scope"] = json!("open_only");
+                row["scope"] = json!("paged_bytes");
                 row["projection_id"] = json!(projection_id);
             }
         }
@@ -104,15 +179,16 @@ impl Observed {
         if let Some(previous) = j.resources.get_mut(&fh) {
             // Never merge bytes belonging to two opens, even on handle wrap.
             previous.overflow = true;
+            j.update(fh);
         }
         if j.resources.len() == RESOURCES || j.resources.contains_key(&fh) {
-            j.dropped_resources = j.dropped_resources.saturating_add(1);
-            j.truncated = true;
+            j.drop_resource();
             return;
         }
         j.resources.insert(
             fh,
             Resource {
+                encoded: Arc::default(),
                 source,
                 size,
                 released: false,
@@ -120,6 +196,9 @@ impl Observed {
                 overflow: false,
             },
         );
+        j.update(fh);
+        let item = j.resources[&fh].render(fh);
+        j.append(json!({"event":"open","resource":item}));
     }
 
     pub(crate) fn open(&self, fh: u64, uri: &str, digest: &[u8; 32], size: u64) {
@@ -136,8 +215,7 @@ impl Observed {
     pub(crate) fn paged(&self, fh: u64, projection_id: &str, size: u64) {
         if projection_id.len() != 64 || !projection_id.bytes().all(|c| c.is_ascii_hexdigit()) {
             let mut j = self.0.lock().unwrap();
-            j.truncated = true;
-            j.dropped_resources = j.dropped_resources.saturating_add(1);
+            j.drop_resource();
             return;
         }
         self.insert(
@@ -155,24 +233,29 @@ impl Observed {
             if r.released {
                 // A concurrent release beat an in-flight read. Never reopen it.
                 j.truncated = true;
+                j.append(Value::default());
+                return;
+            }
+            if len == 0 {
                 return;
             }
             r.record(offset, len);
             if r.overflow {
                 j.truncated = true;
             }
+            j.update(fh);
+            j.append(json!({"event":"read","fh":fh,"offset":offset,"length":len}));
         }
     }
 
     pub(crate) fn release(&self, fh: u64) {
-        if let Some(r) = self.0.lock().unwrap().resources.get_mut(&fh) {
-            r.released = true;
-        }
+        self.0.lock().unwrap().close(fh);
     }
 
     pub(crate) fn clear_handles(&self) {
-        for r in self.0.lock().unwrap().resources.values_mut() {
-            r.released = true;
+        let mut j = self.0.lock().unwrap();
+        for fh in j.resources.keys().copied().collect::<Vec<_>>() {
+            j.close(fh);
         }
     }
 
@@ -190,27 +273,62 @@ impl Observed {
         });
         let mut j = self.0.lock().unwrap();
         if j.tools.len() < TOOLS {
-            j.tools.push(entry);
+            let row = serde_json::to_vec(&entry).unwrap();
+            j.row_bytes += row.len();
+            j.tools.push(row.into());
         } else {
             j.dropped_tools = j.dropped_tools.saturating_add(1);
             j.truncated = true;
         }
+        j.append(json!({"event":"tool","tool":entry}));
     }
 
-    pub(crate) fn snapshot(&self) -> Vec<u8> {
-        let j = self.0.lock().unwrap().clone();
-        let resources: Vec<_> = j
-            .resources
-            .iter()
-            .map(|(&fh, row)| row.render(fh))
-            .collect();
-        let mut bytes = serde_json::to_vec(&json!({
-            "format": "biomount.observed.v1", "scope": "vfs_calls_only",
-            "resources": resources, "tools": j.tools, "truncated": j.truncated,
-            "dropped_resources": j.dropped_resources, "dropped_tools": j.dropped_tools,
-        }))
-        .unwrap();
-        bytes.push(b'\n');
+    pub(crate) fn len(&self, stream: bool) -> usize {
+        self.0.lock().unwrap().len(stream)
+    }
+
+    pub(crate) fn export(&self, stream: bool) -> Arc<[u8]> {
+        let index = usize::from(stream);
+        let j = self.0.lock().unwrap();
+        if let Some(cached) = &j.cache[index] {
+            return cached.clone();
+        }
+        let generation = j.generation;
+        let size = j.len(stream);
+        let (prefix, rows, tools) = if stream {
+            (START.to_vec(), j.events.clone(), Vec::new())
+        } else {
+            (
+                j.prefix().into_bytes(),
+                j.resources.values().map(|r| r.encoded.clone()).collect(),
+                j.tools.clone(),
+            )
+        };
+        drop(j);
+        let mut output = Vec::with_capacity(size);
+        output.extend(prefix);
+        for (i, row) in rows.iter().enumerate() {
+            if !stream && i > 0 {
+                output.push(b',');
+            }
+            output.extend_from_slice(row);
+        }
+        if !stream {
+            output.extend_from_slice(MID);
+            for (i, row) in tools.iter().enumerate() {
+                if i > 0 {
+                    output.push(b',');
+                }
+                output.extend_from_slice(row);
+            }
+            output.extend_from_slice(END);
+        }
+        debug_assert_eq!(output.len(), size);
+        let bytes: Arc<[u8]> = output.into();
+        let mut j = self.0.lock().unwrap();
+        if j.generation == generation {
+            j.cache[index] = Some(bytes.clone());
+        }
         bytes
     }
 }
@@ -220,7 +338,7 @@ mod tests {
     use super::*;
 
     fn snapshot(log: &Observed) -> Value {
-        serde_json::from_slice(&log.snapshot()).unwrap()
+        serde_json::from_slice(&log.export(false)).unwrap()
     }
 
     #[test]
@@ -250,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_paged_and_released_handles_never_gain_coverage() {
+    fn pages_have_ranges_but_never_claim_a_resource_digest() {
         let log = Observed::default();
         log.open(1, "empty", &[0; 32], 0);
         log.read(1, 0, 0);
@@ -263,9 +381,14 @@ mod tests {
         assert_eq!(view["truncated"], true);
         for row in view["resources"].as_array().unwrap() {
             assert_eq!(row["released"], true);
-            assert_eq!(row["state"], "open");
+            if row["fh"] == 2 {
+                assert_eq!(row["state"], "byte_complete");
+            } else {
+                assert_eq!(row["state"], "open");
+            }
         }
-        assert_eq!(view["resources"][1]["scope"], "open_only");
+        assert_eq!(view["resources"][1]["scope"], "paged_bytes");
+        assert!(view["resources"][1].get("sha256").is_none());
         assert_eq!(view["resources"][1]["projection_id"], "e".repeat(64));
     }
 
@@ -321,6 +444,31 @@ mod tests {
             row["output_sha256"],
             format!("{:x}", Sha256::digest(&out.bytes))
         );
+    }
+
+    #[test]
+    fn stat_is_incremental_and_export_is_pinned_to_a_generation() {
+        let log = Observed::default();
+        for stream in [true, false] {
+            assert_eq!(log.len(stream), log.export(stream).len());
+        }
+        log.open(1, "secret", &[1; 32], 64);
+        let opened = log.export(true);
+        assert!(Arc::ptr_eq(&opened, &log.export(true)));
+        log.read(1, 12, 20);
+        log.release(1);
+        let stream = log.export(true);
+        assert!(stream.starts_with(&opened));
+        assert!(!String::from_utf8_lossy(&stream).contains("secret"));
+        for (i, line) in stream.split_inclusive(|v| *v == b'\n').enumerate() {
+            let obj: Value = serde_json::from_slice(line).unwrap();
+            assert_eq!(obj["seq"], i);
+            assert_eq!(obj["event"], ["start", "open", "read", "release"][i]);
+        }
+        for stream in [false, true] {
+            assert_eq!(log.len(stream), log.export(stream).len());
+            assert!(Arc::ptr_eq(&log.export(stream), &log.export(stream)));
+        }
     }
 
     #[test]

@@ -21,7 +21,7 @@ jobs:
       - name: Install FUSE dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
+          sudo apt-get install -y busybox fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
           test -c /dev/fuse
       - name: Build and negotiate the in-tree runtime
         run: bash scripts/install_mcpfs.sh
@@ -44,7 +44,9 @@ jobs:
             --backend "$PWD/rust/mcpfs/target/release/mcpfs-virtiofs" \
             --snapshot "$(jq -er .directory <<<"$frozen")" --expect "$(jq -er .snapshot_id <<<"$frozen")"
       - name: Check kernel dynamic mount with local data and session log
-        run: python3 tests/mcpfs_kernel.py
+        run: |
+          python3 tests/mcpfs_kernel.py
+          MCPFS_TEST_BUSYBOX=1 python3 tests/mcpfs_kernel.py
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
       - name: Check pinned and live releases through FUSE

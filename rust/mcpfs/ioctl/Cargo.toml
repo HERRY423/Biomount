@@ -1,3 +1,4 @@
+# Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
 [package]
 name = "mcpfs-ioctl"
 version.workspace = true
@@ -11,5 +12,6 @@ anyhow.workspace = true
 libc.workspace = true
 mcpfs-vfs = { path = "../vfs" }
 nix = { version = "0.29", features = ["ioctl"] }
+openssl = "0.10"
 serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }
