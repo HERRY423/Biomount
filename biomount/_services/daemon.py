@@ -47,8 +47,8 @@ def _load(data):
     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique, parse_constant=invalid)
 
 
-def _windows_private(path, *, create=False):
-    """Create a protected directory or check an inherited file ACL without localized shell output."""
+def _windows_private(path, *, create=None):
+    """Create an owner-only session entry or verify the stored owner and ACL."""
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -76,21 +76,36 @@ def _windows_private(path, *, create=False):
 
         acl = c.create_string_buffer(128)
         check(security.InitializeAcl(acl, c.sizeof(acl), 2))
-        # One inheritable allow entry for this user. No inherited grants from the parent.
-        check(security.AddAccessAllowedAceEx(acl, 2, 3, 0x1F01FF, sid))
+        # Elevated processes may default to the Administrators group as file owner.
+        # Set the token user at creation for the directory AND each child file.
+        inherit_flags = 3 if create == "directory" else 0
+        check(security.AddAccessAllowedAceEx(acl, 2, inherit_flags, 0x1F01FF, sid))
         check(security.InitializeSecurityDescriptor(descriptor, 1))
         check(security.SetSecurityDescriptorOwner(descriptor, sid, False))
         check(security.SetSecurityDescriptorDacl(descriptor, True, acl, False))
         check(security.SetSecurityDescriptorControl(descriptor, 0x1000, 0x1000))  # SE_DACL_PROTECTED
         attrs = Attributes(c.sizeof(Attributes), c.addressof(descriptor), False)
-        check(kernel.CreateDirectoryW(name, c.byref(attrs)))
-        return
+        if create == "directory":
+            check(kernel.CreateDirectoryW(name, c.byref(attrs)))
+            return
+        if create != "file":
+            raise ValueError("unsupported session entry")
+        import msvcrt
+        # GENERIC_WRITE, FILE_SHARE_READ, CREATE_NEW, FILE_ATTRIBUTE_NORMAL.
+        kernel.CreateFileW.restype = w.HANDLE
+        handle = kernel.CreateFileW(name, 0x40000000, 1, c.byref(attrs), 1, 0x80, None)
+        check(handle != w.HANDLE(-1).value)
+        try:
+            return msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+        except BaseException:
+            kernel.CloseHandle(w.HANDLE(handle))
+            raise
     # Verify the effective stored grants before publishing or reading a token.
     check(security.GetFileSecurityW(name, 5, descriptor, c.sizeof(descriptor), c.byref(used)))
     present, defaulted, acl, owner = w.BOOL(), w.BOOL(), w.LPVOID(), w.LPVOID()
     check(security.GetSecurityDescriptorOwner(descriptor, c.byref(owner), c.byref(defaulted)))
     if not owner or not security.EqualSid(owner, sid):
-        raise PermissionError("unexpected session owner")
+        raise PermissionError(f"unexpected session owner for {path.name}")
     check(security.GetSecurityDescriptorDacl(descriptor, c.byref(present), c.byref(acl), c.byref(defaulted)))
     if not present or not acl:
         raise PermissionError("missing session ACL")
@@ -107,9 +122,16 @@ def _windows_private(path, *, create=False):
 
 def _protect(directory):
     if WINDOWS:
-        _windows_private(directory, create=True)
+        _windows_private(directory, create="directory")
     else:
         directory.mkdir(mode=0o700)
+
+
+def _new_file(path, *, buffering=-1):
+    if WINDOWS:
+        fd = _windows_private(path, create="file")
+        return os.fdopen(fd, "wb", buffering=buffering)
+    return path.open("xb", buffering=buffering)
 
 
 def _private(path, directory=False):
@@ -309,7 +331,7 @@ class _Service:
         self.genes = OrderedDict()
         self.cache_lock = Lock()
         self.wake = Lock()
-        self.audit = stack.enter_context((root / "audit.ndjson").open("xb", buffering=0))
+        self.audit = stack.enter_context(_new_file(root / "audit.ndjson", buffering=0))
         if WINDOWS:
             _private(root / "audit.ndjson")
         else:
@@ -463,7 +485,7 @@ def serve(directory, *, clients=8, projection=None, expect=None, project=None, s
             listener.listen(clients)
             listener.settimeout(0.25)
         token = root / "token"
-        with token.open("xb") as f:
+        with _new_file(token) as f:
             _owned(stack, token)
             if WINDOWS:
                 _private(token)

@@ -20,7 +20,7 @@ from mcpfs_backing_fixture import build, columnar_blocks
 
 
 @contextmanager
-def running(*options):
+def running(*options, probe=True):
     with tempfile.TemporaryDirectory() as private:
         folder = Path(private).resolve()
         root = folder / "session"
@@ -36,9 +36,19 @@ def running(*options):
                 if proc.poll() is not None or time.monotonic() > until:
                     raise AssertionError(proc.communicate(timeout=1))
                 time.sleep(0.01)
-            assert daemon.request(root, "ping") == {}
+            if probe:
+                assert daemon.request(root, "ping") == {}
             yield root
-            daemon.request(root, "shutdown")
+            # A denied connection can still hold its slot until the worker exits.
+            until = time.monotonic() + 5
+            while True:
+                try:
+                    daemon.request(root, "shutdown")
+                    break
+                except BlockingIOError as exc:
+                    if "daemon busy" not in str(exc) or time.monotonic() >= until:
+                        raise
+                    time.sleep(0.01)
             assert proc.wait(timeout=10) == 0
             assert not (root / "token").exists() and not (root / "rpc.sock").exists()
             assert (root / "audit.ndjson").is_file()
@@ -54,7 +64,10 @@ def check_private_windows_file(root):
     # Never change a real session secret. Loosen a new empty file.
     import ctypes as ct
     probe = root / "permission-test"
-    probe.touch()
+    with daemon._new_file(probe):
+        daemon._private(probe)
+    with pytest.raises(FileExistsError):
+        daemon._new_file(probe)
     daemon._private(probe)
     security = ct.windll.advapi32
     desc = ct.c_void_p()
@@ -106,7 +119,9 @@ def test_mcp_and_log_are_bound_to_a_local_session():
 
 
 def test_private_endpoint_auth_and_explicit_backpressure():
-    with running("--clients", "2") as root:
+    # The published token already signals a listening endpoint. A preliminary
+    # ping would compete for one of the two slots while its worker unwinds.
+    with running("--clients", "2", probe=False) as root:
         address = daemon._address(root, (root / "token").read_bytes())
         with closing(daemon._connect(address)) as one, closing(daemon._connect(address)) as two:
             c1, c2 = daemon._receive(one, 32), daemon._receive(two, 32)
@@ -119,7 +134,7 @@ def test_private_endpoint_auth_and_explicit_backpressure():
             key = (root / "token").read_bytes()
             daemon._send(two, bytes(32) + daemon._mac(key, b"client" + c1 + bytes(32)))
             assert daemon._receive(two, 32) == b"denied"
-        assert len((root / "audit.ndjson").read_bytes().splitlines()) == 1
+        assert (root / "audit.ndjson").read_bytes() == b""
 
 
 def test_channel_reuses_authentication_but_checks_and_audits_each_call(monkeypatch):
