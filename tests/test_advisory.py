@@ -403,3 +403,17 @@ def test_unfrozen_inputs_only_request_review(pair, tmp_path, capsys):
     assert SECRET not in result
     stats = json.loads(result)["summary"]
     assert stats["review"] == 1 and stats["matches"] == 0 and stats["unassessed_records"] == 1
+
+
+def test_demo_localized_presentation_preserves_evidence(tmp_path, monkeypatch):
+    from biomount import advisory_cli, watch_demo
+    result = watch_demo.run()
+    en, zh = tmp_path / "en", tmp_path / "zh"
+    monkeypatch.delenv("BIOMOUNT_LANG", raising=False)
+    advisory_cli._write(en, result)
+    monkeypatch.setenv("BIOMOUNT_LANG", "zh")
+    advisory_cli._write(zh, result)
+    assert (en / "README.md").read_text(encoding="utf-8").startswith("# Local evidence audit")
+    assert (zh / "README.md").read_text(encoding="utf-8").startswith("# 本地证据公告审计")
+    for name in ("audit.json", "findings.tsv"):
+        assert (en / name).read_bytes() == (zh / name).read_bytes()

@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import zlib
 
+from .config import msg
 from . import advisory, advisory_store as store, attest, execution, impact, policy, review
 from .advisory_audit import Index
 from .projects import Project, json_bytes
@@ -45,24 +46,28 @@ def _write(out, result, *, draft_stream=None):
         _atomic(staged / "audit.json", json_bytes(result))
         reports = result.get("reports", [result])
         lines = [
-            "# 本地证据公告审计",
+            msg("# Local evidence audit"),
             "",
-            "本目录包含研究依赖，请保存在受限环境。",
+            msg("Keep this directory in controlled storage. It contains research dependencies."),
             "",
-            "匹配表示已核对标识、范围、旧版本和原值。待复核项缺少充分依据，未覆盖项不能推断为无变化。",
-            "请在本地安装相应数据后运行 `impact sync` 或 `recheck`，再决定是否重算。",
+            msg("Matches agree on identity, scope, prior release and prior value. Review leads need more "
+                "evidence. Uncovered fields may have changed."),
+            msg("Install the corresponding releases locally and run `impact sync` or `recheck` before deciding "
+                "what to rerun."),
             "",
-            "公共公告包 `" + result["feed_id"] + "`",
+            msg("Public feed `") + result["feed_id"] + "`",
             "",
-            "| 本地基线 | 匹配 | 待复核 | 未覆盖字段 | 范围外记录 | 未解析依赖 | 相关结论 | 步骤 | 产物 |",
+            msg("| Local baseline | Matches | Review leads | Uncovered fields | Out of scope | Unresolved "
+                "dependencies | Claims | Steps | Outputs |"),
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         if "demo" in result:
-            lines[2:2] = ["**仅为内置历史演示。未经发布方签名，不可用于真实项目。**", ""]
+            lines[2:2] = [msg("**Historical demo only. The publisher has not signed this example. Keep it "
+                              "separate from real projects.**"), ""]
         rows = []
         for report in reports:
             if report.get("error"):
-                lines.append("| 订阅验证失败 | — | — | — | — | — | — | — | — |")
+                lines.append(msg("| Subscription verification failed | — | — | — | — | — | — | — | — |"))
                 continue
             stats = report["summary"]
             lines.append(
@@ -91,9 +96,9 @@ def _write(out, result, *, draft_stream=None):
         if selected:
             lines += [
                 "",
-                "## 相关研究依赖（最多显示 30 行）",
+                msg("## Related research dependencies (first 30 rows)"),
                 "",
-                "| 状态 | 证据 | 公告旧值 | 公告新值 | 本地结论 | 步骤 | 产物 |",
+                msg("| Status | Evidence | Previous value | New value | Local claims | Steps | Outputs |"),
                 "|---|---|---|---|---|---|---|",
             ]
             for row in selected[:30]:
@@ -105,14 +110,15 @@ def _write(out, result, *, draft_stream=None):
                     )
                     + " |"
                 )
-        lines.extend(["", "`findings.tsv` 逐行列出相关结论、步骤与产物。`audit.json` 保存完整审计结果。", ""])
+        lines.extend(["", msg("See `findings.tsv` for claims, steps and outputs and `audit.json` for the full "
+                              "audit."), ""])
         if draft_stream:
             from .contribution import draft
             proposal = draft(draft_stream, result)
             _atomic(staged / "draft.json", json_bytes(proposal))
-            lines += ["## 待人工核对的公开记录", "",
-                      f"`draft.json` 列出 {len(proposal['entries'])} 条候选。没有发送任何内容。"
-                      "命中哪些公开记录也可能暴露研究兴趣，分享前请复核证据和披露范围。", ""]
+            lines += [msg("## Public records for manual review"), "",
+                      msg("`draft.json` lists {} candidates. Nothing was sent. Even public matches can reveal "
+                          "research interests. Review the evidence and disclosure scope before sharing.", len(proposal['entries'])), ""]
         _atomic(staged / "findings.tsv", review._tsv(["baseline", *fields], rows))
         _atomic(staged / "README.md", "\n".join(lines).encode())
         staged.rename(dest)
@@ -150,14 +156,14 @@ def _summary(result):
 
 def _brief(result):
     """Never echo a private filename, row, variant, revision or annotation to the terminal."""
-    lines = ["Biomount | Offline evidence check"]
+    lines = [msg("Biomount | Offline evidence check")]
     if "demo" in result:
-        lines += [result["demo"]["notice"], result["demo"]["source"] + " | " + result["demo"]["trust"],
-                  result["demo"]["coverage"]]
+        lines += [msg(result["demo"]["notice"]), result["demo"]["source"] + " | " + msg(result["demo"]["trust"]),
+                  msg(result["demo"]["coverage"])]
         for item in result["findings"]:
             lines.append(f"{' -> '.join(item['versions'])}  {item['field']}  {item['before']} -> {item['after']}")
     if result.get("input_kind") in ("vcf", "manuscript"):
-        lines.append("Identifier leads require review. They do not establish a change to your study.")
+        lines.append(msg("Identifier leads require review. They do not establish a change to your study."))
     if result.get("input_kind") == "manuscript" and result.get("dependencies_sha256"):
         lines.append(f"Linked for review | {result['summary']['claims']} claims | {result['summary']['outputs']} outputs")
     if "normalization" in result:
@@ -174,10 +180,9 @@ def _brief(result):
         lines.append(f"Subscriptions checked: {len(reports)} | verification failures: {result['failed']}")
     totals = {k: sum(r["summary"][k] for r in reports if "summary" in r)
               for k in ("matches", "review", "uncovered", "unassessed_records", "unresolved_dependencies")}
-    lines.extend([f"{totals['matches']} matches | {totals['review']} review leads | "
-                  f"{totals['uncovered']} uncovered | {totals['unassessed_records']} unassessed records | "
-                  f"{totals['unresolved_dependencies']} unresolved dependencies",
-                  "Coverage gaps are not evidence of no change.", "Feed ID: " + result["feed_id"]])
+    lines.extend([msg("{} matches | {} review leads | {} uncovered | {} unassessed records | "
+                      "{} unresolved dependencies", *totals.values()),
+                  msg("Coverage gaps are not evidence of no change."), msg("Feed ID: {}", result["feed_id"])])
     return "\n".join(lines)
 
 

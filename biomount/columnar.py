@@ -201,6 +201,7 @@ def _connection():
 
 def _query(conn, table, groups, manifest, chrom, start, end, limit, reader=None):
     import duckdb
+    import pyarrow.compute as pc
     pa, _ = _arrow()
     if not isinstance(chrom, str) or not all(type(x) is int for x in (start, end, limit)):
         raise ValueError("expected chromosome name and integer bounds and limit")
@@ -209,15 +210,23 @@ def _query(conn, table, groups, manifest, chrom, start, end, limit, reader=None)
         raise ValueError("use a valid 1-based closed interval and a limit of 1 to 1000")
     selected = [i for i, (c, p) in enumerate(groups)
                 if (c is None or c[0] <= contig.chrom <= c[1]) and (p is None or p[0] <= end and start <= p[1])]
-    batches = table.iter_batches(batch_size=BATCH, row_groups=selected, use_threads=False)
-    stream = pa.RecordBatchReader.from_batches(table.schema_arrow, batches)
+
+    # DuckDB 1.2.0 can push a null-typed predicate into PyArrow 17. Keep the
+    # inclusive filter typed and streaming, then let DuckDB do the global top-k.
+    def matches():
+        for batch in table.iter_batches(batch_size=BATCH, row_groups=selected, use_threads=False):
+            pos = batch.column("position")
+            in_range = pc.and_(pc.greater_equal(pos, start), pc.less_equal(pos, end))
+            yield batch.filter(pc.and_(pc.equal(batch.column("chrom"), contig.chrom), in_range))
+
+    stream = pa.RecordBatchReader.from_batches(table.schema_arrow, matches())
     # DuckDB only receives Arrow batches, never a filename, URL, extension or SQL from the caller.
     key = "variation_id" if manifest["dataset"] == CLINVAR else "allele"
     try:
         conn.register("slice_rows", stream)
         try:
-            rows = conn.execute("SELECT * FROM slice_rows WHERE chrom=? AND position BETWEEN ? AND ? "
-                                f"ORDER BY position,{key} LIMIT ?", [contig.chrom, start, end, limit+1]).fetchall()
+            rows = conn.execute(f"SELECT * FROM slice_rows ORDER BY position,{key} LIMIT ?",
+                                [limit + 1]).fetchall()
         finally:
             conn.unregister("slice_rows")
     except duckdb.Error as exc:

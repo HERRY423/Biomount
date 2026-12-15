@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 import math
 import os
 import threading
@@ -85,6 +86,9 @@ class RuntimeConfig:
     gnomad_dataset: str = "gnomad_r4"
     max_region_bp: int = 1_000_000
     workers: int = 16
+    project: str | None = None
+    snapshot: str | None = None
+    language: str = "en"
     _explicit_endpoints: frozenset[str] = field(default=frozenset(), repr=False)
 
     def __post_init__(self):
@@ -129,7 +133,31 @@ class RuntimeConfig:
             gnomad_dataset=get("BIOMOUNT_GNOMAD_DATASET", "gnomad_r4"),
             max_region_bp=int(_float(env, "BIOMOUNT_MAX_REGION_BP", 1_000_000)),
             workers=int(_float(env, "BIOMOUNT_WORKERS", 16)),
+            project=get("BIOMOUNT_PROJECT"), snapshot=get("BIOMOUNT_SNAPSHOT"),
+            language=get("BIOMOUNT_LANG", "en"),
         )
+
+    def child_env(self):
+        """Export just this explicit configuration for a trusted child CLI."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("BIOMOUNT_") and k != "NCBI_API_KEY"}
+        if self.ncbi_api_key:
+            env["NCBI_API_KEY"] = self.ncbi_api_key
+        for key in ("mode", "data_dir", "cache_dir", "prefer", "ledger_key", "hgnc_tsv", "reference_dir",
+                    "l0_snapshot", "clinvar_index", "gnomad_dataset", "max_region_bp", "workers", "project", "snapshot"):
+            value = getattr(self, key)
+            if value is not None:
+                env["BIOMOUNT_" + key.upper()] = str(value)
+        for key, default in ENSEMBL.items():
+            if key in self._explicit_endpoints or getattr(self, key) != default:
+                env["BIOMOUNT_" + key.upper()] = getattr(self, key)
+        for key, value in dict(privacy="local" if self.private else "online", lang=self.language,
+                               local_hosts=",".join(sorted(self.local_hosts)), genes=",".join(self.genes),
+                               egress_ledger=self.ledger_path, l0_id=self.l0_snapshot_id, deadline=self.deadline_s,
+                               http_timeout=self.http_timeout_s, cache_ttl_days=self.cache_ttl_s / 86400,
+                               clinvar_counts_ttl_days=self.clinvar_counts_ttl_s / 86400, email=self.contact_email).items():
+            if value is not None:
+                env["BIOMOUNT_" + key.upper()] = str(value)
+        return env
 
 
 _default = None
@@ -182,17 +210,87 @@ class _Resources:
     def __init__(self):
         self.lock = threading.RLock()
         self.items = {}
+        self.cleanup = ExitStack()
+        self.owners = 1  # runtime() plus one reference per submitted job
+
+    def release(self, _future=None):
+        with self.lock:
+            self.owners -= 1
+            if self.owners:
+                return
+            self.items.clear()
+        # The last release can run on a pool thread. Never join it, or hold
+        # the registry lock across a close that may acquire another lock.
+        self.cleanup.close()
 
 
-_resources = ContextVar("biomount_resources", default=_Resources())
+_process_resources = _Resources()
+_resources = ContextVar("biomount_resources", default=_process_resources)
 
 
-def runtime_resource(name, key, factory):
+def scoped():
+    return _resources.get() is not _process_resources
+
+
+_render_lang = ContextVar("biomount_render_lang", default=None)
+
+
+@contextmanager
+def render_language(language):
+    """Replay the original presentation without changing the caller's settings."""
+    token = _render_lang.set(language)
+    try:
+        yield
+    finally:
+        _render_lang.reset(token)
+
+
+@lru_cache(maxsize=1)
+def _chinese():
+    import csv
+    with Path(__file__).with_name("data").joinpath("zh.tsv").open(encoding="utf-8", newline="") as handle:
+        return dict(csv.reader(handle, delimiter="\t"))
+
+
+def msg(template, *values):
+    """Translate fixed templates only. Never translate caller data or identifiers."""
+    language = _render_lang.get() or (CONFIG.language if scoped() else os.getenv("BIOMOUNT_LANG", "en"))
+    if language.lower().split("-")[0].split("_")[0] == "zh":
+        template = _chinese().get(template, template)
+    return template.format(*values) if values else template
+
+
+def submit_runtime(pool, fn, *args):
+    """Keep a scope alive for queued, running and nested work, even past exit."""
+    resources = _resources.get()
+    if resources is _process_resources:
+        return pool.submit(copy_context().run, fn, *args)
+    with resources.lock:
+        if not resources.owners:
+            raise RuntimeError("runtime has closed")
+        resources.owners += 1
+    try:
+        future = pool.submit(copy_context().run, fn, *args)
+    except BaseException:
+        resources.release()
+        raise
+    # Unlike a finally inside fn, this also runs on pre-start cancellation.
+    future.add_done_callback(resources.release)
+    return future
+
+
+def runtime_resource(name, key, factory, *, close=None):
     """Lazily share an object among workers of this scope, never across runtimes."""
     resources = _resources.get()
     with resources.lock:
+        if not resources.owners:
+            raise RuntimeError("runtime has closed")
         if name not in resources.items or resources.items[name][0] != key:
-            resources.items[name] = key, factory()
+            obj = factory()
+            if close is not None and resources is not _process_resources:
+                # A worker can still hold an earlier configuration's resource.
+                resources.cleanup.callback(close, obj)
+            resources.items[name] = key, obj
         return resources.items[name][1]
 
 
@@ -225,7 +323,8 @@ def runtime(config: RuntimeConfig):
     pins = [(var, var.set(_pin_defaults[var])) for var in copy_context() if var in _pin_defaults]
     # start_call may set this variable even when the parent has never made a call.
     pins.append((call_context, call_context.set(None)))
-    scope = _resources.set(_Resources())
+    resources = _Resources()
+    scope = _resources.set(resources)
     active = _active.set(config)
     try:
         with policy.mount(mode, legacy=legacy, _fresh_runtime=True):
@@ -235,3 +334,4 @@ def runtime(config: RuntimeConfig):
         _resources.reset(scope)
         for var, token in reversed(pins):
             var.reset(token)
+        resources.release()

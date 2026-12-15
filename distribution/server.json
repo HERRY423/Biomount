@@ -7,12 +7,12 @@
     "url": "https://github.com/HERRY423/Biomount",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "biomount",
-      "version": "1.0.0",
+      "version": "0.3.0",
       "runtimeHint": "uvx",
       "packageArguments": [
         {"type": "named", "name": "--mode", "value": "offline"},

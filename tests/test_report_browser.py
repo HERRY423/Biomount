@@ -162,3 +162,14 @@ def test_shared_claim_graph_and_replay(tmp_path, sample):
     obj["evaluation_id"] = execution.digest(obj)
     (folder / "claims.json").write_bytes(json_bytes(obj))
     assert build(folder, tmp_path / "bad-graph.html") == 2
+
+
+@pytest.mark.parametrize("prefix", ["\n", "\n\n", "\r\n"])
+def test_html5_pre_preserves_initial_line_breaks(tmp_path, sample, prefix):
+    compiler, _ = sample
+    _, files = compiler.render(prefix + "Test & <note> {{bio:app-review-and-frequency:status}}")
+    claims.publish(files, tmp_path / "bundle", None)
+    assert build(tmp_path / "bundle", tmp_path / "view.html") == 0
+    html = (tmp_path / "view.html").read_text()
+    assert "<pre><code>" + prefix.replace("\r\n", "\n").replace("\r", "\n") + "Test &amp; &lt;note&gt;" in html
+    assert files["report.txt"].startswith(prefix.encode())

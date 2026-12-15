@@ -312,3 +312,21 @@ def test_full_replay_validates_bounds_used_for_pruning(tmp_path, parquet, monkey
         run("verify", out)
     monkeypatch.setattr(columnar, "_ranges", lambda _: iter([(None, None)]))
     assert query(out)["records"][0]["variation_id"] == 1
+
+
+def test_typed_streaming_predicates_arent_pushed_as_null(parquet, tmp_path):
+    """Exercise the DuckDB 1.2 / Arrow 17 boundary on an unprunable group."""
+    import pyarrow as pa
+    schema = columnar._schema(columnar.CLINVAR)
+    path = tmp_path / "mixed.parquet"
+    rows = [{"chrom": c, "position": pos, "variation_id": i}
+            for i, (c, pos) in enumerate([("11", 5), (None, 3), ("1", 3), ("11", None),
+                                          ("11", 4), ("11", 3), ("11", 2), ("11", 4)])]
+    parquet.write_table(pa.Table.from_pylist(rows, schema=schema), path, write_statistics=False)
+    meta = {"assembly": "GRCh38", "dataset": columnar.CLINVAR, "projection_id": "x", "source": {"release": "a"}}
+    with parquet.ParquetFile(path) as table, columnar._connection() as conn:
+        def select(start, end, limit=10):
+            return columnar._query(conn, table, list(columnar._ranges(table)), meta, "11", start, end, limit)
+        assert [r["variation_id"] for r in select(3, 4)["records"]] == [5, 4, 7]
+        assert select(3, 4, 2)["truncated"]
+        assert not select(9, 10)["records"]

@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import policy
-from .config import CONFIG
+from .config import CONFIG, current_config, scoped
 from .projects import Project
 
 
@@ -43,7 +43,7 @@ class Peer:
     managed: bool
     public_project: tuple = ()
 
-    def arguments(self, mode, netns):
+    def arguments(self, mode, netns, env=None):
         args = self.options.copy()
         if self.managed:
             if not netns:
@@ -53,7 +53,8 @@ class Peer:
         isolate = self.command and mode == "offline" and netns
         if self.command:
             args.extend(("--command", "env"))
-            for key in sorted(k for k in os.environ if k.startswith("BIOMOUNT_")):
+            inherited = os.environ if env is None else env
+            for key in sorted(k for k in inherited if k.startswith("BIOMOUNT_") or k == "NCBI_API_KEY"):
                 args.extend(("-u", key))
             args.append("--")
             if isolate:
@@ -157,8 +158,9 @@ def run(argv, prefix):
     if opts.with_biomcp:
         peers.append({"name": "wide", "command": ["biomcp", "serve"], "initialize_first": True})
     peers.extend({"name": name, "command": shlex.split(command)} for name, command in opts.extra_server)
-    project_path = opts.project or (None if opts.snapshot or opts.workspace else os.environ.get("BIOMOUNT_PROJECT"))
-    snapshot = opts.snapshot or (None if opts.project or opts.workspace else os.environ.get("BIOMOUNT_SNAPSHOT"))
+    env = current_config().child_env() if scoped() else os.environ.copy()
+    project_path = opts.project or (None if opts.snapshot or opts.workspace else env.get("BIOMOUNT_PROJECT"))
+    snapshot = opts.snapshot or (None if opts.project or opts.workspace else env.get("BIOMOUNT_SNAPSHOT"))
     if project_path and snapshot:
         raise ValueError("choose either a project or a snapshot")
     if opts.live and (snapshot or opts.workspace):
@@ -205,7 +207,12 @@ def run(argv, prefix):
         raise ValueError("use distinct sockets for local data and tool calls")
     if mountpoint.is_mount():
         raise ValueError(f"{mountpoint} is already mounted")
-    env = os.environ.copy()
+    if scoped():
+        env["BIOMOUNT_MODE"] = mode
+        if effective.approved_hosts is not None:
+            env["BIOMOUNT_LOCAL_HOSTS"] = ",".join(sorted(CONFIG.local_hosts & effective.approved_hosts))
+        if effective.legacy_local:
+            env["BIOMOUNT_PRIVACY"] = "local"
     # Each mount requires explicit opt-in, even if another mcpfs client set these.
     for key in ("MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_OBSERVE", "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"):
         env.pop(key, None)
@@ -245,7 +252,7 @@ def run(argv, prefix):
     if peers:
         cmd = [binary, "mount", *limits, str(mountpoint), "--server", "core", "stdio://", *extra, "--command", *core]
         for peer in peers:
-            cmd.extend(peer.arguments(mode, netns))
+            cmd.extend(peer.arguments(mode, netns, env))
     else:
         cmd = [binary, "mount", *limits, "stdio://", str(mountpoint), *extra, "--", *core]
     mountpoint.mkdir(parents=True, exist_ok=True)

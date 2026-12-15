@@ -1,6 +1,6 @@
-# 核验 Biomount 的发行候选
+# Verify the 0.3.0 release candidate
 
-仓库仍保留 `0.3.0.dev0`。可以在临时副本中构建目标版本 `1.0.0`，从同一对 Python 文件生成 Bioconda 配方和 MCP Registry 描述。生成的目录只供本地检查，尚无已发布版本或注册记录可据此确认。
+This is an unpublished local build. The receipt, Bioconda recipe and MCP metadata all refer to the same source archive and wheel. See the [English quickstart](../README.md).
 
 ## 构建与校验
 
@@ -8,14 +8,14 @@
 
 ```bash
 work=$(mktemp -d)
-out="$work/biomount-1.0.0"
-python scripts/distribution.py build --version 1.0.0 --out "$out"
-python scripts/distribution.py verify "$out" --version 1.0.0
+out="$work/biomount-0.3.0"
+python scripts/distribution.py build --version 0.3.0 --out "$out"
+python scripts/distribution.py verify "$out" --version 0.3.0
 ```
 
 | 生成文件 | 核对内容 |
 | --- | --- |
-| `dist/biomount-1.0.0.tar.gz` 和 `dist/biomount-1.0.0-py3-none-any.whl` | 包名、版本、长描述的 MCP 标识、两套 CLI 入口和 `biomount/` 下运行文件的一致性 |
+| `dist/biomount-0.3.0.tar.gz` 和 `dist/biomount-0.3.0-py3-none-any.whl` | 包名、版本、长描述的 MCP 标识、两套 CLI 入口和 `biomount/` 下运行文件的一致性 |
 | `recipes/biomount/meta.yaml` | 版本、源码包地址和该份源码包的真实 SHA-256 |
 | `server.json` | GitHub 命名空间、具体 PyPI 版本、stdio 传输和离线参数 |
 | `SHA256SUMS` | 上述四份文件的摘要，命令另输出这份清单的 `manifest_sha256` |
@@ -44,7 +44,7 @@ for cmd in watch claim verify serve; do bm "$cmd" --help; done
 
 ```bash
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"check","version":"0"},"capabilities":{}}}' |
-  uvx --offline --no-index --find-links "$out/dist" biomount@1.0.0 --mode offline serve
+  uvx --offline --no-index --find-links "$out/dist" biomount@0.3.0 --mode offline serve
 ```
 
-响应中的 `result.serverInfo.name` 和 `version` 应分别为 `biomount`、`1.0.0`。本地构建工具没有上传、提交配方或注册服务器的命令。
+响应中的 `result.serverInfo.name` 和 `version` 应分别为 `biomount`、`0.3.0`。本地构建工具没有上传、提交配方或注册服务器的命令。
