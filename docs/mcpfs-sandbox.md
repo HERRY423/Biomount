@@ -9,7 +9,7 @@
 1. 使用独立的非 root 账户和可信宿主。按仓库的 [构建脚本](../scripts/install_mcpfs.sh) 编译固定版本的后端。安装包用户用 `--backend` 指向绝对路径。QEMU 默认是 `/usr/bin/qemu-system-x86_64`，可用 `--qemu` 提供可信的绝对路径。需支持 KVM、seccomp、共享 memfd 及 vhost-user-fs。检查缺项会返回 2，不会尝试 TCG、普通宿主挂载或直接执行作业。
 
 ```sh
-backend="$PWD/third_party/mcpfs/target/release/mcpfs-virtiofs"
+backend="$PWD/rust/mcpfs/target/release/mcpfs-virtiofs"
 bm exp sandbox doctor --backend "$backend"
 ```
 

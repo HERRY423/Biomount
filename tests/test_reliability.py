@@ -351,3 +351,103 @@ def test_bounded_cli_wall_clock_and_recovery(tmp_path, monkeypatch):
         assert bad.returncode == 1
     finally:
         local._db.close()
+
+
+def test_cancel_queued_and_running_operations_and_bound_pending(monkeypatch):
+    from concurrent.futures import Future
+
+    monkeypatch.setattr(CONFIG, "workers", 4)
+    calls, flags, output = [], {}, io.StringIO()
+    started, release = threading.Barrier(3), threading.Event()
+    shared = Future()
+
+    def handle(method, params, *args, **kwargs):
+        if method == "ping":
+            return {}
+        key = params["name"]
+        calls.append(key)
+        flags[key] = fetch.request_cancelled.get()
+        if key in ("blocked", "running"):
+            started.wait(10)
+            if key == "blocked":
+                assert release.wait(10)
+            else:
+                fetch.start_call(10).wait(shared)
+        return {"ok": True}
+
+    def request(i, name):
+        return json.dumps({"method": "tools/call", "id": i, "params": {"name": name}})
+
+    def cancel(i):
+        return json.dumps({"method": "notifications/cancelled", "params": {"requestId": i}})
+
+    def commands():
+        yield request(0, "running")
+        yield request("one", "blocked")
+        started.wait(10)
+        # Bool and integer IDs must not alias. Unhashable IDs must not crash dispatch.
+        for wrong in (False, [], {}, "0", "late-id"):
+            yield cancel(wrong)
+        assert not flags["running"].is_set()
+        yield request(0, "duplicate")
+        for i in range(2, 64):
+            yield request(i, "queued")
+            yield cancel(i)
+        yield request(64, "busy")
+        yield cancel(0)
+        yield cancel("one")
+        assert all(f.is_set() for f in flags.values())
+        yield '{"id":100,"method":"ping"}'
+        release.set()
+
+    monkeypatch.setattr(server, "handle", handle)
+    monkeypatch.setattr(sys, "stdin", commands())
+    monkeypatch.setattr(sys, "stdout", output)
+    server._serve(SimpleNamespace(prefix="test/"), None, False)
+    assert set(calls) == {"running", "blocked"} and len(calls) == 2
+    replies = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert [reply["id"] for reply in replies] == [None, 64, 100]
+    assert [r["error"]["code"] for r in replies[:2]] == [-32600, -32001]
+    assert not shared.done() and fetch.request_cancelled.get() is None
+
+
+def test_slow_progress_output_never_owns_registration_lock():
+    writing, release, cleaned = threading.Event(), threading.Event(), threading.Event()
+
+    def send(msg):
+        writing.set()
+        release.wait(10)
+
+    tracker = server._Progress(send, interval=.005)
+
+    def work():
+        with tracker.track({"method": "tools/call", "params": {"_meta": {"progressToken": 0}}}):
+            assert writing.wait(5)
+        cleaned.set()
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    try:
+        assert writing.wait(5)
+        assert cleaned.wait(2), "tracking blocked on output"
+        assert not tracker.active
+    finally:
+        release.set()
+        thread.join()
+        tracker.close()
+
+
+def test_unsent_progress_suppressed_on_cancel():
+    lock, seen = threading.RLock(), []
+    tracker = server._Progress(seen.append, .005, output_lock=lock)
+    flag = threading.Event()
+    token = fetch.request_cancelled.set(flag)
+    try:
+        with lock:
+            with tracker.track({"method": "resources/read", "params": {"_meta": {"progressToken": "id"}}}):
+                flag.set()
+                threading.Event().wait(.025)
+        tracker.close()
+        assert not seen
+    finally:
+        fetch.request_cancelled.reset(token)

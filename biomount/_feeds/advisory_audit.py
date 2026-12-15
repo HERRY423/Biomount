@@ -1,6 +1,7 @@
 """Join imported evidence changes to one private, verified local baseline. Never activate a release."""
 
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import gzip
 import hashlib
 import re
@@ -10,6 +11,7 @@ from . import advisory, claims, drift_compare, execution, impact, impact_report,
 from .drift_records import Side
 from .drift_schema import RULES, settings
 from .observations import ROW_COLUMNS
+from .observatory_sources import DOI
 from .projects import json_bytes
 
 GUARDS = ("clinvar.membership", "clinvar.variation_id")
@@ -20,19 +22,27 @@ MENTION = re.compile(
 
 
 _TRANSCRIPT = re.compile(r"(?<![\w.])(?:N[MR]_\d{1,15}|ENST\d{1,15})(?:\.\d{1,8})?(?!\w|\.\d)")
-_DOI = re.compile(r"(?<![\w.])(?:doi:\s*|https://doi.org/)(10\.\d{4,9}/[-._;()/:a-z0-9+]{1,240})(?!\w)", re.I)
+_DOI = re.compile(
+    r"(?<![\w/])(doi:\s*|https?://(?:dx\.)?doi\.org/)?"
+    r"(" + DOI.pattern + r")(?![-\w.;()/:+%<])", re.I)
+_PUBMED = re.compile(
+    r"(?<![\w./])https?://(?:pubmed\.ncbi\.nlm\.nih\.gov/|(?:www\.)?ncbi\.nlm\.nih\.gov/pubmed/)"
+    r"([1-9][0-9]{0,8})(?=/?(?:[?#]|[.,;]?(?:$|[\s)\]>])))", re.I)
 
 _BUILD = re.compile(
     r"(?<![a-z0-9])(?:grch(?:37|38)(?:\.p[0-9]+)?|hg19|hg38|b37|b38|hs37d5|hs38dh|"
-    r"human_g1k_v37|assembly37|assembly38)(?![a-z0-9])", re.I)
+    r"human_g1k_v37|homo_sapiens_assembly19|assembly37|assembly38)(?![a-z0-9])", re.I)
 _CONTIG = re.compile(r'(?:^|,)\s*([\w.]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^,]*)')
+_INDEX = re.compile(r"(?:file:)?/(?:[^?#]*/)?index/?", re.I)
+_BUILD_HINT = re.compile(r"(?:grc[a-z]|hg|mm|hs|assembly|(?<![a-z])b)[_.-]?\d", re.I)
 
 
-def _vcf_build(line, selected, explicit):
+def _vcf_build(line, selected, explicit, lengths):
     """Read declarations as text only. Never open paths or echo sample metadata."""
     from .reference import CONTIGS
     key, _, value = line.partition("=")
     builds = set()
+    opaque = False
     if key == "##contig":
         fields = {}
         if not (value.startswith("<") and value.endswith(">")):
@@ -45,40 +55,105 @@ def _vcf_build(line, selected, explicit):
         chrom = fields.get("id", "").upper().removeprefix("CHR")
         # Truncated chromosomes in public test panels do not identify a build.
         if chrom.isdecimal() or chrom in ("X", "Y"):
+            contig = CONTIGS.get((selected, chrom))
+            if explicit and contig and "length" in fields:
+                lengths[chrom] = lengths.get(chrom, True) and fields["length"] == str(contig.length)
             for build in ("GRCh37", "GRCh38"):
                 contig = CONTIGS.get((build, chrom))
                 if contig and fields.get("length") == str(contig.length):
                     builds.add(build)
         value = fields.get("assembly")
     if value is not None:
-        tokens = _BUILD.findall(unquote(value).partition("?")[0].partition("#")[0])
+        # GATK can write a bare build number in an assembly field. Never
+        # interpret a numeric path component or run number as a genome build.
+        if key in ("##contig", "##assembly") and value in ("37", "38"):
+            value = "GRCh" + value
+        value = unquote(value).partition("?")[0].partition("#")[0]
+        tokens = _BUILD.findall(value)
         if not tokens and explicit:
-            raise ValueError("unrecognized VCF assembly declaration")
+            # DRAGEN can record only a local index location. Require independent
+            # header evidence before accepting it, even if --assembly was given.
+            if key != "##reference" or not _INDEX.fullmatch(value) or _BUILD_HINT.search(value):
+                raise ValueError("unrecognized VCF assembly declaration")
+            opaque = True
         for token in tokens:
-            builds.add("GRCh37" if token.lower() == "hg19" or "37" in token.split(".")[0] else "GRCh38")
+            old = token.lower() in ("hg19", "homo_sapiens_assembly19") or "37" in token.split(".")[0]
+            builds.add("GRCh37" if old else "GRCh38")
     if selected:
         builds.add(selected)
     if len(builds) > 1:
         raise ValueError("VCF reference and contig declarations must agree with --assembly")
-    return next(iter(builds), None)
+    return next(iter(builds), None), opaque
 
 
-def _references(path, vcf, checksum, resolver=None, *, public_delta=False):
+@contextmanager
+def _input(path, columnar_vcf):
+    with path.open("rb") as raw:
+        if path.suffix.lower() != ".gz":
+            yield raw
+            return
+        # BGZF has many small gzip members. Decode them in native code when
+        # the public delta already uses Arrow. Keep ordinary gzip portable.
+        header = raw.peek(16)[:16]
+        if columnar_vcf and header[:4] == b"\x1f\x8b\x08\x04" and header[10:] == b"\x06\0BC\x02\0":
+            from .columnar import _arrow
+            pa, _ = _arrow()
+            reader = pa.input_stream(raw, compression="gzip", buffer_size=256 << 10)
+        else:
+            reader = gzip.GzipFile(fileobj=raw, mode="rb")
+        with reader:
+            yield reader
+
+
+def _lines(stream, checksum):
+    """Hash decompressed bytes in blocks. Decode only at complete LF boundaries."""
+    pending = bytearray()
+    while block := stream.read(256 << 10):
+        checksum.update(block)
+        end = block.rfind(b"\n")
+        if end < 0:
+            pending.extend(block)
+            continue
+        complete = pending + block[:end] if pending else block[:end]
+        pending = bytearray(block[end+1:])
+        yield from complete.decode("utf-8").split("\n")
+    if pending:
+        yield pending.decode("utf-8")
+
+
+def _citations(line):
+    yield from ("PMID:" + k for k in _PUBMED.findall(line))
+    for label, value in _DOI.findall(line):
+        doi = value.lower().rstrip(".;")
+        for _ in range(doi.count(")") - doi.count("(")):
+            doi = doi.removesuffix(")").rstrip(".;")
+        # A chapter or page note can touch a DOI. Never manufacture a
+        # truncated identifier from an unfinished parenthesized fragment.
+        if doi.count("(") != doi.count(")"):
+            continue
+        suffix = doi.partition("/")[2]
+        # PMC bibliographies can join the DOI directly to a page number
+        # with a period. Leave short ambiguous ratios alone.
+        if any(c.isalnum() for c in suffix) and (label or len(suffix) >= 3 or not suffix.isdecimal()):
+            yield "doi:" + doi
+
+
+def _references(path, vcf, checksum, resolver=None, *, public_delta=False, vcv_ids=None):
     """Only explicit identifiers unless a local reference assembly was selected."""
-    header = clinvar = False
+    header = clinvar = opaque_index = False
     assembly = resolver.assembly if resolver else None
-    opener = gzip.open if path.suffix.lower() == ".gz" else open
-    with opener(path, "rb") as stream:
-        for number, raw in enumerate(stream, 1):
-            checksum.update(raw)
-            line = raw.decode("utf-8").rstrip("\r\n")
+    lengths = {}
+    with _input(path, public_delta and vcf) as stream:
+        for number, raw in enumerate(_lines(stream, checksum), 1):
+            line = raw.rstrip("\r")
             if vcf:
                 if line.startswith("##"):
                     if header:
                         raise ValueError("unexpected metadata after the VCF header")
                     clinvar |= line.lower() == "##source=clinvar"
                     if line.startswith(("##reference=", "##assembly=", "##contig=")):
-                        assembly = _vcf_build(line, assembly, resolver is not None)
+                        assembly, opaque = _vcf_build(line, assembly, resolver is not None, lengths)
+                        opaque_index |= opaque
                     continue
                 columns = line.split("\t", 8)
                 if line.startswith("#CHROM\t"):
@@ -86,6 +161,8 @@ def _references(path, vcf, checksum, resolver=None, *, public_delta=False):
                         raise ValueError("repeated VCF header")
                     if columns[:8] != "#CHROM POS ID REF ALT QUAL FILTER INFO".split():
                         raise ValueError("invalid VCF header")
+                    if opaque_index and (len(lengths) < 2 or not all(lengths.values())):
+                        raise ValueError("VCF index needs matching contig lengths for the selected assembly")
                     header = True
                     continue
                 if header and resolver and len(columns) < 8:
@@ -93,12 +170,20 @@ def _references(path, vcf, checksum, resolver=None, *, public_delta=False):
                     continue
                 if not header or len(columns) < 8:
                     raise ValueError("expected an annotated VCF with eight required columns")
-                refs = columns[2].split(";")
+                info = columns[7]
+                annotated = "VCV=" in info or "VRS_ID=" in info or "VariationID=" in info
+                identifier = columns[2]
+                if (clinvar and vcv_ids is not None and not annotated and
+                        len(identifier) <= 12 and identifier.isascii() and identifier.isdecimal()):
+                    # ClinVar's single numeric ID is the only reference on this line.
+                    # Keep line numbers and the full decoded-input digest even for misses.
+                    key = identifier.lstrip("0").zfill(9)
+                    yield number, assembly, ["VCV" + key] if key in vcv_ids else None
+                    continue
+                refs = identifier.split(";")
                 if clinvar:
                     refs = [f"VCV{int(k):09d}" if re.fullmatch("[0-9]{1,12}", k) else k for k in refs]
-                info = columns[7]
-                parts = info.split(";") if ("VCV=" in info or "VRS_ID=" in info or "VariationID=" in info) else ()
-                for part in parts:
+                for part in info.split(";") if annotated else ():
                     key, _, data = part.partition("=")
                     if key in ("VCV", "VRS_ID"):
                         refs.extend(data.split(","))
@@ -108,7 +193,7 @@ def _references(path, vcf, checksum, resolver=None, *, public_delta=False):
             found = {"".join(k.split()) for k in MENTION.findall(line)}
             if public_delta and not vcf:
                 found.update(_TRANSCRIPT.findall(line))
-                found.update("doi:" + k.lower().rstrip(".;") for k in _DOI.findall(line))
+                found.update(_citations(line))
             refs = sorted(found)
             if vcf and resolver:
                 refs = resolver.resolve(columns[:8], refs)
@@ -311,8 +396,10 @@ class Index:
             for (key, _, _), (change, ident) in self.rows.items():
                 index[key].append((change, ident))
         checksum, counts, findings = hashlib.sha256(), Counter(), []
-        for number, assembly, refs in _references(path, vcf, checksum, resolver, public_delta=self.observations is not None):
-            if refs is None:  # verified single substitution outside the placement index
+        public = self.observations is not None
+        vcv_ids = index.vcv_ids() if public and vcf and resolver is None and bindings is None else None
+        for number, assembly, refs in _references(path, vcf, checksum, resolver, public_delta=public, vcv_ids=vcv_ids):
+            if refs is None:  # verified miss in the placement index or the signed delta
                 counts["uncovered"] += 1
                 continue
             seen = {}

@@ -39,7 +39,10 @@ SYMBOL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,79}")
 REFSEQ = re.compile(r"N[MR]_[0-9]{1,15}(?:\.[1-9][0-9]{0,7})?")
 ENSEMBL = re.compile(r"ENST[0-9]{1,15}(?:\.[1-9][0-9]{0,7})?(?:_PAR_Y)?")
 ENSEMBL_GENE = re.compile(r"ENSG[0-9]{1,15}(?:\.[1-9][0-9]{0,7})?")
-DOI = re.compile(r"10\.[0-9]{4,9}/[-._;()/:a-z0-9+]{1,240}")
+# The older SICI form contains an AID segment in angle brackets. Preserve
+# the full identifier without opening the field to arbitrary markup.
+DOI = re.compile(r"10\.[0-9]{4,9}/(?:[-._;()/:a-z0-9+]{1,144}"
+                 r"<[0-9a-z.-]{1,24}::aid-[-a-z0-9.]{1,40}>[a-z0-9.;)-]{1,24}|[-._;()/:a-z0-9+]{1,240})")
 NUMBER = re.compile(r"[1-9][0-9]{0,11}")
 
 

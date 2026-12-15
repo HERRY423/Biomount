@@ -194,7 +194,7 @@ def run(root, *, public_case=None, answers=None, export=None):
                 if reason or value != target or json.loads(files["report.txt"].splitlines()[0])["rendered"] != target:
                     raise ValueError(f"unexpected accepted field in {name}: {value}")
                 results[name] = {"value": value}
-        report = {"format": "biomount.report-controls.v1", "model": "not_run", "human_review": False,
+        report = {"format": "biomount.report-controls.v1", "study": "deterministic_controls", "human_review": False,
                   "public_app_snapshot": (HYBRID / "baseline.id").read_text().strip(),
                   "controls": results, "accepted": sum(v is not None for v in expected.values()),
                   "refused": sum(v is None for v in expected.values())}

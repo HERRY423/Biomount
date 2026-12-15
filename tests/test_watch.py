@@ -237,9 +237,63 @@ def test_upstream_vcf_preserves_gaps(installed, upstream, name, records, multipl
     assert name not in json.dumps(result)
 
 
+@pytest.mark.parametrize("name,assembly,records,failures", [
+    ("NA12878.AS.NON_REF_remap_check.chr20snippet.g.vcf", "GRCh37", 4, {"non_ref": 4}),
+    ("spanningDeletionBaseExtensionTestExpected.g.vcf", "GRCh37", 14, {"spanning_deletion": 5, "non_ref": 14}),
+    ("SVContext.vcf.gz", "GRCh38", 159, {"symbolic_sv": 159}),
+])
+def test_gatk_reference_blocks_and_sv_are_not_negative_results(installed, upstream, name, assembly,
+                                                               records, failures, capsys):
+    path = upstream(name)
+    args = ["watch", str(path), "--expect", installed[0], "--fail-on", "incomplete", "--assembly"]
+    assert brief_cli.main([*args, assembly]) == 1
+    audit = json.loads(capsys.readouterr().out)
+    info = audit["normalization"]
+    assert info["assembly"] == assembly and info["records"] == records
+    assert all(info["failures"][k] == v for k, v in failures.items())
+    assert audit["summary"]["unassessed_records"] + info["partial_records"] == records
+    assert not audit["findings"] and name not in json.dumps(audit)
+    other = "GRCh37" if assembly == "GRCh38" else "GRCh38"
+    assert brief_cli.main([*args, other]) == 2
+    assert "VCF reference and contig" in capsys.readouterr().err
+
+
+def test_repeated_dragen_header_is_rejected(installed, upstream, capsys):
+    path = upstream("chrY_haploid_dragen.g.vcf")
+    assert brief_cli.main(["watch", str(path), "--assembly", "GRCh38", "--expect", installed[0]]) == 2
+    refusal = capsys.readouterr()
+    assert not refusal.out and "repeated VCF header" in refusal.err
+
+
+def test_opaque_index_needs_independent_contigs(installed, upstream, tmp_path, capsys):
+    # A DRAGEN index location is not a build name. Test the unedited upstream
+    # VCF above and vary only the location and declarations in this control.
+    raw = gzip.decompress(upstream("SVContext.vcf.gz").read_bytes())
+    first, rest = raw.split(b"\n", 1)
+    location = b"##reference=file:///ephemeral/reference/index\n"
+    path = tmp_path / "test.vcf"
+    args = ["watch", str(path), "--assembly", "GRCh38", "--expect", installed[0], "--fail-on", "incomplete"]
+    for body in (location + rest, rest.replace(b"#CHROM", location + b"#CHROM")):
+        path.write_bytes(first + b"\n" + body)
+        assert brief_cli.main(args) == 1
+        result = json.loads(capsys.readouterr().out)
+        assert result["normalization"]["failures"]["symbolic_sv"] == 159
+        assert "ephemeral" not in json.dumps(result)
+    chr1 = b"##contig=<ID=chr1,length=248956422>\n"
+    chr2 = b"##contig=<ID=chr2,length=242193529>\n"
+    for body in (b"", chr1, chr1 * 2, chr1 + chr2 + b"##contig=<ID=chr3,length=42>\n",
+                 chr1 + chr2 + b"##contig=<ID=chr1,length=42>\n",
+                 chr1 + chr2 + b"##assembly=unsupported\n", chr1 + chr2 + b"##assembly=GRCh37\n",
+                 chr1 + chr2 + b"##reference=file:///ref/GRCm39/index\n"):
+        path.write_bytes(first + b"\n" + location + body + b"#CHROM" + rest.split(b"#CHROM", 1)[1])
+        assert brief_cli.main(args) == 2
+        refusal = capsys.readouterr()
+        assert not refusal.out and "assembly" in refusal.err and "ephemeral" not in refusal.err
+
+
 @pytest.mark.parametrize("declaration", [
     "##reference=file:///vol/hg38/Homo_sapiens_assembly38.fasta",
-    "##reference=GRCh38.p14", "##reference=hs38DH.fa.gz", "##assembly=hg38",
+    '##contig=<ID=11,assembly="38">', "##assembly=38", "##reference=GRCh38.p14", "##reference=hs38DH.fa.gz", "##assembly=hg38",
     '##contig=<ID=11,length=135086622,assembly="human_GRCh38_no_alt_analysis_set.fasta">',
 ])
 def test_reference_path_and_canonical_aliases(tmp_path, installed, capsys, declaration):
@@ -252,7 +306,8 @@ def test_reference_path_and_canonical_aliases(tmp_path, installed, capsys, decla
 @pytest.mark.parametrize("conflict", [
     "##reference=file:///hg38/private-sample/hs37d5.fa", "##reference=hg19",
     "##contig=<ID=11,assembly=b37>", "##contig=<ID=11,assembly=GRCh38,assembly=hg19>",
-    "##reference=GRCh39", "##assembly=unsupported", "##reference=hg380",
+    "##assembly=37", "##contig=<ID=1,assembly=380>", "##reference=file:///run/38/reference.fa",
+    "##reference=Homo_sapiens_assembly19.fasta", "##reference=GRCh39", "##assembly=unsupported", "##reference=hg380",
     "##contig=<ID=1,length=249250621>", "##reference=GRCm39", "##reference=file:///hg19/hg38.fa",
 ])
 def test_assembly_conflicts_are_never_silent(tmp_path, installed, capsys, conflict):
@@ -344,9 +399,12 @@ def test_pinned_files_reject_mutation_before_audit(tmp_path, installed, monkeypa
 def test_mixed_annotated_allele_preserves_gap_and_privacy(tmp_path, installed, capsys):
     path = tmp_path / "private.vcf"
     path.write_text(HEADER + "11\t5227002\t.\tT\tA,*\t.\t.\tVariationID=2\tGT\tVCV000000003\n")
-    assert main(["watch", str(path), "--assembly", "GRCh38", "--fail-on", "incomplete"]) == 1
+    target, page = tmp_path / "audit", tmp_path / "index.html"
+    assert main(["watch", str(path), "--assembly", "GRCh38", "--fail-on", "incomplete", "--out", str(target)]) == 1
     raw = capsys.readouterr().out
     assert "private" not in raw and "VCV000000003" not in raw
     result = json.loads(raw)
     assert result["normalization"]["partial_records"] == 1
     assert result["summary"]["review"] == 1 and result["summary"]["uncovered"] == 0
+    assert brief_cli.main(["report", "build", str(target), "--out", str(page), "--expect", result["audit_id"]]) == 0
+    assert "Partially assessed records · 1 of 1." in page.read_text(encoding="utf-8")

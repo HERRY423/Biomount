@@ -52,6 +52,7 @@ def running(command, endpoint, env):
             daemon.wait()
             raise
     assert daemon.returncode == 0 and not endpoint.exists()
+    assert not endpoint.with_suffix(".token").exists()
 
 
 def frame(tool=TOOL.encode(), body=BODY):
@@ -63,6 +64,9 @@ def exchange(endpoint, payload):
         conn.settimeout(6)
         conn.connect(str(endpoint))
         data = bytearray()
+        assert conn.recv(1) == b"\xa1"
+        conn.sendall(endpoint.with_suffix(".token").read_bytes())
+        assert conn.recv(1) == b"\xa1"
         try:
             conn.sendall(payload)
             conn.shutdown(socket.SHUT_WR)
@@ -113,6 +117,13 @@ def run(binary):
         endpoint.unlink()
         cli([*listen, "--fast-fail-s", "0", "--", "false"], success=False)
 
+        token = endpoint.with_suffix(".token")
+        token.write_bytes(os.urandom(32))
+        token.chmod(0o600)
+        old = token.read_bytes()
+        cli(serve, success=False)
+        assert token.read_bytes() == old and not endpoint.exists()
+
         # A same-UID server can still be buggy. Refuse invalid status, oversized or short replies.
         with socket.socket(socket.AF_UNIX) as peer, ThreadPoolExecutor(max_workers=1) as pool:
             peer.settimeout(5)
@@ -124,13 +135,47 @@ def run(binary):
                 response = pool.submit(cli, [*invoke, BODY], success=False)
                 with peer.accept()[0] as conn:
                     conn.settimeout(5)
+                    conn.sendall(b"\xa1")
+                    assert conn.recv(32, socket.MSG_WAITALL) == old
+                    conn.sendall(b"\xa1")
                     with conn.makefile("rb") as request:
                         assert request.read() == frame()
                     conn.sendall(bad)
                 assert response.result() == b""
         endpoint.unlink()
 
+        token.unlink()
         with running(serve, endpoint, env):
+            assert stat.S_IMODE(token.stat().st_mode) == 0o600 and len(token.read_bytes()) == 32
+            actual = token.read_bytes()
+            assert actual != old
+            token.chmod(0o640)
+            cli([*invoke, BODY], success=False)
+            token.chmod(0o600)
+            with socket.socket(socket.AF_UNIX) as stale:
+                stale.settimeout(2)
+                stale.connect(str(endpoint))
+                assert stale.recv(1) == b"\xa1"
+                stale.sendall(old)
+                assert stale.recv(1) == b"\xa3"
+            clients = []
+            try:
+                for _ in range(8):
+                    conn = socket.socket(socket.AF_UNIX)
+                    clients.append(conn)
+                    conn.settimeout(2)
+                    conn.connect(str(endpoint))
+                    assert conn.recv(1) == b"\xa1"
+                with socket.socket(socket.AF_UNIX) as ninth:
+                    ninth.settimeout(2)
+                    ninth.connect(str(endpoint))
+                    assert ninth.recv(1) == b"\xa2"
+                rejected = subprocess.run([*invoke, BODY], env=env, capture_output=True, timeout=3)
+                assert rejected.returncode == 1 and b"busy" in rejected.stderr
+                print("Authentication, rotation, permission and explicit busy checks passed.")
+            finally:
+                for conn in clients:
+                    conn.close()
             check_hbb(cli([*invoke, "--pretty", "-"], data=BODY))
             assert json.loads(cli([*invoke, "{}"], success=False))["isError"]
             unknown = cli([*invoke[:-1], "unknown_tool", "{}"], success=False)
@@ -168,6 +213,7 @@ def run(binary):
         # With no explicit limits, progress keeps the call alive past five seconds.
         private = {"MCPFS_CTL_SOCK": str(endpoint), "MCPFS_OBSERVE": "1"}
         with running([*listen, *slow], endpoint, {**env, **private}):
+            assert token.read_bytes() != actual
             start = time.perf_counter()
             assert cli([*invoke, BODY]) == b"late"
             print(f"progress_s={time.perf_counter() - start:.3f}")

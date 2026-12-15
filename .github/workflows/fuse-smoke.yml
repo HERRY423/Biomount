@@ -1,5 +1,8 @@
 name: Kernel FUSE smoke test
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '17 9 * * *'
@@ -12,33 +15,52 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Install FUSE dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
+          sudo apt-get install -y busybox fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
           test -c /dev/fuse
-      - name: Build pinned mcpfs
+      - name: Build and negotiate the in-tree runtime
         run: bash scripts/install_mcpfs.sh
+      - name: Verify the companion Linux wheel in an isolated prefix
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pack"
+          "$RUNNER_TEMP/pack/bin/python" -m pip install wheel==0.48.0
+          "$RUNNER_TEMP/pack/bin/python" scripts/distribution.py runtime --version 0.3.0 \
+            --binaries rust/mcpfs/target/release --out "$RUNNER_TEMP/native"
+          (cd "$RUNNER_TEMP/native" && sha256sum --check SHA256SUMS)
+          python3 -m venv "$RUNNER_TEMP/runtime"
+          "$RUNNER_TEMP/runtime/bin/pip" install --no-index --no-deps "$RUNNER_TEMP"/native/*.whl
+          for exe in mcpfs mcpfs-fusefs mcpfs-virtiofs; do
+            cmp "$RUNNER_TEMP/runtime/bin/$exe" "rust/mcpfs/target/release/$exe"
+            "$RUNNER_TEMP/runtime/bin/$exe" --capabilities-json
+          done
       - name: Check progress tokens and bounded slow operations
         run: |
-          bash scripts/with_mcpfs_patches.sh cargo build --locked --manifest-path tests/vfs_probe/Cargo.toml --examples
+          cargo build --locked --manifest-path tests/vfs_probe/Cargo.toml --examples
           python3 tests/mcpfs_deadlines.py tests/vfs_probe/target/debug/examples/deadlines
       - name: Check offline VFS paths, observed bytes, control socket and verified fd reads
         run: |
-          bash scripts/with_mcpfs_patches.sh cargo test --workspace --locked --manifest-path third_party/mcpfs/Cargo.toml
+          cargo test --workspace --locked --manifest-path rust/mcpfs/Cargo.toml
           python3 tests/mcpfs_architecture.py tests/vfs_probe/target/debug/examples/architecture
           python3 benchmarks/mcpfs_lookup.py tests/vfs_probe/target/debug/examples/catalog_startup --genes 512 --pairs 1
-          python3 tests/mcpfs_control.py third_party/mcpfs/target/release/mcpfs
+          python3 tests/mcpfs_control.py rust/mcpfs/target/release/mcpfs
       - name: Check the snapshot backend without starting a VM
         env:
           BIOMOUNT_MODE: offline
         run: |
           frozen=$(python3 -m biomount freeze --store "$RUNNER_TEMP/sandbox-snapshot" --genes HBB)
           python3 -m biomount.brief_cli exp sandbox probe \
+            --backend "$PWD/rust/mcpfs/target/release/mcpfs-virtiofs" \
             --snapshot "$(jq -er .directory <<<"$frozen")" --expect "$(jq -er .snapshot_id <<<"$frozen")"
       - name: Check kernel dynamic mount with local data and session log
-        run: python3 tests/mcpfs_kernel.py
+        run: |
+          cargo test --locked --manifest-path rust/mcpfs/Cargo.toml -p mcpfs-fusefs --test linux_mount -- --ignored
+          MCPFS_TEST_PRESSURE=1 python3 tests/mcpfs_kernel.py
+          MCPFS_TEST_BUSYBOX=1 python3 tests/mcpfs_kernel.py
       - name: Exercise live mount against local fixtures
         run: python3 tests/fuse_smoke.py
       - name: Check pinned and live releases through FUSE
@@ -59,7 +81,7 @@ jobs:
           git archive HEAD | tar -x -C "$fixture"
           /usr/bin/python3 -m venv "$fixture/peer"
           "$fixture/peer/bin/pip" install biomcp-cli==0.9.3 pytest
-          install -m 755 third_party/mcpfs/target/release/mcpfs-fusefs "$fixture/peer/bin/"
+          install -m 755 rust/mcpfs/target/release/mcpfs-fusefs "$fixture/peer/bin/"
           export PATH="$fixture/peer/bin:$PATH" MCPFS_FUSEFS="$fixture/peer/bin/mcpfs-fusefs"
           cd "$fixture"
           if unshare -Urn true; then
@@ -72,3 +94,10 @@ jobs:
           fi
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs
+      - name: Retain for release review
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mcpfs-linux-x86_64
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 7

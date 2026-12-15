@@ -2,7 +2,7 @@
 
 固定版本 [mcpfs 的请求实现](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) 给 `resources/read` 和 `tools/call` 各留五秒。这个限制对本地文件读取、远端查询和工具调用同样生效。目录发现、订阅和连接另有超时。Biomount 还为上游请求单独计时，默认等四秒，届时可能返回 `BIOMOUNT_PENDING`。
 
-[补丁](../scripts/mcpfs-patches/request-deadlines.patch) 复用锁定的 rmcp 3.6.0 的请求机制。旧二进制需要重新构建。安装脚本和 VFS 探针在固定提交上使用同一组补丁。自行选择其他 mcpfs 提交时，这组补丁不会应用。
+[请求实现](../rust/mcpfs/vfs/src/mcp.rs) 复用锁定的 rmcp 3.6.0 的请求机制。旧二进制需要重新构建。安装脚本和 VFS 探针在固定提交上使用同一组补丁。自行选择其他 mcpfs 提交时，这组补丁不会应用。
 
 ## 本轮默认值
 
@@ -40,12 +40,18 @@ MCPFS_REQUEST_IDLE_MS=5000 MCPFS_REQUEST_MAX_MS=30000 BIOMOUNT_DEADLINE=25 \
 需要本地固定的 mcpfs 源码和缓存好的 Rust 依赖。以下命令从仓库根目录运行，不需要内核挂载。构建包装脚本会在退出时撤销本次临时应用的补丁，并保留用户原有的补丁和暂存变更。
 
 ~~~bash
-bash scripts/with_mcpfs_patches.sh cargo test --offline --locked \
-  --manifest-path third_party/mcpfs/Cargo.toml -p mcpfs-vfs
-bash scripts/with_mcpfs_patches.sh cargo build --offline --locked \
+cargo test --offline --locked \
+  --manifest-path rust/mcpfs/Cargo.toml -p mcpfs-vfs
+cargo build --offline --locked \
   --manifest-path tests/vfs_probe/Cargo.toml --example deadlines
 python tests/mcpfs_deadlines.py tests/vfs_probe/target/debug/examples/deadlines
 python -m pytest -q tests/test_mcpfs_deadline_patch.py
 ~~~
 
 如设置了 `CARGO_TARGET_DIR`，探针路径改为 `$CARGO_TARGET_DIR/debug/examples/deadlines`。Rust 测试包括错误令牌、服务端静默、固定时限、持续进度达到总上限，以及取消后的迟到响应。集成探针使用真实的 VFS 和 Biomount 标准输入输出服务，替换两个后端为可重复的本地延时。它验证 5.4 秒的资源读取和 2.4 秒的工具调用均能越过 1.8 秒空闲期限，8 秒的工具调用应在 6.6 秒总上限附近超时。它没有测量实际 FUSE 或虚拟机性能。
+
+## Cancellation and saturated queues
+
+A stdio client can cancel a pending tool or resource request with `notifications/cancelled` and its exact string or integer `requestId`. The server skips queued work, stops reporting progress, interrupts waits for upstream futures and suppresses a cancelled response. Work already in a library or an operating system call can still finish. A shared upstream download can complete for other consumers. Cancellation does not undo effects or rewrite audit history.
+
+Pending calls are bounded per session. An overload returns JSON-RPC error `-32001`. Cancelled queue entries count until drained. A blocked progress writer does not own the active-request registry. Output ordering prevents progress messages after a final reply.

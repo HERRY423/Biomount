@@ -175,7 +175,7 @@ def test_dynamic_is_mount_scoped(monkeypatch):
     project = Project.parse({"format": PROJECT_FORMAT, "name": "local", "assembly": "GRCh38", "genes": ["HBB"]})
     reply = server.handle("resources/read", {"uri": project.prefix + "project.json"}, [None], project=project)
     assert reply["_meta"] == {"biomount": {"privacy_class": "private"}}
-    for kwargs in ({"live": True}, {"project": project}, {"snapshot": object()}):
+    for kwargs in ({"snapshot": object()}, {"project": project, "snapshot": object()}):
         with pytest.raises(ValueError, match="dynamic"):
             server.serve_stdio(dynamic=True, **kwargs)
     with monkeypatch.context() as scoped:
@@ -190,3 +190,41 @@ def test_dynamic_is_mount_scoped(monkeypatch):
             rpc("resources/list")
         reply = server.handle("resources/templates/list", {"dynamic": True}, [None])
         assert reply["resourceTemplates"] == resources.TEMPLATES
+
+def test_scoped_templates_never_query_an_ambient_gene(tmp_path, monkeypatch):
+    from biomount import snapshots, workspace
+    project = Project.parse({"format": PROJECT_FORMAT, "name": "panel", "assembly": "GRCh38", "genes": ["HBB"]})
+    before = snapshots.freeze(tmp_path / "frozen", ["TP53"])["directory"]
+    now = snapshots.freeze(tmp_path / "frozen", ["HBB"])["directory"]
+    view = tmp_path / "comparison"
+    workspace.build(before, now, view)
+    snapshot = snapshots.Snapshot(now)
+    compare = workspace.Workspace(view)
+    blocked = Mock(side_effect=AssertionError("escaped scoped resource reader"))
+    monkeypatch.setattr(server, "read_dynamic_resource", blocked)
+    for scope in ({"project": project}, {"snapshot": snapshot}, {"snapshot": compare}):
+        def query(method, **params):
+            return server.handle("resources/" + method, params, [None], dynamic=True, **scope)
+        assert len(query("list")["resources"]) == 1
+        assert {t["uriTemplate"] for t in query("templates/list")["resourceTemplates"]} == {
+            "bio://gene/{symbol}/summary.md", "bio://gene/{symbol}/record.json"}
+        uri = "bio://gene/HBB/record.json"
+        result = query("read", uri=uri)
+        item, = result["contents"]
+        assert item["uri"] == uri and "HBB" in item["text"]
+        if "snapshot" in scope:
+            assert item["text"].encode() == snapshot.read("gene/HBB/record.json")[1]
+        assert result["_meta"]["biomount"] == {"privacy_class": "private"}
+        for extra in ("gene/TP53/record.json", "gene/../record.json", "clinvar/VCV000000001",
+                      "region/GRCh38/chr11:5227001-5227003.fa"):
+            with pytest.raises(server.RpcError) as exc:
+                query("read", uri="bio://" + extra)
+            assert exc.value.code == -32002
+    blocked.assert_not_called()
+
+
+def test_live_templates_do_not_pin_mutable_aliases():
+    with catalog.pin(follow_updates=True):
+        for uri in ("bio://gene/HBB/record.json", "bio://clinvar/VCV000000001",
+                    "bio://region/GRCh38/chr11:5227001-5227003.fa"):
+            assert resources.resource_kind(uri) == "live"

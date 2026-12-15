@@ -1,8 +1,7 @@
 {
-  "accepted_wrong_direction_control": true,
+  "accepted_wrong_direction_control": false,
   "changed_classes": 3,
   "human_review": false,
-  "model": "not_run",
   "pairs": 50,
   "reference": {
     "two_xml": 50
@@ -11,6 +10,7 @@
   "refused": {
     "inline_expression": "invalid_slot",
     "invalid_format": "format_requires_number",
+    "inverted_direction": "unbound_interpretation",
     "missing_term": "unknown_premise",
     "substituted_id": "ambiguous_slot_boundary",
     "synthetic_sign": "ambiguous_slot_boundary",
@@ -26,5 +26,6 @@
     "now_false": 16,
     "still_holds": 34
   },
+  "study": "deterministic_controls",
   "text_sha256": "46b2b0217299e8d6a966a3966553fc314ffcb2f59aa9732c8b9d737954a73ebe"
 }

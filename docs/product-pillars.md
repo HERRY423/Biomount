@@ -25,7 +25,10 @@ python examples/pillars/demo.py --work review-run
 
 [对抗样例结果](../benchmarks/results/report-controls.json)包含 4 个应通过样例和 17 个应拒绝样例，全部符合预期。覆盖包括非目标行的错误 BH 调整、混合组装、频率缺测、阈值舍入翻转、合成撤稿和裸写标识符。另用独立解析器对照 50 对公开历史修订，两个字段在两个版本共 200 个测量一致。星级上升 14 对、下降 1 对，分类变化 3 对，组间有重叠。
 
-模型对照保留 `not_run`。可用 `python -m benchmarks.report_adversarial --export challenge` 生成挑战包，分别收集裸模型、普通 MCP 和严格编译路径的完整作答。评分同时保留错误接受与错误拒绝，外部答卷的来源需另外核验。未拿到独立双人判读，不能据此估算人类一致性、模型幻觉率或临床效益。
+The fixed-string cases above are labeled `deterministic_controls`.
+[The later local model study](../benchmarks/README.md#measured-draft-review)
+reports false rejections and false acceptances on the same historical pairs.
+Independent human agreement and clinical utility remain unmeasured.
 
 ## 2　从证据到断言和受影响范围
 

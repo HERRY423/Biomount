@@ -1,0 +1,21 @@
+# Modified by the Biomount project. See UPSTREAM.md for the origin and changes.
+[package]
+name = "mcpfs-vfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Read-only filesystem semantics for MCP servers"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+futures.workspace = true
+libc.workspace = true
+reqwest = { version = "0.13.2", default-features = false, features = ["json", "stream"] }
+rmcp = { workspace = true, features = ["client", "reqwest-native-tls", "transport-streamable-http-client-reqwest", "transport-async-rw"] }
+serde_json.workspace = true
+sha2.workspace = true
+sse-stream = "0.2.6"
+tokio.workspace = true
+url.workspace = true

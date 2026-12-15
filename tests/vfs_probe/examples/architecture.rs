@@ -177,8 +177,12 @@ async fn main() -> Result<()> {
     ensure!(vfs.release(file, h.fh));
     let final_log = observations(&vfs, report).await?;
     let rows = final_log["resources"].as_array().unwrap();
-    ensure!(rows.len() == 5 && rows[4]["scope"] == "open_only" && rows[4]["state"] == "open");
-    ensure!(rows[4]["projection_id"] == pin && rows[4]["ranges"] == json!([]));
+    ensure!(
+        rows.len() == 5
+            && rows[4]["scope"] == "paged_bytes"
+            && rows[4]["state"] == "observed_partial"
+    );
+    ensure!(rows[4]["projection_id"] == pin && rows[4]["ranges"][0] == json!([0, 96]));
     ensure!(final_log["tools"][0]["input_sha256"] == sha(&serde_json::to_vec(&input)?));
     ensure!(final_log["tools"][0]["output_sha256"] == sha(&output.bytes));
     sessions.shutdown().await?;

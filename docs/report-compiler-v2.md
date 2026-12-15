@@ -1,11 +1,16 @@
 # Complete, replayable evidence reports
 
-Use the strict compiler to publish measured fields from two frozen public
+The CLI and Python compiler require strict coverage by default. Use the
+strict compiler to publish measured fields from two frozen public
 snapshots. Supply a trusted rule set. An agent cannot choose a subset of it.
 Both flat rules and nested [claim graphs](claims-v3.md) use the existing
 `biomount.report.v2` envelope. The evaluator preserves shared leaves, operator
 order, witnesses and gaps. A false result is reportable. An unresolved premise
 in the declared scope blocks compilation.
+
+[Paired review results](../benchmarks/results/paired-review.json) separate model
+judgments from compilation. See [the error counts](../benchmarks/README.md#measured-draft-review)
+for false rejections, invented values, polarity errors and omissions.
 
 ## Replay a public comparison
 
@@ -41,6 +46,7 @@ Figure 1: For {{bio:app-review-and-frequency#1:entity}}, the review stars {{bio:
 * The compiler computes direction. Use the exact field label, an entity slot
   or a matching literal gene, and optionally a Figure or Table number. Cell
   labels must match their selector. The legacy local [slot compiler](grounded-reports.md)
+  requires an explicit `--legacy-slots` for custom templates and
   allows recognized labels such as TP53, BRCA1, CD8+ T cells and log2 fold
   change. Its surrounding interpretation is outside the verified scope.
 * Only typed values may be formatted. `f2` and `sci2` reject rounding to zero

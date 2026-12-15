@@ -43,6 +43,8 @@ def main():
     old_rules = case / "rules.json"
     controls = run("-m", "benchmarks.report_adversarial", "--public-case", case)
     (root / "controls.json").write_text(json.dumps(controls, indent=2) + "\n", encoding="utf-8")
+    check(controls["study"] == "deterministic_controls" and controls["human_review"] is False,
+          "expected deterministic report controls")
     check((controls["accepted"], controls["refused"]) == (4, 17), "control counts differ")
     report = root / "anchored"
     compiler = ["report", "verify", *sources, "--anchored", "--rules", old_rules]
@@ -98,7 +100,8 @@ def main():
     summary = {"format": "biomount.pillars-demo.v1", "public_panel": controls["public_panel"],
                "v2_v3_agree": len(now), "statuses": dict(Counter(r["status"] for r in now.values())),
                "graph": outcome, "watch": audit["summary"], "index_candidates": len(affected["claim_ids"]),
-               "synthetic_axes": axes, "model": controls["model"], "human_review": False, "views": views}
+               "synthetic_axes": axes, "study": controls["study"], "human_review": controls["human_review"],
+               "views": views}
     data = json.dumps(summary, indent=2) + "\n"
     (root / "summary.json").write_text(data, encoding="utf-8")
     print(data, end="")

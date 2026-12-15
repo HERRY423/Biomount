@@ -299,6 +299,16 @@ class _Leads:
     def __init__(self, db, info):
         self.db, self.info = db, info
 
+    def vcv_ids(self, limit=65536):
+        """Exact negatives for numeric ClinVar VCFs. Never use a truncated set."""
+        query = "SELECT alias FROM leads WHERE alias >= 'VCV' AND alias < 'VCW' LIMIT ?"
+        ids = set()
+        for i, (key,) in enumerate(self.db.execute(query, (limit + 1,))):
+            if i == limit:
+                return None
+            ids.add(key[3:])
+        return ids
+
     def get(self, key, default=()):
         if key.startswith("ga4gh:"):
             return default

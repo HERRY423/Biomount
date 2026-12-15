@@ -37,6 +37,12 @@ inputs:
   allowed-signers:
     description: Local OpenSSH trust file
     default: ''
+  report-key:
+    description: Optional runner-local path to a private Ed25519 key for signing this report
+    default: ''
+  report-identity:
+    description: Local reviewer principal for report-key, independent of feed verification
+    default: ''
   wheel:
     description: Offline action wheel, checked against the action pin
     default: ''
@@ -47,6 +53,9 @@ outputs:
   report:
     description: Path to the HTML on this runner, never uploaded by the action
     value: ${{ steps.audit.outputs.report }}
+  report-signed:
+    description: Whether a reviewer signature was embedded
+    value: ${{ steps.audit.outputs.report-signed }}
   audit-id:
     description: Audit digest for independent replay
     value: ${{ steps.audit.outputs.audit-id }}
@@ -73,6 +82,8 @@ runs:
         BM_SIGNATURE: ${{ inputs.signature }}
         BM_IDENTITY: ${{ inputs.identity }}
         BM_ALLOWED: ${{ inputs.allowed-signers }}
+        BM_REPORT_KEY: ${{ inputs.report-key }}
+        BM_REPORT_IDENTITY: ${{ inputs.report-identity }}
         BM_WHEEL: ${{ inputs.wheel }}
         BM_WHEELHOUSE: ${{ inputs.wheelhouse }}
       run: python -I "$GITHUB_ACTION_PATH/run.py"

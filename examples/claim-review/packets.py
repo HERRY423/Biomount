@@ -91,7 +91,7 @@ def build(panel, sample, xml, out):
                 "如采用严格计分，在自己的离线环境中用预登记的 Ed25519 密钥签署最终文件。"
                 "请将下方的 completed.tsv 和身份、密钥路径换成本人实际值。不要共享私钥。\n\n"
                 "```bash\n"
-                f'bm --mode offline claim adjudicate sign --role {role} --panel cases.json '
+                f'bm --mode offline exp adjudicate sign --role {role} --panel cases.json '
                 '--form completed.tsv --identity "$REVIEW_ID" --key "$PRIVATE_KEY" --out signed.json\n'
                 "```\n\n"
                 "本包只包含公开资料。签名覆盖面板、角色、代号、身份和最终 TSV。"

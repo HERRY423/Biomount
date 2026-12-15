@@ -7,6 +7,7 @@ import gzip
 from datetime import date
 from email.utils import parsedate_to_datetime
 import hashlib
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ import stat
 import subprocess
 import zipfile
 import tempfile
+import time
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -34,8 +36,10 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _open(url, method="GET"):
+def _open(url, method="GET", *, span=None):
     request = Request(url, method=method, headers={"Accept-Encoding": "identity"})
+    if span:
+        request.add_header("Range", f"bytes={span[0]}-{span[1]}")
     return build_opener(_NoRedirect()).open(request, timeout=180)
 
 
@@ -93,6 +97,53 @@ def _download(path, url, limit, *, md5=None, sha256=None):
             "modified": parsedate_to_datetime(modified).date().isoformat() if modified else None}
 
 
+def _block(url, start, size, width):
+    # Retry a transient network failure at the last confirmed byte. Never
+    # append a partial block or infer its offset from the returned length.
+    for attempt in range(6):
+        stop = min(size, start + max(1, width >> (2 * (attempt // 2))))
+        try:
+            with _open(url, span=(start, stop - 1)) as r:
+                if (r.status != 206 or r.headers.get("Content-Encoding", "identity") != "identity" or
+                        r.headers.get("Content-Range") != f"bytes {start}-{stop-1}/{size}"):
+                    raise ValueError("unexpected ClinVar byte range")
+                block = r.read(stop - start + 1)
+                if len(block) == stop - start:
+                    return block
+        except HTTPError as exc:
+            if exc.code not in (408, 429, 500, 502, 503, 504):
+                raise
+            exc.close()
+        except (OSError, IncompleteRead):
+            pass
+        if attempt < 5:
+            time.sleep(2 ** attempt)
+    raise ValueError("incomplete ClinVar byte range")
+
+
+def _vcv(path, url, md5, *, width=32 << 20):
+    # The upstream XML archive exceeds 6 GB. A single interrupted response
+    # must not discard hours of acquisition. Still require the whole-file MD5.
+    with _open(url, "HEAD") as response:
+        size = int(response.headers.get("Content-Length", "0"))
+        modified = response.headers.get("Last-Modified")
+        if response.status != 200 or not modified or not 0 < size <= 20 << 30:
+            raise ValueError("missing or invalid ClinVar archive metadata")
+    if size <= width:
+        return _download(path, url, 20 << 30, md5=md5)
+    sha, check = hashlib.sha256(), hashlib.md5(usedforsecurity=False)
+    with path.open("xb") as out:
+        while out.tell() < size:
+            block = _block(url, out.tell(), size, width)
+            sha.update(block)
+            check.update(block)
+            out.write(block)
+    if check.hexdigest() != md5:
+        raise ValueError("ClinVar archive digest mismatch")
+    return {"url": url, "bytes": size, "sha256": sha.hexdigest(), "upstream_md5": md5, "upstream_sha256": None,
+            "modified": parsedate_to_datetime(modified).date().isoformat()}
+
+
 def collect(directory, observed):
     url, md5 = _clinvar()
     versions = set(re.findall(r'href="(MANE\.GRCh38\.v[0-9]+(?:\.[0-9]+)+\.summary\.txt\.gz)"', _text(MANE)))
@@ -107,7 +158,7 @@ def collect(directory, observed):
         "mane": _download(directory / FILES["mane"], MANE + versions.pop(), 128 << 20),
         "hgnc": _download(directory / FILES["hgnc"], HGNC, 256 << 20),
         "retractions": _download(directory / FILES["retractions"], RAW.format(commit), 1024 << 20, sha256=sha),
-        "clinvar": _download(directory / FILES["clinvar"], url, 20 << 30, md5=md5),
+        "clinvar": _vcv(directory / FILES["clinvar"], url, md5),
     }
     modified = data["clinvar"]["modified"]
     if not modified or not 0 <= (observed - date.fromisoformat(modified)).days <= 14:

@@ -120,6 +120,34 @@ def _network_namespace():
     return None
 
 
+_RUNTIME_PIN = "48b359f59fb58b7d679594d42dadaa205fd2e62c"
+_BASE = {"catalog_limits", "deadlines", "initialize_first", "read_only_cache"}
+
+
+def _require_runtime(binary, options):
+    """Fail before creating a mountpoint or passing any selectors or credentials."""
+    required = _BASE | {feature for feature, enabled in (
+        ("dynamic", options.dynamic), ("typed_templates", options.dynamic),
+        ("observation", options.observe), ("audit_stream", options.observe),
+        ("verified_lru", options.backing_socket), ("control_bearer", options.ctl_sock),
+        ("control_backpressure", options.ctl_sock),
+        ("verified_backing", options.backing_socket), ("control", options.ctl_sock)) if enabled}
+    try:
+        result = subprocess.run([binary, "--capabilities-json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10, env={"PATH": os.defpath, "LANG": "C"})
+        if result.returncode or len(result.stdout) > 16384:
+            raise ValueError()
+        doc = json.loads(result.stdout)
+        if (not isinstance(doc, dict) or doc.get("binary") != "mcpfs-fusefs" or type(doc.get("protocol")) is not int
+                or doc["protocol"] != 1 or doc.get("upstream") != _RUNTIME_PIN
+                or not isinstance(doc.get("features"), list)
+                or not all(isinstance(v, str) for v in doc["features"])
+                or not required.issubset(doc["features"])):
+            raise ValueError()
+    except (OSError, ValueError, subprocess.TimeoutExpired, RecursionError):
+        raise ValueError("incompatible mcpfs capabilities, rebuild with scripts/install_mcpfs.sh") from None
+
+
 def run(argv, prefix):
     parser = argparse.ArgumentParser(prog="biomount mount", description=__doc__, allow_abbrev=False)
     parser.add_argument("mountpoint", type=Path, nargs="?", default=Path.home() / "bio")
@@ -171,11 +199,20 @@ def run(argv, prefix):
         raise ValueError("--backing-expect requires a lowercase SHA-256")
     if any(p and not p.is_absolute() for p in (opts.backing_socket, opts.ctl_sock)):
         raise ValueError("socket paths must be absolute")
-    if (opts.ctl_sock or opts.backing_socket or opts.dynamic) and (peers or snapshot or opts.workspace):
-        raise ValueError("socket and dynamic options require a single core and cannot extend a snapshot or workspace")
-    if (opts.dynamic or opts.backing_socket) and (project_path or opts.live or opts.resource):
-        raise ValueError("dynamic or local backing requires a standalone pinned core without extra resources")
-    project = Project.load(project_path) if project_path else None
+    if (opts.ctl_sock or opts.backing_socket or opts.dynamic) and peers:
+        raise ValueError("socket and dynamic options require a single core")
+    if opts.ctl_sock and (snapshot or opts.workspace):
+        raise ValueError("frozen views do not expose a tool socket")
+    if opts.dynamic and opts.resource:
+        raise ValueError("dynamic views do not accept arbitrary extra resources")
+    if opts.dynamic and snapshot and not (Path(snapshot) / "manifest.json").is_file():
+        raise ValueError("expected a snapshot manifest")
+    if opts.dynamic and opts.workspace and not (opts.workspace / "workspace.json").is_file():
+        raise ValueError("expected a review workspace")
+    try:
+        project = Project.load(project_path) if project_path else None
+    except OSError as exc:
+        raise ValueError("cannot open project") from exc
     requested = max(opts.mode, key=policy.MODES.index, default=None)
     requires_offline = snapshot or opts.workspace or opts.dynamic or opts.backing_socket
     with policy.mount("offline" if requires_offline else requested, project) as effective:
@@ -194,7 +231,7 @@ def run(argv, prefix):
     needs_ns = any(peer.command and (mode == "offline" or peer.managed) for peer in peers)
     netns = _network_namespace() if needs_ns else None
     root = Path(__file__).resolve().parent.parent
-    local = root / "third_party/mcpfs/target/release/mcpfs-fusefs"
+    local = root / "rust/mcpfs/target/release/mcpfs-fusefs"
     binary = os.environ.get("MCPFS_FUSEFS") or (str(local) if local.is_file() else shutil.which("mcpfs-fusefs"))
     if not binary:
         raise ValueError("install mcpfs-fusefs with scripts/install_mcpfs.sh or set MCPFS_FUSEFS")
@@ -203,7 +240,8 @@ def run(argv, prefix):
     for endpoint in (opts.ctl_sock, opts.backing_socket):
         if endpoint and (endpoint == mountpoint or endpoint.parent.resolve().is_relative_to(mountpoint)):
             raise ValueError("choose a private socket directory outside the mountpoint")
-    if opts.ctl_sock and opts.backing_socket and opts.ctl_sock.resolve() == opts.backing_socket.resolve():
+    if opts.ctl_sock and opts.backing_socket and opts.backing_socket.resolve() in (
+            opts.ctl_sock.resolve(), Path(str(opts.ctl_sock) + ".token").resolve()):
         raise ValueError("use distinct sockets for local data and tool calls")
     if mountpoint.is_mount():
         raise ValueError(f"{mountpoint} is already mounted")
@@ -255,6 +293,7 @@ def run(argv, prefix):
             cmd.extend(peer.arguments(mode, netns, env))
     else:
         cmd = [binary, "mount", *limits, "stdio://", str(mountpoint), *extra, "--", *core]
+    _require_runtime(binary, opts)
     mountpoint.mkdir(parents=True, exist_ok=True)
     print(f"For hosts running updatedb, include {mountpoint} in PRUNEPATHS in /etc/updatedb.conf.", file=sys.stderr)
     if not opts.background:

@@ -1,0 +1,26 @@
+[package]
+name = "mcpfs-virtiofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Serve MCP filesystems to Linux guests over vhost-user virtio-fs"
+
+[dependencies]
+anyhow.workspace = true
+fuse-backend-rs = { version = "0.14", default-features = false, features = ["fusedev", "virtiofs"] }
+libc.workspace = true
+mcpfs-ioctl = { path = "../ioctl" }
+mcpfs-vfs = { path = "../vfs" }
+signal-hook-registry = "1.4"
+tokio.workspace = true
+vhost = { version = "0.15", features = ["vhost-user-backend"] }
+vhost-user-backend = "0.21"
+virtio-bindings = "0.2.7"
+virtio-queue = "0.17"
+vm-memory = { version = "0.17.1", features = ["backend-atomic", "backend-mmap"] }
+vmm-sys-util = "0.15"
+
+[dev-dependencies]
+tempfile.workspace = true
+vhost = { version = "0.15", features = ["vhost-user-frontend"] }

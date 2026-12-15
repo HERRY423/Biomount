@@ -216,6 +216,150 @@ def test_watch_real_vcf_requires_trust_and_full_scope(candidate, upstream, capsy
     assert "stale" in capsys.readouterr().err
 
 
+def test_block_reads_preserve_bytes_and_line_boundaries(upstream):
+    import gzip
+    import hashlib
+    import io
+    from biomount.advisory_audit import _lines
+
+    source = gzip.decompress(upstream("clinvar_20261208_papu.vcf.gz").read_bytes())
+    block = 256 << 10
+    across = b"a" * (block-1) + "标签".encode() + b"b" * (2*block) + b"\r\n"
+    for raw in (b"", b"\n", b"\n\n", source, across + source, b"\r\n" + across + b"last",
+                b"x" * (block-1) + b"\n\n" + b"x" * block):
+        checksum = hashlib.sha256()
+        assert list(_lines(io.BytesIO(raw), checksum)) == [r.decode().removesuffix("\n") for r in io.BytesIO(raw)]
+        assert checksum.digest() == hashlib.sha256(raw).digest()
+    with pytest.raises(UnicodeDecodeError):
+        list(_lines(io.BytesIO(source + b"\xf0"), hashlib.sha256()))
+
+
+def test_bgzf_agrees_with_gzip_including_corrupt_members(tmp_path, upstream):
+    import gzip
+    import hashlib
+    from biomount.advisory_audit import _input, _references
+
+    pytest.importorskip("pyarrow")
+    original = upstream("clinvar_20261208_papu.vcf.gz")
+    wanted = gzip.decompress(original.read_bytes())
+    for columnar in (True, False):
+        with _input(original, columnar) as stream:
+            assert stream.read() == wanted
+        checksum = hashlib.sha256()
+        assert len(list(_references(original, True, checksum, public_delta=columnar))) == 2406
+        assert checksum.digest() == hashlib.sha256(wanted).digest()
+    raw = original.read_bytes()
+    # The block size field includes the header and trailer. Flip one CRC
+    # byte of a complete block and truncate a later block in a separate case.
+    trailer = int.from_bytes(raw[16:18], "little") + 1 - 8
+    path = tmp_path / "bad.vcf.gz"
+    for data in (raw[:trailer] + bytes([raw[trailer] ^ 1]) + raw[trailer+1:], raw[:-100]):
+        path.write_bytes(data)
+        for columnar in (True, False):
+            with pytest.raises((OSError, EOFError)):
+                list(_references(path, True, hashlib.sha256(), public_delta=columnar))
+
+
+def test_clinvar_numeric_id_prefilter_matches_full_scan(candidate, tmp_path, upstream, monkeypatch):
+    from biomount.advisory_audit import Index
+
+    original = upstream("clinvar_20261208_papu.vcf.gz")
+    mixed = tmp_path / "mixed.vcf"
+    mixed.write_text(
+        "##source=ClinVar\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        + "".join(f"1\t1\t{key}\tA\tC\t.\t.\t{info}\n" for key, info in (
+            ("18088", "."), ("000000018088", "."), ("18088;8", "."),
+            ("1", "VCV=VCV000018088"), ("2", "VariationID=18088"),
+            ("3", "VRS_ID=ga4gh:VA." + "a" * 32), ("4", "."), (".", "."))),
+        encoding="utf-8")
+    pin = manifest(candidate)["release_id"]
+    with obs.watch_index(candidate, expect=pin, require_full=False) as leads:
+        assert leads.vcv_ids(0) is None and "000018088" in leads.vcv_ids()
+        index = Index({"feed_id": pin}, observations=leads)
+        queries = []
+        lookup = leads.get
+        monkeypatch.setattr(leads, "get", lambda k, default: queries.append(k) or lookup(k, default))
+        fast = index.mentions(original, vcf=True)
+        assert fast["summary"]["uncovered"] == 2406 and not queries
+        edge = index.mentions(mixed, vcf=True, labels=True)
+        assert edge["summary"]["review"] == 5 and edge["summary"]["unassessed_records"] == 1
+        assert "VCV000000004" not in queries and any(k.startswith("ga4gh:") for k in queries)
+        monkeypatch.setattr(leads, "vcv_ids", lambda: None)
+        assert index.mentions(original, vcf=True) == fast
+        assert index.mentions(mixed, vcf=True, labels=True) == edge
+        assert "VCV000000004" in queries
+
+
+def test_legacy_crossref_doi_keeps_its_entire_suffix(pair, upstream, tmp_path):
+    from biomount.advisory_audit import Index, _citations
+    from biomount.observatory_sources import DOI
+
+    response = json.loads(upstream("crossref-glia1.json").read_bytes())
+    doi = response["message"]["items"][0]["DOI"]
+    assert DOI.fullmatch(doi)
+    assert list(_citations("Reference (" + doi.upper() + ").")) == ["doi:" + doi]
+    assert not list(_citations("10.1002/prefix<invalid>3.0.co;2-b"))
+    assert not DOI.fullmatch("10.1002/prefix<script>")
+    pytest.importorskip("pyarrow")
+    # Exercise the pinned reader with this public identifier and a sample event.
+    changes = pair[1] / "retractions.csv"
+    changes.write_text(changes.read_text().replace("10.0000/demo1002", doi))
+    out = tmp_path / "candidate"
+    meta = obs.build(*pair, "2026-12-12", out)
+    text = tmp_path / "paper.txt"
+    text.write_text("doi:" + doi + "\n" + doi.partition("<")[0])
+    with obs.watch_index(out, expect=meta["release_id"], require_full=False) as leads:
+        audit = Index({"feed_id": meta["release_id"]}, observations=leads).mentions(text, labels=True)
+    assert audit["summary"]["review"] == audit["summary"]["uncovered"] == 1
+    assert audit["findings"][0]["record"] == "line-1"
+
+
+def test_pmc_bibliography_scans_bare_dois_without_guessing_numeric_pmids(upstream):
+    from hashlib import sha256
+    from biomount.advisory_audit import _references
+
+    path = upstream("PMC4985612.1.txt")
+    hashed = sha256()
+    refs = [key for _, _, keys in _references(path, False, hashed, public_delta=True) for key in keys]
+    assert hashed.hexdigest() == sha256(path.read_bytes()).hexdigest()
+    assert [key for key in refs if key.startswith("PMID:")] == ["PMID:26681312"]
+    assert [key for key in refs if key.startswith("doi:")].count("doi:10.1101/gr.229102") == 2
+    assert "doi:10.1056/nejmsr1501341" in refs
+    assert len(refs) == 33 and len(set(refs)) == 32
+
+
+def test_pmc_chapter_note_is_not_part_of_a_doi(upstream):
+    from biomount.advisory_audit import _citations
+
+    text = upstream("PMC4796320.1.txt").read_text(encoding="utf-8")
+    line, = (line for line in text.splitlines() if "mb1910s89(Chapter" in line)
+    assert list(_citations(line)) == ["doi:10.1002/0471142727.mb1910s89"]
+    assert not list(_citations("doi:10.0000/chapter(12 truncated"))
+    assert list(_citations("(doi:10.0000/chapter(12).)")) == ["doi:10.0000/chapter(12)"]
+
+
+def test_citation_links_and_punctuation_preserve_identifier_boundaries(candidate, tmp_path):
+    from hashlib import sha256
+    from biomount.advisory_audit import Index, _references
+
+    paper = tmp_path / "paper.txt"
+    paper.write_text(
+        "(10.0000/DEMO1001). https://doi.org/10.0000/demo1002.\n"
+        "http://dx.doi.org/10.1234/title(1) https://pubmed.ncbi.nlm.nih.gov/12345/\n"
+        "https://www.ncbi.nlm.nih.gov/pubmed/99999?format=pubmed\n"
+        "https://other.invalid/10.0000/demo1002 doiXorg/10.0000/demo1002 10.1000/4\n"
+        "X10.1234/prose https://pubmed.ncbi.nlm.nih.gov/456abc 10.1234/" + "a" * 241)
+    refs = [keys for _, _, keys in _references(paper, False, sha256(), public_delta=True)]
+    assert refs == [["doi:10.0000/demo1001", "doi:10.0000/demo1002"],
+                    ["PMID:12345", "doi:10.1234/title(1)"], ["PMID:99999"]]
+    assert not list(_references(paper, False, sha256()))
+    pin = manifest(candidate)["release_id"]
+    with obs.watch_index(candidate, expect=pin, require_full=False) as leads:
+        result = Index({"feed_id": pin}, observations=leads).mentions(paper)
+    assert result["summary"]["review"] == 2 and result["summary"]["matches"] == 0
+    assert all(f["reason"] == "identifier_only" for f in result["findings"])
+
+
 def test_watch_parquet_leads_are_not_verified_matches(candidate, tmp_path, capsys):
     private = tmp_path / "private.md"
     private.write_text("VCV000018088.2 VCV000018088.62 HGNC:1 NM_000001.1 ENST00000000001.1\n"

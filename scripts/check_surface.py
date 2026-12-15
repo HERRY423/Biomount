@@ -7,12 +7,15 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs/maintenance.md"
 CODE = {".py", ".rs", ".R", ".pl", ".sh"}
-FROZEN = re.compile(r"^(?:sandbox|omics(?:_.*)?|spatial(?:_.*)?|rna_seurat|domain_evidence|fragility)\.(?:py|R)$")
-FROZEN_DIGEST = "f3fb5b93a7d02eab74dee651b2b356eaa8ec8ea57fbb594d0393b01b69df04a0"
+FROZEN = re.compile(r"^(?:sandbox|omics(?:_.*)?|spatial(?:_.*)?|rna(?:_.*)?|pathways|tenx|domain_evidence|fragility)\.(?:py|R)$")
+FROZEN_DIGEST = "6a5d846d901dd870ef8251acb7d68339d43868ce28b2b6f03e92396520acd28a"
 FORMAT = re.compile(rb"\bbiomount\.[A-Za-z0-9_.-]+\.v[0-9]+\b")
 
 
@@ -44,7 +47,7 @@ def commands(data):
 def metrics(files):
     runtime = [p for p in files if p.startswith(("biomount/", "rust/"))]
     code = {p: (ROOT / p).read_bytes().replace(b"\r\n", b"\n") for p in files if Path(p).suffix in CODE}
-    formats = {v for p, data in code.items() if p.startswith("biomount/") for v in FORMAT.findall(data)}
+    formats = {v for p in runtime if p in code for v in FORMAT.findall(code[p])}
     modules = [p for p in runtime if re.fullmatch(r"biomount/[^/]+\.py", p)]
     cmds = commands(code["biomount/__main__.py"])
     routes = assignment(code["biomount/brief_cli.py"], "ROUTES")
@@ -52,12 +55,14 @@ def metrics(files):
     if set(routes) != {"watch", "claim", "report", "serve", "data"} or len(operations) > 5:
         raise SystemExit("Use only the five public bm routes and keep experiments opt-in")
     patches = [p for p in files if p.startswith("scripts/mcpfs-patches/") and p.endswith(".patch")]
+    if patches:
+        raise SystemExit("Review runtime changes in the Cargo workspace")
     digest = hashlib.sha256()
     for name, data in sorted((Path(p).name, code[p]) for p in runtime if p in code and FROZEN.fullmatch(Path(p).name)):
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
     if digest.hexdigest() != FROZEN_DIGEST:
         raise SystemExit("Frozen experimental sources changed: " + digest.hexdigest())
-    if any(b"pyo3" in (ROOT / p).read_bytes().lower() for p in runtime if p.endswith(("Cargo.toml", ".rs"))):
+    if any(b"pyo3" in (ROOT / p).read_bytes().lower() for p in files if p.endswith(("Cargo.toml", ".rs"))):
         raise SystemExit("PyO3 is frozen")
     if len(formats) > 76 or len(modules) > 25 or len(cmds) > 34:
         raise SystemExit(f"Freeze exceeded ({len(formats)} formats, {len(modules)} modules, {len(cmds)} commands)")
@@ -71,16 +76,51 @@ def metrics(files):
             "mcpfs patches": len(patches), "mcpfs patch lines": sum(len((ROOT / p).read_bytes().splitlines()) for p in patches)}
 
 
-def upstream_tests(path):
-    """Require a real fixture call in a collected test, not a comment or import."""
-    for fn in ast.walk(ast.parse(path.read_bytes())):
+def upstream_tests(data):
+    """Return pytest names for selection and executable test fingerprints for review."""
+    if b"upstream" not in data:
+        return
+    for fn in ast.parse(data).body:
         if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("test_"):
             continue
         if "upstream" not in {arg.arg for arg in fn.args.args}:
             continue
         if any(isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
                and call.func.id == "upstream" and call.args for call in ast.walk(fn)):
-            yield fn.name
+            name, fn.name = fn.name, "_"
+            if ast.get_docstring(fn, clean=False) is not None:
+                del fn.body[0]
+            yield name, ast.dump(fn)
+
+
+def verify_cases(tests, cases, pins):
+    # A parametrized test can contribute many rows. Row counts alone cannot
+    # tell whether an unrelated adapter was silently deselected.
+    found, opened = set(), set()
+    for case in cases:
+        path = case.get("classname", "").replace(".", "/") + ".py"
+        name = case.get("name", "").split("[", 1)[0]
+        found.add(f"{path}::{name}")
+        hashes = {p.get("value") for p in case.findall("properties/property[@name='upstream_sha256']")}
+        if (not hashes or hashes - pins or
+                any(case.find(k) is not None for k in ("skipped", "failure", "error"))):
+            raise SystemExit(f"{path}::{name} must pass and read a pinned upstream sample")
+        opened.update(hashes)
+    if set(tests) != found or opened != pins:
+        raise SystemExit(f"Upstream coverage differs. Tests: {sorted(set(tests) ^ found)}, "
+                         f"unread samples: {sorted(pins - opened)}")
+
+
+def exercise_samples(files, pins):
+    tests = [f"{p}::{name}" for p in files if re.fullmatch(r"tests/(?:.*/)?test_\w+\.py", p)
+             for name, _ in upstream_tests((ROOT / p).read_bytes())]
+    if not tests:
+        raise SystemExit("No upstream tests found")
+    with tempfile.TemporaryDirectory() as temp:
+        log = Path(temp) / "upstream.xml"
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "--junitxml", str(log), *tests],
+                       cwd=ROOT, check=True)
+        verify_cases(tests, ElementTree.parse(log).findall(".//testcase"), pins)
 
 
 def check_samples():
@@ -97,6 +137,7 @@ def check_samples():
                 any(p.is_symlink() or not p.is_file() for p in (path, license_path)) or
                 hashlib.sha256(path.read_bytes()).hexdigest() != r["sha256"]):
             raise SystemExit(f"Missing, changed or unlicensed upstream sample: {path.name}")
+    return {r["sha256"] for r in rows}
 
 
 def compare(base, files):
@@ -106,32 +147,42 @@ def compare(base, files):
             if re.search("[\u4e00-\u9fff]{8,}", (ROOT / path).read_text(encoding="utf-8")):
                 raise SystemExit(f"Keep new documentation in English: {path}")
     changed = set(git("diff", "--name-only", base, "--").decode().splitlines()) | (set(files) - original)
-    parser = re.compile(r"biomount/(?:[^/]+/)*(?:watch_vcf|advisory_audit|clinvar_variants|capture|workflow\w*|"
-                        r"variants|reference|domain_evidence|omics\w*|rna|pathways|tenx|sites|spatial\w*|"
-                        r"observatory_sources|clinvar_\w*|vcv_\w*|mane|hgnc|gnomad|vep)\.py$")
-    # A byte-identical move has no parser change. A renamed AND edited
-    # adapter still requires a test against pinned upstream bytes.
+    parser = re.compile(
+        r"(?:biomount|scripts)/(?:[^/]+/)*(?:(?:adapters|parsers|providers)/.+|\w*(?:adapter|parser|provider)\w*|"
+        r"watch_vcf|advisory_audit|capture|(?:workflow|nextflow|nfcore|snakemake)\w*|variants|reference|domain_evidence|omics\w*|"
+        r"rna\w*|pathways|tenx|sites|spatial\w*|observatory(?:_sources|_inputs)?|columnar|clinvar_\w*|"
+        r"vcv_\w*|mane|hgnc|gnomad|vep|assemblies|local_knowledge|sources|pubmed|indexes|callability|"
+        r"arrays|catalog|inciteful_capture|literature|projections|updates|vep_worker)\.(?:py|R|pl)")
+    test = re.compile(r"tests/(?:.*/)?test_\w+\.py")
+    # Moving an unchanged reader into a different source group is safe.
     def changed_parser(p):
         if p not in files or not parser.fullmatch(p):
             return False
-        old = [f for f in original if f.startswith("biomount/") and Path(f).name == Path(p).name]
+        old = [f for f in original if parser.fullmatch(f) and Path(f).name == Path(p).name]
         return len(old) != 1 or git("show", f"{base}:{old[0]}").replace(b"\r\n", b"\n") != (
             ROOT / p).read_bytes().replace(b"\r\n", b"\n")
     if any(changed_parser(p) for p in changed):
-        if not any(p.startswith("tests/") and p.endswith(".py") and p in files
-                   and any(upstream_tests(ROOT / p)) for p in changed):
+        # Compare across files so that copying or renaming an old test cannot
+        # satisfy this check. Keep parametrization, which can add real inputs.
+        prior = {sig for p in original if test.fullmatch(p)
+                 for _, sig in upstream_tests(git("show", f"{base}:{p}"))}
+        if not any(sig not in prior for p in changed if p in files and test.fullmatch(p)
+                   for _, sig in upstream_tests((ROOT / p).read_bytes())):
             raise SystemExit("Exercise a pinned, unedited upstream sample in a changed test")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test-samples", action="store_true", help="run and check every upstream fixture case")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--base", help="trusted pull-request base commit")
     args = parser.parse_args()
     files = paths()
-    check_samples()
+    pins = check_samples()
     if args.base:
         compare(args.base, files)
+    if args.test_samples:
+        exercise_samples(files, pins)
     table = "\n".join(f"| {key} | {value:,} |" for key, value in metrics(files).items())
     original = DOC.read_text(encoding="utf-8")
     start, end = "<!-- inventory -->", "<!-- /inventory -->"

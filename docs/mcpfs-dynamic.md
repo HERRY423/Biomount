@@ -1,10 +1,10 @@
 # 用已知标识直接打开离线资源
 
-适合已知基因、ClinVar 登录号或短区间的分析。动态挂载只在启动时发现少量说明文件、模板和工具。访问路径时，驱动在本地校验名称，打开文件时才向本地服务请求正文。需要用通配符、`find` 或搜索索引枚举全量基因时，使用普通挂载和物化目录。
+适合已知基因、ClinVar 登录号或短区间的分析。动态挂载只在启动时发现少量说明文件、模板和工具。访问路径时，驱动在本地校验名称，FUSE 首次查询文件时仅获取所选叶节点的大小和正文。需要用通配符、`find` 或搜索索引枚举全量基因时，使用普通挂载和物化目录。
 
 ## 试用
 
-在 Linux 上先运行 `scripts/install_mcpfs.sh` 构建仓库固定的补丁版驱动。下列示例需要 FUSE 权限，使用软件包内已有的示例数据。
+在 Linux 上先运行 `scripts/install_mcpfs.sh` 构建仓库内的运行时。下列示例需要 FUSE 权限，使用软件包内已有的示例数据。
 
 ~~~bash
 set -eu
@@ -25,14 +25,16 @@ ls -A "$mnt/bio/gene"
 | `bio/clinvar/VCV000018088` | `VCV` 加 9 位数字，排除全零和修订号后缀。优先查询已选中的 `clinvar-variants`，未安装时才采用 `clinvar`。本机需要相应的索引及记录 |
 | `bio/region/GRCh38/chr11:5227001-5227003.fa` | `chr` 后接 1–22、X、Y、M 或 MT。坐标从 1 开始，包含两端，最多 9 位且无前导零。区间上限为 10,000 bp 与本机配置中的较小值，并受染色体长度和本地覆盖限制 |
 
-`--dynamic` 强制单服务离线模式，沿用挂载时选中的本地发布。不能与项目、快照、工作区、额外服务、额外资源或 `--live` 同时启用。要采用新发布请重新挂载。仅启动 MCP 服务时可用 `python -m biomount --mode offline serve --dynamic`。挂载命令会同时为驱动设置 `MCPFS_DYNAMIC=1`，并为服务传入 `--dynamic`。只设置驱动环境变量无法限制任意外部服务的网络访问或静态目录规模。
+Use `--dynamic` with a single offline server. Plain mounts use the selected releases. With `--live`, mutable aliases follow local updates. With `--project` or `--snapshot`, the two gene templates are confined to declared files. With `--workspace`, they resolve only against the current snapshot. A scoped miss never tries the local catalog. The entrypoint remains listed and canonical resource URIs remain readable. Use normal discovery to enumerate a whole view. A frozen view cannot also follow live updates. Extra servers and arbitrary additional URIs are excluded. A separate local Parquet projection can be supplied alongside any of these views. Its independent digest authorizes the whole table and does not imply membership in the project or snapshot.
 
 ## 解析与容量
 
-- 驱动通过 `resources/templates/list` 发现精确匹配的四种 URI 模板，仅启用对端实际声明的子集。未知模板跳过。重复的已知模板、空白许可集、顶层 `bio` 冲突、超过 8 页、每页超过 64 条、游标超过 1,024 字节或发现耗时超过 5 秒都会使挂载失败。
-- `LOOKUP` 只验证语法。路径存在或首次打开前的文件大小为零都不足以判断本地是否有相应正文。非法名称和服务报告的资源缺失（MCP `-32002`）返回 `ENOENT`，其他读取错误返回 `EIO`。缺少本地数据时请核对已安装版本和覆盖区域，无需放宽网络策略。
-- 同时驻留的不同标识最多 4,096 个，且遵守全挂载的 `--max-nodes`。四个模板都启用时，固定目录占 5 个节点，每个基因含目录及两个文件，共占 3 个节点。一个 VCV 或一个区间占 1 个节点。预算不足时新标识返回 `ENOSPC`。已引用的标识保持有效。
-- FUSE 和 virtio-fs 使用 `FORGET` 释放查询引用，最后一个引用释放后回收整组目录及文件。操作系统可能在关闭文件后继续保留引用。直接调用 Rust VFS 的客户端也要按成功的 `lookup` 次数配对调用 `forget`。重新查找已回收的标识会获得新的 inode，旧 inode 不复用。
+- 驱动通过 `resources/templates/list` 发现精确匹配的四种 URI 模板，仅启用对端实际声明的子集。未知模板跳过。已知模板的 MIME 类型冲突、重复的已知模板、空白许可集、顶层 `bio` 冲突、超过 8 页、每页超过 64 条、游标超过 1,024 字节或发现耗时超过 5 秒都会使挂载失败。
+- FUSE 会在返回文件属性前异步获取动态文件的长度，避免依赖首次文件长度的客户端误判空文件。枚举目录不会读取全部文件。非法名称和服务报告的资源缺失（MCP `-32002`）返回 `ENOENT`，其他读取错误返回 `EIO`。缺少本地数据时请核对已安装版本和覆盖区域，无需放宽网络策略。
+- 动态标识与静态目录共享全挂载的 `--max-nodes`（默认 262,144 个节点）。四个模板都启用时，固定目录占 5 个节点，每个基因含目录及两个文件，共占 3 个节点。一个 VCV 或一个区间占 1 个节点。预算不足时新标识返回 `ENOSPC`。已引用的标识保持有效。
+- FUSE 和 virtio-fs 使用 `FORGET` 释放查询引用，最后一个引用释放后回收整组目录及文件。操作系统可能在关闭文件后继续保留引用。直接调用 Rust VFS 的客户端也要按成功的 `lookup` 次数（不含 `.` 和 `..`）配对调用 `forget`。重新查找已回收的标识会获得新的 inode，旧 inode 不复用。
 - 文件内容使用独立的会话缓存，最多 256 项、16 MiB，最长 30 秒。动态文件启用直接读取，内核的目录项和属性缓存超时设为零。已打开的句柄保留当次读取的字节。若服务发送 `notifications/resources/list_changed`，驱动清空内容缓存，在下次动态打开时重新校验模板。撤回的路径仍可能通过语法校验，重新打开时无法再取得内容。新增模板需重新挂载。
 
-可在打过补丁的 mcpfs 源码目录运行 `cargo test --locked -p mcpfs-vfs dynamic::`，无需挂载即可验证模板分页及撤回、非法输入、目录可见性、引用回收和容量上限。按需查找只控制驱动需要管理的目录规模，本地数据库的覆盖率和查询耗时需要另行测量。
+可在 `rust/mcpfs` 目录运行 `cargo test --locked -p mcpfs-vfs dynamic::`，无需挂载即可验证模板分页及撤回、非法输入、目录可见性、引用回收和容量上限。按需查找只控制驱动需要管理的目录规模，本地数据库的覆盖率和查询耗时需要另行测量。
+
+Each mount reserves a separate ceiling for retained MIME and provenance attributes equal to the configured catalog byte budget. An open that would exceed this limit returns `ENOSPC` without discarding the previous revision or recording a successful open. The last lookup reference to a dynamic family releases the charge on `FORGET`. A large file alone does not consume this metadata budget.

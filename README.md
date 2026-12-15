@@ -3,17 +3,21 @@
 
 Find which evidence changed between releases, trace the affected claims and review the original records offline.
 
+Run the demo with [uv](https://docs.astral.sh/uv/) and the [0.3.0 release](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0).
+
 ```sh
-uvx biomount watch --demo
+uvx --from https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl biomount watch --demo
 ```
 
-This command targets the planned PyPI release. To try the **unpublished 0.3.0 candidate** now, run `python -m biomount watch --demo --text` from a checkout with Python 3.9+.
+The first run downloads the wheel. The demo uses bundled data. From a source checkout with Python 3.9+, run `python -m biomount watch --demo --text` offline.
 
 ![Offline HTML review of a historical ClinVar change showing three matches and four coverage gaps](https://raw.githubusercontent.com/HERRY423/Biomount/main/docs/watch-demo.png)
 
 [中文手册](docs/zh/manual.md) · [Offline verification](docs/verified-handoff.md) · [Python API](docs/runtime-config.md) · [Release checks](docs/distribution.md)
 
 ## Review a change in 30 seconds
+
+Use a source checkout or install the downloaded wheel with `python -m pip install --no-index ./biomount-0.3.0-py3-none-any.whl`.
 
 ```sh
 python -m biomount watch --demo --out review
@@ -76,9 +80,13 @@ python -m biomount impact trace --bundle "$work/demo/handoff" --output figure-2a
 
 Open `demo/handoff/README.md` under the temporary directory. The first change alters the adjusted probability printed on the figure. The earlier raw probability can be reused. A later change removes coverage for one group and requires review. You can inspect the tables and figures without a mount. The watcher tracks **local release activations**. Remote websites are not polled by these commands.
 
+## Reuse an offline session
+
+For repeated calls without a mount, run `biomountd serve /path/to/new-session` in one terminal. In a second terminal, use `biomountd request /path/to/new-session resources/templates/list`. Finish with `biomountd request /path/to/new-session shutdown`. The [local daemon guide](docs/daemon.md) covers authenticated tools, scoped resources, verified Parquet ranges and the private audit log.
+
 ## Optional Linux mount
 
-Build the pinned mcpfs revision with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. This build downloads dependencies. From the same shell as the walkthrough, run the following after the build.
+Build the [in-tree mcpfs workspace](rust/mcpfs/UPSTREAM.md) with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. Cargo uses the checked-in lockfile. The mount requires a compatible capability handshake. From the same shell as the walkthrough, run the following after the build.
 
 ~~~sh
 python -m biomount mount "$work/bio" --snapshot "$snap" --background

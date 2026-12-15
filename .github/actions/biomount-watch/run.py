@@ -118,6 +118,9 @@ def main():
     stream, directory, pin = read("STREAM"), read("OBSERVATORY"), read("EXPECT")
     check(not (stream and directory))
     public = not (stream or directory)
+    signer, private = read("REPORT_IDENTITY"), read("REPORT_KEY")
+    check(bool(signer) == bool(private))
+    check(not private or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}", signer))
     check(not pin or HEX.fullmatch(pin))
     check(read("GATE") in ("matches", "review", "incomplete", "any"))
     check(read("PATH").lower().endswith((".vcf", ".vcf.gz", ".txt", ".md", ".markdown")))
@@ -159,13 +162,29 @@ def main():
         audit_id = doc["audit_id"]
         check(HEX.fullmatch(audit_id))
         report = Path(tempfile.mkdtemp(dir=runner)) / "review.html"
-        execute([*cmd, "report", "build", str(audit), "--out", str(report), "--expect", audit_id], work, env)
+        build = [*cmd, "report", "build", str(audit), "--out", str(report), "--expect", audit_id]
+        if private:
+            # Only a local report builder receives the private key path, never the scanner.
+            key = str(Path(private).resolve(strict=True))
+            pub = execute(["ssh-keygen", "-y", "-f", key], work, env)
+            check(pub.stdout.startswith(b"ssh-ed25519 "))
+            build.extend(["--key", key, "--identity", signer])
+        page = json.loads(execute(build, work, env).stdout)
+        check(page["id"] == audit_id and page["signature"] == ("created" if private else "unsigned"))
+        with report.open("rb") as f:
+            digest = hashlib.sha256()
+            while chunk := f.read(1 << 20):
+                digest.update(chunk)
+        check(page["sha256"] == digest.hexdigest())
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write("### Biomount evidence check\n\n| Measure | Count |\n| --- | ---: |\n")
             for k in ("matches", "review", "uncovered", "unassessed_records", "unresolved_dependencies"):
                 summary.write(f"| {k.replace('_', ' ')} | {int(doc['summary'][k])} |\n")
+            if "partial_records" in doc.get("normalization", {}):
+                summary.write(f"| partially assessed records | {int(doc['normalization']['partial_records'])} |\n")
             summary.write("\nUncovered identifiers require follow-up. The HTML stays on the runner.\n")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+            outputs.write(f"report-signed={str(bool(private)).lower()}\n")
             outputs.write(f"report={report}\naudit-id={audit_id}\n")
         return result.returncode
 

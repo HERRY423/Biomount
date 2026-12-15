@@ -176,6 +176,7 @@ def test_restricted_federation_refuses_before_discovery(tmp_path, monkeypatch, c
 def test_peer_transport_and_explicit_exception(tmp_path, monkeypatch, capsys):
     target = tmp_path / "mount"
     monkeypatch.setenv("MCPFS_FUSEFS", "/mock/mcpfs")
+    monkeypatch.setattr(mount, "_require_runtime", lambda binary, options: None)
     monkeypatch.setattr(mount, "_network_namespace", lambda: None)
     with pytest.raises(ValueError, match="unshare"):
         mount.run([str(target), "--mode", "offline", "--govern-peers", "--with-biomcp"], [])
@@ -350,6 +351,7 @@ def test_legacy_sif_measurement_does_not_replace_registered_worker(monkeypatch):
 def test_mount_wide_catalog_limits_precede_positional_arguments(tmp_path, monkeypatch):
     target = tmp_path / "mount"
     monkeypatch.setenv("MCPFS_FUSEFS", "/test/mcpfs")
+    monkeypatch.setattr(mount, "_require_runtime", lambda binary, options: None)
     monkeypatch.setattr(CONFIG, "data_dir", tmp_path)
     monkeypatch.setattr(mount.os, "execvpe", Mock(side_effect=SystemExit(0)))
     with pytest.raises(ValueError, match="positive"):

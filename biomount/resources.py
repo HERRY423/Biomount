@@ -165,6 +165,23 @@ DYNAMIC_TEMPLATES = [
 ]
 
 
+def scoped_uri(uri, project, snapshot):
+    """Only expose the selected project's or current snapshot's declared gene files."""
+    if not DYNAMIC_GENE.fullmatch(uri):
+        return uri
+    path = uri[len("bio://"):]
+    if project is not None:
+        if path in project.path_index:
+            return project.prefix + path
+    elif hasattr(snapshot, "snapshots"):
+        path = "snapshots/current/" + path
+        if path in snapshot.resources:
+            return snapshot.prefix + path
+    elif path in snapshot.files:
+        return snapshot.prefix + path
+    raise ResourceNotFound("gene is not available in this view")
+
+
 def resource_metadata(uri, *, project=None, snapshot=None, catalog_digest=None, assembly=None):
     """Classify the resource conservatively, independently of the mount's network policy."""
     if project is not None or snapshot is not None:
@@ -267,7 +284,7 @@ def resource_kind(uri, project=None):
         return "status"
     # Even a previously uncatalogued gene may become materialized. Never let
     # mcpfs cache these mutable aliases as immutable on a live mount.
-    if catalog.follows_updates() and (uri.startswith(("bio://gene/", "bio://index/")) or
+    if catalog.follows_updates() and (uri.startswith(("bio://gene/", "bio://index/", "bio://region/", "bio://clinvar/")) or
                                       uri == "bio://about/releases.json" or
                                       (project and uri.startswith(project.prefix + "gene/"))):
         return "live"

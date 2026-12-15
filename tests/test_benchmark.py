@@ -175,6 +175,26 @@ def test_live_paper_sweeps_enumerate_the_project_once(monkeypatch):
     assert [row["papers"] for row in result["results"]] == [1000, 2000, 4000, 8000]
 
 
+def test_model_trial_rechecks_original_response_bytes():
+    import pytest
+
+    reply = {"model": "local", "id": "answer", "usage": {"completion_tokens": 2},
+             "choices": [{"message": {"content": " REJECT\n"}, "finish_reason": "stop"}]}
+    raw = (json.dumps(reply) + "\n").encode()
+    receipt = model_trial._verdict(raw, "local")
+    assert receipt["response"].encode() == raw
+    model_trial._check_verdict(receipt, "local")
+    for edits in ({"answer": "ACCEPT"}, {"response_id": "other"}, {"response": raw.decode().strip()},
+                  {"response": None}, {"usage": {}}, {"response_sha256": "0" * 64}):
+        with pytest.raises(ValueError, match="altered"):
+            model_trial._check_verdict({**receipt, **edits}, "local")
+    with pytest.raises(ValueError, match="unresolved"):
+        model_trial._check_verdict(receipt, "other")
+    reply["choices"][0]["finish_reason"] = "length"
+    with pytest.raises(ValueError, match="truncated"):
+        model_trial._verdict(json.dumps(reply).encode(), "local")
+
+
 def test_paired_gate_metrics_diagnose_both_directions_and_missing_peers():
     import pytest
 

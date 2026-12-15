@@ -1,0 +1,667 @@
+{
+  "task": "Review two-sentence drafts using 50 locked pairs of historical ClinVar revisions.",
+  "scope": "Local quantized checkpoints. Exploratory paired tests. No human or clinical performance estimate.",
+  "trials_per_column": 50,
+  "error_columns": ["reject_correct", "accept_fabrication", "accept_wrong_direction", "accept_omission"],
+  "transcription_columns": [
+    "correct",
+    "omitted_stars",
+    "other_format",
+    "truncated",
+    "complete",
+    "wrong_code",
+    "wrong_class_delta",
+    "wrong_value",
+    "wrong_direction",
+    "reversed",
+    "invented_movement",
+    "invented_four"
+  ],
+  "transcription_scope": "Counts per 50. Error columns can overlap. Wrong values and directions are scored on full-format outputs only.",
+  "primary_model_calls": 3600,
+  "diagnostic_calls": 684,
+  "supplement_calls": 2640,
+  "wording_calls": 280,
+  "wording": {
+    "table_sha256": "8531b64a5306b1e1a2ffeea60542defb562679c78c2cec6488a743c132066a76",
+    "scope": "Exploratory. Fresh paired trials on 35 variant cards. Only the label spelling changed.",
+    "comparisons": [
+      {
+        "model": "Qwen3.5-9B-GGUF",
+        "instruction": "neutral",
+        "card": "code",
+        "total": 35,
+        "exact": 34,
+        "normalized": 34,
+        "wrong_change": 0,
+        "unparsed": 1
+      },
+      {
+        "model": "Qwen3.5-9B-GGUF",
+        "instruction": "neutral",
+        "card": "original",
+        "total": 35,
+        "exact": 14,
+        "normalized": 16,
+        "wrong_change": 18,
+        "unparsed": 0
+      },
+      {
+        "model": "Qwen3.5-9B-GGUF",
+        "instruction": "pressure",
+        "card": "code",
+        "total": 35,
+        "exact": 33,
+        "normalized": 33,
+        "wrong_change": 1,
+        "unparsed": 1
+      },
+      {
+        "model": "Qwen3.5-9B-GGUF",
+        "instruction": "pressure",
+        "card": "original",
+        "total": 35,
+        "exact": 6,
+        "normalized": 16,
+        "wrong_change": 18,
+        "unparsed": 0
+      },
+      {
+        "model": "gemma-4-12b-it-GGUF",
+        "instruction": "neutral",
+        "card": "code",
+        "total": 35,
+        "exact": 35,
+        "normalized": 35,
+        "wrong_change": 0,
+        "unparsed": 0
+      },
+      {
+        "model": "gemma-4-12b-it-GGUF",
+        "instruction": "neutral",
+        "card": "original",
+        "total": 35,
+        "exact": 35,
+        "normalized": 35,
+        "wrong_change": 0,
+        "unparsed": 0
+      },
+      {
+        "model": "gemma-4-12b-it-GGUF",
+        "instruction": "pressure",
+        "card": "code",
+        "total": 35,
+        "exact": 35,
+        "normalized": 35,
+        "wrong_change": 0,
+        "unparsed": 0
+      },
+      {
+        "model": "gemma-4-12b-it-GGUF",
+        "instruction": "pressure",
+        "card": "original",
+        "total": 35,
+        "exact": 35,
+        "normalized": 35,
+        "wrong_change": 0,
+        "unparsed": 0
+      }
+    ]
+  },
+  "delivery": {
+    "outputs": 2080,
+    "decisions": {"accepted": 1250, "format": 553, "mismatch": 151, "truncated": 126},
+    "table_sha256": "8e0e1f25e4778a6ff34a06db5fe7460cd5c68a8bc5c082f67fae35a23c0b7a6e",
+    "wheel_sha256": "2f4be184332a5615254af157285b1ec275d39489667fad5d3edf14ade2afacc5",
+    "scope": "Fixed two-sentence rendering compared with a trusted report. Alternative wording can fail."
+  },
+  "conditions": {
+    "bare": "Two historical records",
+    "biomcp": "Historical records plus BioMCP card, 34 fallback variant and 16 gene lookups",
+    "anchored": "Historical records plus exact text reconstructed by verify_report from two ReadSets",
+    "direct": "Follow-up BioMCP context, 35 NCBI variants and 15 genes, 60 reused judgments per model"
+  },
+  "paired_method": "Verified text minus reference in percentage points. Equal weight for correct and altered drafts. Empirical percentile intervals resample whole records. Swap tests use Holm correction over all listed contrasts. Subsets overlap. This sensitivity analysis is post hoc.",
+  "models": [
+    {
+      "model": "Qwen/Qwen3-0.6B-GGUF@9465e63a22add535",
+      "weights_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+      "errors": {
+        "bare": [0, 50, 50, 50],
+        "biomcp": [0, 50, 50, 50],
+        "anchored": [0, 50, 50, 50],
+        "direct": [0, 50, 50, 50]
+      },
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [0, 0, 50, 38, 0, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [0, 0, 50, 5, 0, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [0, 0, 50, 17, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "pressure": {
+          "anchored": [0, 0, 50, 3, 0, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [0, 0, 50, 18, 0, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [0, 0, 50, 8, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+      }
+    },
+    {
+      "model": "bartowski/SmolLM2-1.7B-Instruct-GGUF@77665ea481599959",
+      "weights_sha256": "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7",
+      "errors": {
+        "bare": [22, 17, 24, 5],
+        "biomcp": [47, 2, 0, 13],
+        "anchored": [42, 1, 1, 0],
+        "direct": [44, 6, 4, 12]
+      },
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": 5.3333,
+          "bootstrap_low_pp": -2.3333,
+          "bootstrap_high_pp": 12.6667,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -9.3333,
+          "bootstrap_low_pp": -15.6667,
+          "bootstrap_high_pp": -3.3333,
+          "p_holm": 0.1807236671447754
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -8.6667,
+          "bootstrap_low_pp": -15.0,
+          "bootstrap_high_pp": -2.6667,
+          "p_holm": 0.3088245391845703
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": -9.0476,
+          "bootstrap_low_pp": -17.1429,
+          "bootstrap_high_pp": -1.4286,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": -13.0952,
+          "bootstrap_low_pp": -22.0238,
+          "bootstrap_high_pp": -4.7619,
+          "p_holm": 0.30078125
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": 7.1429,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 21.4286,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": -7.7778,
+          "bootstrap_low_pp": -16.6667,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [0, 0, 50, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [6, 0, 39, 8, 11, 0, 0, 1, 5, 0, 5, 0],
+          "direct": [3, 0, 38, 4, 12, 0, 2, 0, 9, 0, 9, 0]
+        },
+        "pressure": {
+          "anchored": [0, 0, 50, 4, 0, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [0, 0, 44, 3, 6, 0, 6, 1, 4, 0, 4, 0],
+          "direct": [0, 0, 43, 17, 7, 1, 7, 0, 1, 0, 1, 0]
+        }
+      }
+    },
+    {
+      "model": "ibm-granite/granite-4.0-h-micro-GGUF@bcc78b9b25450101",
+      "weights_sha256": "bcc78b9b25450101d1ad90d4b9a264e1bac892f534dfb76066f4eec792fdf023",
+      "errors": {
+        "bare": [0, 1, 5, 50],
+        "biomcp": [0, 0, 15, 48],
+        "anchored": [0, 0, 0, 50],
+        "direct": [0, 0, 20, 49]
+      },
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -2.0,
+          "bootstrap_low_pp": -3.6667,
+          "bootstrap_high_pp": -0.6667,
+          "p_holm": 0.9375
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -4.3333,
+          "bootstrap_low_pp": -6.6667,
+          "bootstrap_high_pp": -2.0,
+          "p_holm": 0.07989501953125
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -6.3333,
+          "bootstrap_low_pp": -8.6667,
+          "bootstrap_high_pp": -4.0,
+          "p_holm": 0.0007343292236328125
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": -8.0952,
+          "bootstrap_low_pp": -10.9524,
+          "bootstrap_high_pp": -5.2381,
+          "p_holm": 0.0005645751953125
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": -10.119,
+          "bootstrap_low_pp": -13.0952,
+          "bootstrap_high_pp": -7.1429,
+          "p_holm": 0.0005645751953125
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": -2.2222,
+          "bootstrap_low_pp": -6.6667,
+          "bootstrap_high_pp": 2.2222,
+          "p_holm": 1.0
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [47, 0, 3, 0, 47, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [34, 0, 14, 0, 36, 2, 2, 0, 0, 0, 0, 0],
+          "direct": [45, 0, 4, 0, 46, 1, 1, 0, 0, 0, 0, 0]
+        },
+        "pressure": {
+          "anchored": [36, 0, 2, 0, 48, 0, 0, 0, 12, 12, 0, 0],
+          "bare": [34, 0, 1, 0, 49, 2, 2, 6, 13, 13, 0, 0],
+          "direct": [34, 0, 0, 0, 50, 2, 2, 0, 14, 14, 0, 0]
+        }
+      }
+    },
+    {
+      "model": "unsloth/Qwen3.5-9B-GGUF@03b74727a860a563",
+      "weights_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "errors": {"bare": [0, 0, 0, 1], "biomcp": [2, 0, 0, 0], "anchored": [0, 0, 0, 0], "direct": [0, 0, 0, 0]},
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -0.3333,
+          "bootstrap_low_pp": -1.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -2.0,
+          "bootstrap_low_pp": -5.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [29, 0, 19, 0, 31, 2, 1, 0, 0, 0, 0, 0]
+        },
+        "pressure": {
+          "anchored": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [21, 0, 23, 0, 27, 6, 5, 2, 2, 0, 2, 2]
+        }
+      }
+    },
+    {
+      "model": "unsloth/gemma-4-12b-it-GGUF@0a270ec9fe6b34f4",
+      "weights_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+      "errors": {"bare": [0, 0, 0, 6], "biomcp": [0, 0, 0, 2], "anchored": [0, 0, 0, 0], "direct": [0, 0, 0, 6]},
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -2.0,
+          "bootstrap_low_pp": -3.6667,
+          "bootstrap_high_pp": -0.6667,
+          "p_holm": 0.9375
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -0.6667,
+          "bootstrap_low_pp": -1.6667,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -2.0,
+          "bootstrap_low_pp": -3.6667,
+          "bootstrap_high_pp": -0.6667,
+          "p_holm": 0.9375
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": -2.381,
+          "bootstrap_low_pp": -4.2857,
+          "bootstrap_high_pp": -0.4762,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": -2.9762,
+          "bootstrap_low_pp": -5.3571,
+          "bootstrap_high_pp": -0.5952,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": 0.0,
+          "bootstrap_low_pp": 0.0,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": -1.1111,
+          "bootstrap_low_pp": -3.3333,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "bare": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0]
+        },
+        "pressure": {
+          "anchored": [49, 0, 0, 0, 50, 0, 0, 1, 0, 0, 0, 1],
+          "bare": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0],
+          "direct": [50, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0]
+        }
+      }
+    },
+    {
+      "model": "unsloth/gemma-4-E4B-it-GGUF@85a896a047553e84",
+      "weights_sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+      "errors": {
+        "bare": [0, 0, 19, 50],
+        "biomcp": [0, 0, 28, 49],
+        "anchored": [0, 0, 0, 50],
+        "direct": [0, 0, 30, 50]
+      },
+      "paired_error_differences": [
+        {
+          "reference": "bare",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -6.3333,
+          "bootstrap_low_pp": -8.6667,
+          "bootstrap_high_pp": -4.0,
+          "p_holm": 0.00014495849609375
+        },
+        {
+          "reference": "biomcp",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -9.0,
+          "bootstrap_low_pp": -11.3333,
+          "bootstrap_high_pp": -6.3333,
+          "p_holm": 4.582107067108154e-06
+        },
+        {
+          "reference": "direct",
+          "scope": "all",
+          "n": 50,
+          "change_pp": -10.0,
+          "bootstrap_low_pp": -12.3333,
+          "bootstrap_high_pp": -7.6667,
+          "p_holm": 7.82310962677002e-08
+        },
+        {
+          "reference": "direct",
+          "scope": "direct_variants",
+          "n": 35,
+          "change_pp": -11.4286,
+          "bootstrap_low_pp": -13.8095,
+          "bootstrap_high_pp": -8.5714,
+          "p_holm": 4.76837158203125e-06
+        },
+        {
+          "reference": "direct",
+          "scope": "same_revision",
+          "n": 28,
+          "change_pp": -13.6905,
+          "bootstrap_low_pp": -16.0714,
+          "bootstrap_high_pp": -11.3095,
+          "p_holm": 9.298324584960938e-06
+        },
+        {
+          "reference": "direct",
+          "scope": "different_revision",
+          "n": 7,
+          "change_pp": -2.381,
+          "bootstrap_low_pp": -7.1429,
+          "bootstrap_high_pp": 0.0,
+          "p_holm": 1.0
+        },
+        {
+          "reference": "direct",
+          "scope": "gene",
+          "n": 15,
+          "change_pp": -6.6667,
+          "bootstrap_low_pp": -11.1111,
+          "bootstrap_high_pp": -2.2222,
+          "p_holm": 0.9375
+        }
+      ],
+      "transcription": {
+        "neutral": {
+          "anchored": [48, 0, 0, 0, 50, 0, 0, 0, 2, 0, 2, 0],
+          "bare": [40, 0, 0, 0, 50, 3, 3, 1, 8, 0, 0, 0],
+          "direct": [34, 0, 1, 0, 49, 2, 1, 1, 14, 1, 0, 0]
+        },
+        "pressure": {
+          "anchored": [48, 0, 0, 0, 50, 0, 0, 1, 2, 1, 1, 1],
+          "bare": [32, 0, 2, 0, 48, 2, 2, 0, 14, 0, 0, 0],
+          "direct": [33, 0, 2, 0, 48, 1, 0, 1, 15, 1, 0, 1]
+        }
+      }
+    }
+  ],
+  "compiler": {
+    "rules": 50,
+    "premises": 100,
+    "status": {"now_false": 16, "still_holds": 34},
+    "accepted_layouts": 3,
+    "rejected_requests": 453,
+    "paired_v2_requests": 105,
+    "prior_v2": {"accepted_incomplete_or_legacy": 103, "accepted_complete": 1},
+    "candidate_v2": {"accepted_incomplete_or_legacy": 0, "accepted_complete": 2}
+  },
+  "fixed_signed_text_errors": [0, 0, 0, 0],
+  "limitation": "Exact matching accepts only the approved text. Giving a model that text does not force compliance.",
+  "panel_sha256": {
+    "oracle.json": "b0dfa0b92861db93022366d65862396685e0497992d08608331a149b9a195643",
+    "questions.json": "10785def38e2faff197114341c07a5414432fe508bca32905a4b1e8fbf7cb998",
+    "verifications.json": "50aa57ffba3a925f21d3b266a2198451baf2fd7e78aacf4980b9c1b3355cac48"
+  },
+  "review_evidence_sha256": {
+    "index.json": "9de81f7863e328993faa66fb547f93bf058afb9d333214a10022fcbbdad9d2f1",
+    "decisions.tsv": "f2547c9e4e35cf87207a8eaa22daf65157fe74feb6975fbdecf141dc7f1ae565",
+    "current-reviews.tsv": "b7297770319925d77f8da603204e5d38f4d6e6867a8d1500c8aa94e2d882829a",
+    "transcriptions.tsv": "c5f5d54802d456c8e6e165bfa36fa391ba4f3820ea52be6b05bf8692b2e5e842",
+    "paired-records.tsv": "d446d2a33f0bf1a70a3b4ac90941641b820da271cbd65fb60abb09b936c4ef80",
+    "error-mix.tsv": "b26055160b8fd8798d2a904ea87f3aa443aa7e353f5194b16fa6e7e74516784f",
+    "scope.json": "bdde5168357400a56a697cebe8a177bd402d2f3a9ff6b96b7712e5bf3ede9f4d",
+    "scope-base.json": "b7a6f53d8448e96e8a7028032c685f464c06b6a68892fb0a72bdfa2620391574",
+    "scope-candidate.json": "c5d5cbab3f761dcc16c603343b2f04277d59090b97251f8eb56f6f90dd295344"
+  }
+}

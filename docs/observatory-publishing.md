@@ -7,7 +7,7 @@
 - 保护 `main` 和发布工作流。在 GitHub 配置 `public-observatory` 环境，仅允许主分支、设置必要审核人并禁止自行审批。工作流文件声明了环境名，**环境审批须由仓库管理员启用**。限制 `observatory` 分支和 GHCR 包的写入者，禁止强推和删除。
 - 对照采集记录核实四个公共来源 ClinVar、MANE、HGNC 和撤稿记录的版本、完整性、许可与署名要求。必要时用两期输入重新核算。记录独立确认的 `release_id`。行数下限和重合度检查只能发现部分截断问题。
 - 选择主分支一次成功运行的 `observatory-<run_id>-<run_attempt>`，在发布任务中填写数字 artifact ID 和对应的 64 位十六进制 `release_id`。审批人应核对这两个输入。只对获准公开的数据运行发布任务。签名会向 Sigstore 公开发布身份和摘要，两个渠道都会分发增量。
-- [发布脚本](../scripts/publish_observatory.py) 核对公开仓库、工作流、事件、分支、提交、运行次数和文件范围。签名前执行 `bm --mode offline admin observatory verify DIR --require-full --expect ID` 对应的校验，拒绝样本、错误摘要、额外文件及非标准字段。每个分片上限 32 MiB。为适应单次 Git 推送限制，此发布流程对压缩包及解压总量各设 1.5 GiB 上限。
+- [发布脚本](../scripts/publish_observatory.py) 核对公开仓库、工作流、事件、分支、提交、运行次数和文件范围。签名前执行 `bm --mode offline data observatory verify DIR --require-full --expect ID` 对应的校验，拒绝样本、错误摘要、额外文件及非标准字段。每个分片上限 32 MiB。为适应单次 Git 推送限制，此发布流程对压缩包及解压总量各设 1.5 GiB 上限。
 - 工作流通过 GitHub OIDC 调用 Cosign 签署清单，核验证书和 Rekor 包含证明。清单绑定每个分片的摘要。签名不保证上游数据正确或获准再分发。
 
 ## 双通道与重试
@@ -35,7 +35,7 @@ dir="mirror/releases/$release_id"
 在本地准备 `biomount[columnar]`、Cosign 3 和由接收方通过 Sigstore TUF 校验的[独立信任根](public-signatures.md)。显式传入签名文件，缺失时也会失败。两种渠道都用同一命令。
 
 ~~~bash
-bm --mode offline admin observatory verify "$dir" --require-full --expect "$release_id" \
+bm --mode offline data observatory verify "$dir" --require-full --expect "$release_id" \
   --sigstore-bundle "$dir/manifest.sigstore.json" --trusted-root /etc/biomount/trusted_root.json
 ~~~
 

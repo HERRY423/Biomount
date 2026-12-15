@@ -36,7 +36,7 @@ cat "$work/review.json"
 
 - 本地 Markdown 和 v4 笔记本均只读取源码。笔记本的输出、附件和元数据不参与匹配，代码不执行，链接不访问。源码中的示例和注释也可能命中，请人工筛选。
 - 按大小写和完整标识查找基因符号、HGNC、Ensembl、ClinVar VCV、VRS 及 `PMID: 1671712` 这类标识。版本化 VCV 要求原始行中有完全一致的 `vcv`。无匹配时返回空候选列表。无版本的 VCV 只能定位该快照中的记录。
-- JSON 选取要求非空 RFC 6901 指针。表格选取使用受支持的 [RNA 或空间表](../biomount/row_evidence.py)、完整生物学主键和测量列。沿用读集的类型、上下文、表摘要与统计家族检查。只读取父记录无法证明读取过 TSV。
+- JSON 选取要求非空 RFC 6901 指针。表格选取使用受支持的 [RNA 或空间表](../biomount/_evidence/row_evidence.py)、完整生物学主键和测量列。沿用读集的类型、上下文、表摘要与统计家族检查。只读取父记录无法证明读取过 TSV。
 - 传入文档并显式指定条件时，文档必须提到对应记录，数组字段还要匹配所选行的标识。仅核对人工指定的字段时可省略文档。比较条件使用 JSON 对象，支持 `==`、`!=`、`<`、`<=`、`>`、`>=` 和 `in`，受字段类型限制。空值、缺失值和无效阈值会被拒绝。
 - 在笔记本或 Markdown 中显式记录表格主键时，使用单独一行，例如 `transcriptome/cells-demo/differential.tsv cell_type=Alpha feature_id=f01 column=q_value`。按空白分隔，列名可省略。此类直接标注只识别不含空白的键值。含空格的键值可通过命令行 JSON 选择。
 
@@ -92,8 +92,10 @@ print(run.receipt)
 
 Optional `observed` snapshots must preserve their original prefix during the
 session. Stop concurrent readers when taking the start and end observations.
-The optional `trace` input accepts standard Nextflow task IDs, hashes, names,
-statuses and exit codes. Distinct attempts, failures, aborts and unfinished
+The optional `trace` input accepts tab-separated Nextflow traces and comma-separated
+exports with task IDs, hashes, names, statuses and exit codes. One separator
+must be unambiguous in the header. The reader keeps that choice for every
+record and hashes the original bytes. Distinct attempts, failures, aborts and unfinished
 tasks are retained. Reuse of a task name after a failure is a hint only.
 Artifact ownership remains unassigned. Task names are omitted. Input limits
 are 256 MiB, 1 MiB per line and one million tasks.

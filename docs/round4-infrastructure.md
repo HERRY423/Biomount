@@ -24,7 +24,7 @@
 python -m pip install '.[columnar]' pyarrow==21.0.0
 work=$(mktemp -d)
 python examples/observatory/demo.py --work "$work/demo"
-bm --mode offline admin observatory verify "$work/demo/candidate" \
+bm --mode offline data observatory verify "$work/demo/candidate" \
   --baseline "$work/demo/baseline" --current "$work/demo/current" \
   --rules examples/hybrid-discovery/claims.json
 ~~~
@@ -42,7 +42,7 @@ bm --mode offline admin observatory verify "$work/demo/candidate" \
 - **连续性。** 两个公开版本的签名都正确也可能存在漏期。用 `--previous` 加上一期的目录，以及 `--previous-id` 加上可信的上一期摘要，检查日期递增、范围相同、四个来源的上期终点与本期起点完全相同。已签名包应在各自目录保留 `manifest.sigstore.json`，共用独立信任根。日期递增不保证每周都发布，仍需对照采集日历检查缺口。
 
 ~~~bash
-bm --mode offline admin observatory verify "$new" --require-full \
+bm --mode offline data observatory verify "$new" --require-full \
   --expect "$new_id" --trusted-root "$trusted_root" \
   --previous "$old" --previous-id "$old_id"
 ~~~

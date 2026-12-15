@@ -20,3 +20,6 @@ GRCh37 and GRCh38 chromosome tables at https://www.ncbi.nlm.nih.gov/grc/human/da
 Primary nuclear sequence digests were cross-checked against the gnomAD methods
 VRS_CHROM_IDS at b6cef59daa0275ef8690457a3b5d475e8e713914 and the GenomicMedLab
 agct registry at bee14d88d933115de3a4a9229e86c6ce738921ef. MT uses NC_012920.1.
+
+The optional Rust runtime in rust/mcpfs incorporates openai/mcpfs.
+Copyright 2026, OpenAI. Licensed under Apache-2.0. See rust/mcpfs/NOTICE.

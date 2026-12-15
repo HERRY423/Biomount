@@ -3,6 +3,7 @@
 import argparse
 import configparser
 from email.parser import BytesParser
+import gzip
 import hashlib
 import json
 import os
@@ -13,12 +14,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "distribution"
 NAME = "io.github.HERRY423/biomount"
-SCRIPTS = {"biomount": "biomount.__main__:main", "bm": "biomount.brief_cli:main"}
+SCRIPTS = {"biomount": "biomount.__main__:main", "bm": "biomount.brief_cli:main",
+           "biomountd": "biomount.daemon:main"}
 RECIPE = "recipes/biomount/meta.yaml"
 
 
@@ -106,6 +109,31 @@ def verify(folder, version, expected=None):
     return {"version": version, "manifest_sha256": sha256(sums), "directory": str(folder.resolve())}
 
 
+def _stable_headers(work, dist, version, epoch):
+    """Normalize locally built, unsigned archives. Preserve every file byte and wheel RECORD."""
+    sdist, wheel = paths(version)
+    with tarfile.open(dist / sdist) as original, (work / sdist).open("xb") as output, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=epoch) as gz, \
+            tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        for item in sorted(original, key=lambda p: p.name):
+            if not (item.isdir() or item.isfile()):
+                raise ValueError("unexpected source entry")
+            entry = tarfile.TarInfo(item.name)
+            entry.type, entry.size, entry.mtime = item.type, item.size, epoch
+            entry.mode = 0o755 if item.isdir() else 0o644
+            archive.addfile(entry, original.extractfile(item) if item.isfile() else None)
+    with zipfile.ZipFile(dist / wheel) as original, zipfile.ZipFile(work / wheel, "x") as archive:
+        for item in original.infolist():
+            if item.is_dir() or ".data/scripts/" in item.filename:
+                raise ValueError("expected only files and console entry points in the Python wheel")
+            entry = zipfile.ZipInfo(item.filename, time.gmtime(epoch)[:6])
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, original.read(item), compress_type=zipfile.ZIP_DEFLATED)
+    for name in (sdist, wheel):
+        (work / name).replace(dist / name)
+
+
 def build_python(work, dist, version):
     """Change both version declarations in a disposable source copy only."""
     source = work / "source"
@@ -123,8 +151,12 @@ def build_python(work, dist, version):
     if len(original) != 1:
         raise ValueError("source versions differ")
     env = {**os.environ, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+    epoch = int(env.setdefault("SOURCE_DATE_EPOCH", "315532800"))
+    if not 315532800 <= epoch <= 0xffffffff:
+        raise ValueError("SOURCE_DATE_EPOCH must fit both gzip and ZIP dates")
     subprocess.run([sys.executable, "-m", "build", "--no-isolation", "--outdir", dist],
                    cwd=source, env=env, check=True, stdout=sys.stderr)
+    _stable_headers(work, dist, version, epoch)
     subprocess.run([sys.executable, "-m", "twine", "check", "--strict", *sorted(dist.iterdir())],
                    cwd=source, env=env, check=True, stdout=sys.stderr)
 
@@ -184,6 +216,112 @@ def stage_action(folder, out, version, expected=None):
     return {**report, "action": str(out.resolve()), "wheel_sha256": pin}
 
 
+def _runtime_notices(target, source, host):
+    """Ship the upstream Apache notice and the applicable dependency license files."""
+    result = subprocess.check_output(["cargo", "metadata", "--locked", "--offline", "--format-version=1",
+                                      "--filter-platform", host], cwd=source)
+    target.mkdir(parents=True)
+    for name in ("LICENSE", "NOTICE", "UPSTREAM.md", "Cargo.lock"):
+        shutil.copyfile(source / name, target / name)
+    lines = ["crate\tversion\tlicense\tsource\n"]
+    for dep in sorted(json.loads(result)["packages"], key=lambda item: item["id"]):
+        if dep["source"] is None:
+            continue
+        if not dep["source"].startswith("registry+https://github.com/rust-lang/crates.io-index"):
+            raise ValueError("review unrecognized runtime dependency source")
+        name, version = dep["name"], dep["version"]
+        lines.append(f"{name}\t{version}\t{dep['license']}\thttps://crates.io/crates/{name}/{version}\n")
+        files = [f for f in Path(dep["manifest_path"]).parent.iterdir()
+                 if f.is_file() and not f.is_symlink()
+                 and f.name.upper().startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE"))]
+        if not files:
+            if "Apache-2.0" not in (dep["license"] or ""):
+                raise ValueError(f"missing license for {name}")
+            files = [source / "LICENSE"]
+        dest = target / f"{name}-{version}"
+        dest.mkdir()
+        for f in files:
+            shutil.copyfile(f, dest / f.name)
+    (target / "dependencies.tsv").write_text("".join(lines), encoding="utf-8")
+
+
+def runtime(binaries, out, version):
+    """Package trusted local Linux builds separately from the pure Python release."""
+    import platform
+    import sysconfig
+
+    paths(version)
+    if out.exists() or out.is_symlink():
+        raise ValueError("choose a new runtime output directory")
+    host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
+    if sys.platform != "linux" or host != f"{platform.machine()}-unknown-linux-gnu":
+        raise ValueError("build on the target GNU/Linux machine")
+    tag = "py3-none-" + sysconfig.get_platform().replace("-", "_")
+    prefix = f"biomount_mcpfs-{version}"
+    info = f"{prefix}.dist-info"
+    configs = {}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        root = Path(tmp)
+        payload, bundle = root / "payload", root / "output"
+        bundle.mkdir()
+        scripts = payload / f"{prefix}.data/scripts"
+        scripts.mkdir(parents=True)
+        for binary in ("mcpfs", "mcpfs-fusefs", "mcpfs-virtiofs"):
+            path = scripts / binary
+            shutil.copyfile(binaries / binary, path)
+            path.chmod(0o755)
+            doc = json.loads(subprocess.check_output([path.resolve(), "--capabilities-json"], timeout=10,
+                                                    env={"PATH": os.defpath, "LANG": "C"}))
+            required = {"audit_stream", "typed_templates", "control_bearer", "control_backpressure",
+                        "verified_lru", "verified_backing", "fs_verity_cache"}
+            if (doc["binary"] != binary or type(doc["protocol"]) is not int or doc["protocol"] != 1
+                    or doc["upstream"] != "48b359f59fb58b7d679594d42dadaa205fd2e62c"
+                    or not required.issubset(doc["features"])):
+                raise ValueError("incompatible runtime binary")
+            configs[binary] = {**doc, "sha256": sha256(path.read_bytes())}
+        metadata = payload / info
+        licenses = metadata / "licenses"
+        _runtime_notices(licenses, ROOT / "rust/mcpfs", host)
+        (metadata / "METADATA").write_text(
+            "Metadata-Version: 2.4\nName: biomount-mcpfs\nVersion: " + version +
+            "\nLicense-Expression: Apache-2.0\nLicense-File: LICENSE\nLicense-File: NOTICE\n"
+            "Summary: Linux mcpfs command-line binaries for Biomount\nRequires-Python: >=3.9\n"
+            "Description-Content-Type: text/plain\n\n"
+            "Install on a compatible Linux host with OpenSSL 3. See bundled notices.\n")
+        (metadata / "WHEEL").write_text(
+            f"Wheel-Version: 1.0\nGenerator: Biomount\nRoot-Is-Purelib: false\nTag: {tag}\n")
+        (licenses / "capabilities.json").write_text(json.dumps(configs, indent=2) + "\n")
+        # wheel stores Unix permissions, so normalize a builder's private umask.
+        for path in metadata.rglob("*"):
+            if path.is_file():
+                path.chmod(0o644)
+        env = dict(os.environ, SOURCE_DATE_EPOCH="946684800")
+        subprocess.run([sys.executable, "-m", "wheel", "pack", payload, "-d", bundle],
+                       check=True, env=env, stdout=sys.stderr)
+        wheel = bundle / f"{prefix}-{tag}.whl"
+        with zipfile.ZipFile(wheel) as archive:
+            for name, doc in configs.items():
+                path = f"{prefix}.data/scripts/{name}"
+                if sha256(archive.read(path)) != doc["sha256"] or not (archive.getinfo(path).external_attr >> 16 & 0o111):
+                    raise ValueError("runtime wheel lost executable content")
+        tar = bundle / f"{prefix}-{tag.split('-')[-1]}.tar.gz"
+        with tar.open("xb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as gz, \
+                tarfile.open(fileobj=gz, mode="w") as archive:
+            for folder, label in ((scripts, "bin"), (licenses, "licenses")):
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():
+                        entry = tarfile.TarInfo(f"{prefix}/{label}/{path.relative_to(folder)}")
+                        entry.size = path.stat().st_size
+                        entry.mode = 0o755 if label == "bin" else 0o644
+                        with path.open("rb") as data:
+                            archive.addfile(entry, data)
+        hashes = manifest(bundle, (wheel.name, tar.name))
+        (bundle / "SHA256SUMS").write_bytes(hashes)
+        bundle.rename(out)
+    return {"manifest_sha256": sha256(hashes), "host": host, "executables": configs}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -197,11 +335,16 @@ def main():
     action.add_argument("directory", type=Path)
     action.add_argument("--out", type=Path, required=True)
     action.add_argument("--expect", help="trusted release manifest digest")
-    for command in (create, check, action):
+    native = sub.add_parser("runtime", help="stage locally built Linux binaries and the companion wheel")
+    native.add_argument("--binaries", type=Path, required=True)
+    native.add_argument("--out", type=Path, required=True)
+    for command in (create, check, action, native):
         command.add_argument("--version", required=True)
     args = parser.parse_args()
     try:
-        if args.action == "action":
+        if args.action == "runtime":
+            result = runtime(args.binaries, args.out, args.version)
+        elif args.action == "action":
             result = stage_action(args.directory, args.out, args.version, args.expect)
         elif args.action == "build":
             result = build(args.out, args.version, args.from_dist)
