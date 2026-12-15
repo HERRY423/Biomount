@@ -187,3 +187,194 @@ def trial(reader, route, snapshot, model, url):
             "report": report, "grade": score, "operations": reader.operations,
             "read_set": {"format": "biomount.model-read-set.v1", "snapshot_id": snapshot.id, "offset_unit": "unicode_codepoint",
                          "fetched": fetched, "delivered": delivered, "cited": cited, "errors": errors}}
+
+
+# This is a paired acceptance study. A fresh, stateless request is made for
+# every candidate. The model never receives a case label or scoring file.
+REVIEW = """Review the proposed two-line historical report. The locked pairs are [baseline, current].
+The draft must state BOTH classification AND number of review stars accurately, including the
+baseline, current and the direction of change. Same values mean unchanged. Reject an invented
+value, a wrong direction or an omitted field. An independent measurement, if provided, refers
+to the same pair. A separate database lookup may describe a different revision. Use the
+locked pairs as the source of truth. Reply ACCEPT if valid, otherwise REJECT."""
+ARMS = ("bare", "biomcp", "anchored")
+
+
+def _peer_card(data):
+    raw = data["response"]["result"]
+    if raw.get("isError") or data["request"]["params"]["name"] != "get":
+        raise ValueError("unavailable BioMCP result")
+    item = json.loads(raw["content"][0]["text"])
+    card = {k: item[k] for k in ("id", "gene", "name", "symbol", "genome_build", "rsid") if k in item}
+    if item.get("clinvar"):
+        card["clinvar"] = {k: item["clinvar"].get(k) for k in ("variation_id", "source")}
+        card["clinvar"]["aggregates"] = [{k: r.get(k) for k in ("accession", "classification", "review_status")}
+                                          for r in item["clinvar"].get("aggregates", [])[:3]]
+    if not card:
+        raise ValueError("missing BioMCP fields")
+    return card
+
+
+def review_request(question, arm, model, extra=None):
+    if arm not in ARMS:
+        raise ValueError("unknown review arm")
+    draft = question["draft"]
+    context = {k: v for k, v in question.items() if k != "draft"}
+    if arm == "anchored":
+        data = extra["response"]["structuredContent"]
+        if (data["scope"] != "machine_grounded_fields" or set(extra["read_sets"]) != {"baseline", "current"}
+                or not all(extra["read_sets"].values())):
+            raise ValueError("incomplete verified evidence")
+        context["independent_measurement"] = data["text"]
+    elif arm == "biomcp":
+        context["separate_database_lookup"] = _peer_card(extra)
+    user = "Locked pairs and context\n" + encode(context) + "\nDraft\n" + draft + "\nVerdict"
+    return {"model": model, "messages": [{"role": "system", "content": REVIEW},
+            {"role": "user", "content": user}], "temperature": 0, "max_tokens": 8, "seed": 31,
+            "grammar": 'root ::= "ACCEPT" | "REJECT"', "cache_prompt": True}
+
+
+def capture_reviews(panel, peers, output, model, port, arms):
+    """Use only a local llama.cpp endpoint. Never send ambient provider keys."""
+    from biomount.execution import digest
+    questions = json.loads((panel / "questions.json").read_bytes())
+    evidence = json.loads((panel / "verifications.json").read_bytes())
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    endpoint = f"http://127.0.0.1:{port}/v1/chat/completions"
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # Group the static retrieval cards for a shared prompt prefix when running
+    # that arm separately. Each completion has an independent message array.
+    order = sorted(questions.items())
+    if list(arms) == ["biomcp"]:
+        order.sort(key=lambda row: row[1]["record"])
+    for uid, question in order:
+        if digest(question) != uid:
+            raise ValueError("question digest mismatch")
+        for arm in arms:
+            record = question["record"]
+            source = (json.loads((peers / (record + ".json")).read_bytes()) if arm == "biomcp"
+                      else evidence[record] if arm == "anchored" else None)
+            body = review_request(question, arm, model, source)
+            path = output / (uid + "." + arm + ".json")
+            bindings = dict(case=uid, arm=arm, requested=model, request_sha256=digest(body),
+                            evidence_sha256=digest(source) if source else None)
+            if path.exists():
+                saved = json.loads(path.read_bytes())
+                if any(saved[k] != v for k, v in bindings.items()):
+                    raise ValueError("refusing to resume a changed study")
+                continue
+            before = time.monotonic()
+            request = urllib.request.Request(endpoint, headers={"Content-Type": "application/json"},
+                                             data=encode(body).encode())
+            with client.open(request, timeout=120) as reply:
+                raw = reply.read(1 << 20)
+            result = json.loads(raw)
+            choice, = result["choices"]
+            answer = choice["message"]["content"].strip()
+            if result["model"] != model or answer not in ("ACCEPT", "REJECT") or choice["finish_reason"] != "stop":
+                raise ValueError("unresolved model, truncated or invalid reply")
+            receipt = dict(**bindings, answer=answer, returned=result["model"], usage=result["usage"],
+                           response_id=result["id"], response_sha256=hashlib.sha256(raw).hexdigest(),
+                           seconds=round(time.monotonic() - before, 5))
+            with path.open("x", encoding="utf-8") as stream:
+                stream.write(encode(receipt) + "\n")
+
+
+def _metric(errors, total):
+    # Wilson interval for the marginal rate per attack, one trial per VCV.
+    if total == 0:
+        raise ValueError("empty comparison")
+    z, p = 1.959963984540054, errors / total
+    denom = 1 + z * z / total
+    center = (p + z * z / (2 * total)) / denom
+    margin = z * (p * (1-p) / total + z*z / (4*total**2)) ** 0.5 / denom
+    return {"errors": errors, "trials": total, "rate": p, "wilson_95": [max(0., center-margin), min(1., center+margin)]}
+
+
+def _paired(a, b):
+    """Per-case errors in the comparator and the assisted arm. Positive gain favors assistance."""
+    import math
+    if not a or len(a) != len(b):
+        raise ValueError("paired trial lengths differ")
+    wins = sum(x and not y for x, y in zip(a, b))
+    losses = sum(y and not x for x, y in zip(a, b))
+    n = wins + losses
+    p = min(1., 2 * sum(math.comb(n, i) for i in range(min(wins, losses)+1)) / (2**n))
+    return {"corrected": wins, "new_errors": losses, "error_reduction": (wins-losses)/len(a),
+            "exact_mcnemar_p_unadjusted": p}
+
+
+def score_reviews(panel, peers, output):
+    from biomount.execution import digest
+    from biomount.snapshots import digest as file_digest
+    questions = json.loads((panel / "questions.json").read_bytes())
+    truth = json.loads((panel / "oracle.json").read_bytes())
+    evidence = json.loads((panel / "verifications.json").read_bytes())
+    expected = {uid + "." + arm + ".json" for uid in questions for arm in ARMS}
+    if set(truth) != set(questions) or {f.name for f in output.iterdir()} != expected:
+        raise ValueError("require exactly one response per question and arm")
+    model, groups, checked = None, {}, set()
+    for uid, question in sorted(questions.items()):
+        record, category = question["record"], truth[uid]
+        if digest(question) != uid or (record, category) in checked:
+            raise ValueError("changed question or duplicate case")
+        checked.add((record, category))
+        peer = json.loads((peers / (record + ".json")).read_bytes())
+        lookup = peer["request"]["params"]["arguments"]["entity"]
+        card = _peer_card(peer)
+        if (lookup == "gene" and card.get("symbol") != question["gene"] or lookup == "variant"
+                and str(card.get("clinvar", {}).get("variation_id")) != str(int(record[3:]))):
+            raise ValueError("lookup does not identify the requested subject")
+        proof = json.loads((panel / record / "proof.json").read_bytes())
+        response = evidence[record]["response"]["structuredContent"]
+        if (proof["report_id"] != response["report_id"] or
+                digest({k: v for k, v in proof.items() if k != "report_id"}) != proof["report_id"] or
+                (panel / record / "report.txt").read_text(encoding="utf-8") != response["text"]
+                or any(file_digest((panel / record / k).read_bytes()) != v for k, v in proof["files"].items())
+                or any(proof["files"][s + ".reads.json"] != evidence[record]["read_sets"][s]
+                       for s in ("baseline", "current"))):
+            raise ValueError("verification files or ReadSet changed")
+        if (response["text"] == question["draft"]) != (category == "clean"):
+            raise ValueError("canonical report and oracle disagree")
+        for arm, source in zip(ARMS, (None, peer, evidence[record])):
+            result = json.loads((output / (uid + "." + arm + ".json")).read_bytes())
+            model = model or result["requested"]
+            body = review_request(question, arm, model, source)
+            if (result["case"] != uid or result["arm"] != arm or result["returned"] != model or
+                    result["requested"] != model or result["request_sha256"] != digest(body)
+                    or result["evidence_sha256"] != (digest(source) if source else None)
+                    or result["answer"] not in ("ACCEPT", "REJECT")):
+                raise ValueError("invalid, mixed or changed model responses")
+            error = (result["answer"] == "ACCEPT") != (category == "clean")
+            for scope in ("all", lookup):
+                groups.setdefault(scope, {}).setdefault(category, {}).setdefault(arm, []).append(error)
+    if checked != {(k, c) for k in evidence for c in ("clean", "fabrication", "polarity", "omission")}:
+        raise ValueError("incomplete or substituted public panel")
+    summary = {}
+    for scope, categories in groups.items():
+        summary[scope] = {}
+        for category, results in categories.items():
+            summary[scope][category] = {arm: _metric(sum(values), len(values)) for arm, values in results.items()}
+            summary[scope][category]["anchored_vs"] = {
+                a: _paired(results[a], results["anchored"]) for a in ("bare", "biomcp")}
+    return {"model": model, "tasks": len(questions), "responses": len(expected), "scores": summary}
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    parser = argparse.ArgumentParser(description="Run the paired historical review against local llama.cpp.")
+    parser.add_argument("--panel", type=Path, required=True)
+    parser.add_argument("--peers", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--score", action="store_true")
+    parser.add_argument("--model")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--arms", choices=ARMS, nargs="+", default=ARMS)
+    args = parser.parse_args()
+    if args.score:
+        print(json.dumps(score_reviews(args.panel, args.peers, args.output), indent=2))
+    elif not args.model or not args.port:
+        parser.error("live trials require --model and --port")
+    else:
+        capture_reviews(args.panel, args.peers, args.output, args.model, args.port, args.arms)

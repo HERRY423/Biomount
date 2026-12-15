@@ -59,3 +59,11 @@ jq '.batches[0].affected' "$work/preview/incremental.json"
 在 Linux x86-64、Rust 1.100.1、release 构建下独立运行五次，五次均一致。构建索引并首次求值的耗时中位数为 346,973 微秒，增量处理为 165 微秒，全量扫描核对为 12,112 微秒。
 
 该基准只测原生进程内计算。Python 仍需遍历快照与唯一观察量，首次传递所有规则，按需核对完整结果。上述数字不包含文件读写、进程启动、跨语言传输、快照验证和读取回执的开销，无法据此估算全库周更的耗时。
+
+## Graph preview
+
+Omit `--engine` for graph inputs. The Python evaluator reads each leaf from
+fresh evidence and propagates changes only to affected ancestors. A gap
+takes precedence over a decisive logical value. Use `--check-full` to compare
+every prediction to a fresh evaluation for each snapshot, including repeat
+and rollback batches. This path does not use a native graph evaluator.

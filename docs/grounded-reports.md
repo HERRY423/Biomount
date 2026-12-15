@@ -67,7 +67,7 @@ A signature attributes the packaged bytes to a key. It makes no claim about clin
 bm --mode offline serve --workspace "$COMPARISON" --report-rules "$RULES"
 ~~~
 
-The operator chooses both local paths at startup. This opens the comparison resources to the client, so select a workspace and rule set authorized for that client. The only tool on this transport is `verify_report`. It accepts exactly one `template` string and returns rendered text, status metadata and digests, or a structured refusal. Share the permitted rule IDs separately. The client cannot supply paths, write a file or request signing. The server holds the verified comparison and rules for its session. Start a new session or run CLI replay for a fresh check of all disk inputs. Plain frozen sessions retain their resources-only behavior.
+The operator chooses both local paths at startup. This opens the comparison resources to the client, so select a workspace and rule set authorized for that client. The only tool on this transport is `verify_report`. It requires a [complete, anchored template](report-compiler-v2.md). The optional `anchored` flag must be true. It returns rendered text, scope, coverage and digests, or a structured refusal. Share the permitted rule IDs separately. The client cannot supply paths, write a file or request signing. The server holds the verified comparison and rules for its session. Start a new session or run CLI replay for a fresh check of all disk inputs. Plain frozen sessions retain their resources-only behavior.
 
 ## Repeat the field benchmark
 

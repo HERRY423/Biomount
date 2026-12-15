@@ -59,22 +59,33 @@ def _counterexample(args, current):
         raise ValueError("a historical counterexample requires --baseline, --rules and --claim")
     baseline = Snapshot(args.baseline)
     _public(baseline)
-    rules = claims.parse(args.rules.read_bytes())
+    from . import claim_v3
+    rules = claims.read_rules(args.rules.read_bytes())
     key = action_key(baseline, current, rules, container_sha256=args.container_sha256)
     snaps = {"baseline": baseline, "current": current}
     _, files = claims.evaluate(snaps, drift.compare(**snaps), rules)
     result = json.loads(files["claims.json"])
-    row = next((r for r in result["claims"] if r["id"] == args.claim), None)
+    graph = rules["format"] == claim_v3.FORMAT
+    rows = claim_v3.presentation(result) if graph else result["claims"]
+    row = next((r for r in rows if r["id"] == args.claim), None)
     if result["redacted"] or not row or row["status"] != "now_false":
         raise ValueError("expected a public claim with a replayed true-to-false transition")
     reads = {s: json.loads(files[s + ".reads.json"])["reads"] for s in snaps}
     steps, mappings = [], {}
-    for index in row["failed_premises"]:
+    # Under negation, a predicate becoming true can make the claim false.
+    # Record changed leaves without attributing causality to any one of them.
+    changed = [i for i, term in enumerate(row["premises"], 1) if term["baseline"]["pass"] != term["current"]["pass"]]
+    for index in changed:
         term = row["premises"][index - 1]
         step = {k: term[k] for k in ("field", "op", "value", "variation_id", "stratum",
                                       "template", "dataset", "min_an", "vrs_id") if k in term}
         step["premise"] = index
-        step["evaluation_pointer"] = row["proof_tree"]["children"][index - 1]["ref"]
+        if graph:
+            step["evaluation_pointer"] = f"/claims/{rows.index(row)}/root"
+            step["node_sha256"] = execution.digest(term["node"])
+            step["selector_sha256"] = execution.digest(rules["nodes"][term["node"]])
+        else:
+            step["evaluation_pointer"] = row["proof_tree"]["children"][index - 1]["ref"]
         for side, snap in snaps.items():
             observed = term[side]
             entry = reads[side][observed["receipt"]]
@@ -91,11 +102,14 @@ def _counterexample(args, current):
                 if side == "current":
                     mappings[term["variation_id"]] = _mapping(variant)
         steps.append(step)
-    proof = {k: result[k] for k in ("snapshots", "evaluation_id", "read_sets_sha256", "rules_sha256",
+    proof = {k: result[k] for k in ("snapshots", "evaluation_id", "rules_sha256",
                                     "software_sha256", "drift_id")}
     proof.update(kind="historical_counterexample", action_key=key, action="claim_evaluation",
                  container_sha256=args.container_sha256, claim_sha256=execution.digest(args.claim),
-                 failed_premises=steps)
+                 read_sets_sha256={s: digest(files[s + ".reads.json"]) for s in snaps})
+    proof["changed_premises" if graph else "failed_premises"] = steps
+    if graph:
+        proof["root_sha256"] = execution.digest(row["root"])
     extra = {}
     if mappings:
         extra["clinvar-scv.json"] = json_bytes({

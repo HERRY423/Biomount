@@ -12,7 +12,7 @@ bm report build "$work/audit" --out "$work/review.html"
 
 Open `review.html` locally. The demo lists three findings and four uncovered fields. Expand a finding to see the source pointer and revisions, where available. A match links a record to an advisory. Uncovered fields remain unknown. Identifier-only hits from manuscripts or VCFs are leads for review. Old and new values come from the advisory. An unavailable value must stay missing.
 
-Use the search box for a field, value, node or receipt. **Expand proofs** opens the evidence sections. Printing includes the visible results with their details expanded. Clear filters first to print every result. Use **Provenance** to compare the full artifact ID with an independently trusted record.
+Use the search box for a field, value, node or receipt. **Expand proofs** opens the evidence sections. Printing includes the visible results with their details expanded. Above 200 items, the browser renders 50 per page and prints the visible page only. The filter searches the entire list. Use **Provenance** to compare the full artifact ID with an independently trusted record.
 
 ## Compare frozen evidence
 
@@ -43,8 +43,20 @@ bm report build "$work/signed" --out "$work/review-signed.html" \
   --identity "$PRINCIPAL" --allowed-signers "$TRUST" "${inputs[@]}" --table
 ```
 
+For a standalone graph or audit, the builder can sign the original source
+bytes and embed the signature without changing the input directory.
+
+~~~bash
+bm report build "$work/audit" --key "$KEY" --identity "$PRINCIPAL" --out "$work/signed-audit.html"
+~~~
+
+Use `audit.sig`, `claims.sig` or `proof.sig` beside the corresponding JSON for
+an existing signature. Use `--identity` with `--allowed-signers` for verification.
+Each artifact type has a separate OpenSSH namespace. Signing an audit identifies
+the author of that audit. Verify any underlying feed with its own trust root.
+
 The command returns JSON with the source ID, number of items, pin status, signature status, replay status and SHA-256 of the HTML. A signature present without an allowed-signers file is **unchecked** at build time. Keep the HTML digest separately and compare it before opening someone else's copy. For example, run `sha256sum review-signed.html` on Linux. Replacing the entire HTML could replace both the evidence and the checking code.
 
-The browser uses WebCrypto to rehash the embedded canonical ID input, bound files and initial review text. For an OpenSSH Ed25519 report signature, enter the expected principal and their independently trusted public key line starting with `ssh-ed25519`. The browser verifies the domain-separated SSHSIG proof against that key. It does not apply an allowed-signers policy, revocation checks or key discovery. Never paste a private key. If browser cryptography is unavailable, use the command-line signature check. This implementation uses native WebCrypto without a WASM runtime.
+The browser uses WebCrypto to rehash the embedded canonical ID input, bound files and initial review text. For any supported OpenSSH Ed25519 signature, enter the expected principal and their independently trusted public key line starting with `ssh-ed25519`. The browser verifies the domain-separated SSHSIG proof against that key. It does not apply an allowed-signers policy, revocation checks or key discovery. Never paste a private key. If browser cryptography is unavailable, use the command-line signature check. This implementation uses native WebCrypto without a WASM runtime.
 
-The HTML contains all report or evaluation files, including hidden details and receipt data. Filtering does not redact them. Watch output may contain local labels or research dependencies. Keep it within the authorized audience. The builder refuses marked sample or redacted claim evaluations, creates a new `.html` outside the source directory with owner-only permissions on POSIX, and rejects invalid inputs without echoing their contents. Limits include 16 MiB of source artifacts, 2,000 findings or expanded predicates, and 64 MiB of generated HTML. Split large reviews into smaller independently checked scopes.
+The HTML contains all report or evaluation files, including hidden details and receipt data. Filtering does not redact them. Watch output may contain local labels or research dependencies. Keep it within the authorized audience. The builder refuses marked sample or redacted claim evaluations, creates a new `.html` outside the source directory with owner-only permissions on POSIX, and rejects invalid inputs without echoing their contents. The viewer accepts up to 128 MiB of source artifacts, 100,000 watch findings and 384 MiB of generated HTML. Compiler and graph limits apply independently. Large files need sufficient browser memory for decoding and hashing.

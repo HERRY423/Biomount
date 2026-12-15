@@ -286,3 +286,14 @@ def test_watch_detached_observatory_signature_precedes_private_reads(tmp_path, c
     next((candidate / "objects").iterdir()).write_bytes(b"bad")
     assert brief_cli.main(args + ["publisher"]) == 2
     assert "corrupt Parquet shard" in capsys.readouterr().err
+
+
+def test_graph_watch_includes_non_decisive_and_negated_leaves(tmp_path):
+    from biomount import claim_v3
+    graph = claim_v3.migrate((ROOT / "examples/hybrid-discovery/claims.json").read_bytes())
+    key = graph["claims"][0]["root"]
+    graph["nodes"]["negated"] = {"not": key}
+    graph["claims"].append({"id": "reverse", "root": "negated"})
+    path = tmp_path / "graph.json"
+    path.write_bytes(json_bytes(graph))
+    assert obs._dependencies(path) == (2, {"VCV000018088": {1, 2}})

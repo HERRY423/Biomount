@@ -1,8 +1,10 @@
 """Draft explicit claims from local documents and a pinned snapshot. Never issue a citation."""
 
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 import csv
+import hashlib
 import io
 from itertools import islice
 import json
@@ -50,35 +52,50 @@ def _publish(path, value):
 
 def _journal(raw):
     log = _json(raw)
+    if isinstance(log, dict) and log.get("format") == "biomount.capture.v1":
+        if (log.get("status") != "observed" or any(not HEX.fullmatch(log[k]) for k in
+                ("start_sha256", "observations_sha256"))):
+            raise ValueError("invalid observation window")
+        log = dict(format=OBSERVED, scope="vfs_calls_only", resources=log["resources"], tools=log["tools"],
+                   truncated=False, dropped_resources=0, dropped_tools=0)
     keys = {"format", "scope", "resources", "tools", "truncated", "dropped_resources", "dropped_tools"}
     if (not isinstance(log, dict) or set(log) != keys or log["format"] != OBSERVED
             or log["scope"] != "vfs_calls_only" or log["truncated"] is not False
             or any(type(log[k]) is not int or log[k] != 0 for k in ("dropped_resources", "dropped_tools"))
-            or not isinstance(log["resources"], list) or len(log["resources"]) > 512
-            or not isinstance(log["tools"], list) or len(log["tools"]) > 256):
+            or any(not isinstance(log[k], list) or len(log[k]) > 100000 for k in ("resources", "tools"))):
         raise ValueError("invalid or truncated VFS observations")
     handles = set()
-    previous_resource = 0
-    for group, hashes in (("resources", {"uri_sha256", "sha256"}),
-                          ("tools", {"name_sha256", "input_sha256", "output_sha256"})):
+    for group in ("resources", "tools"):
         for item in log[group]:
             if (not isinstance(item, dict) or type(item.get("fh")) is not int
-                    or not 0 < item["fh"] < 2**64 or item["fh"] in handles
-                    or any(not isinstance(item.get(k), str) or not HEX.fullmatch(item[k]) for k in hashes)):
-                raise ValueError("invalid or duplicate observation handle or hash")
-            handles.add(item["fh"])
+                    or not 0 < item["fh"] < 2**64 or item["fh"] in handles):
+                raise ValueError("invalid or duplicate resource handle")
             if group == "tools":
+                # A tool descriptor may receive many RUN calls. Keep their order,
+                # including identical requests, without merging the observations.
+                hashes = {"name_sha256", "input_sha256", "output_sha256"}
                 if set(item) != hashes | {"fh", "status"} or item["status"] not in ("json", "text", "error"):
                     raise ValueError("invalid tool observation")
-                continue
-            fields = {"fh", "scope", "state", "size", "ranges", "released"}
-            if (set(item) != fields | hashes or item["scope"] != "vfs_bytes"
-                    or item["fh"] <= previous_resource
-                    or item["state"] != "byte_complete" or item["released"] is not True
-                    or type(item["size"]) is not int or not 0 < item["size"] < 2**64
-                    or json_bytes(item["ranges"]) != json_bytes([[0, item["size"]]])):
-                raise ValueError("require one complete byte range per released resource handle")
-            previous_resource = item["fh"]
+            else:
+                handles.add(item["fh"])
+                fields = {"fh", "scope", "state", "size", "ranges", "released"}
+                scope, size, ranges = item.get("scope"), item.get("size"), item.get("ranges")
+                hashes = {"uri_sha256", "sha256"} if scope == "vfs_bytes" else {"projection_id"}
+                if (set(item) != fields | hashes or scope not in ("vfs_bytes", "open_only", "paged_bytes")
+                        or type(item["released"]) is not bool or type(size) is not int or not 0 < size < 2**64
+                        or not isinstance(ranges, list) or len(ranges) > 65536 or (scope == "open_only" and ranges)):
+                    raise ValueError("invalid VFS resource")
+                end = -1
+                for span in ranges:
+                    if (not isinstance(span, list) or len(span) != 2 or any(type(n) is not int for n in span)
+                            or not end < span[0] < span[1] <= size):
+                        raise ValueError("invalid VFS interval")
+                    end = span[1]
+                state = "open" if not ranges else "byte_complete" if ranges == [[0, size]] else "observed_partial"
+                if item["state"] != state:
+                    raise ValueError("inconsistent VFS coverage")
+            if any(not isinstance(item.get(k), str) or not HEX.fullmatch(item[k]) for k in hashes):
+                raise ValueError("invalid observation digest")
     return log
 
 
@@ -89,8 +106,12 @@ def _observed(snapshot, selected, path, expect):
     log = _journal(raw)
     # Validate the whole exported resource set, including records other than the target.
     files = {digest(uri["uri"].encode()): uri["name"] for uri in snapshot.list_resources()}
-    matching, checked = [], {}
+    matching, partial, checked = [], [], {}
     for item in log["resources"]:
+        if not item["released"]:
+            raise ValueError("resource is still in use")
+        if item["scope"] != "vfs_bytes":
+            continue  # A projection ID alone cannot identify a particular snapshot record.
         name = files.get(item["uri_sha256"])
         if not name:
             raise ValueError("observation URI outside pinned snapshot")
@@ -99,11 +120,12 @@ def _observed(snapshot, selected, path, expect):
             checked[name] = len(data), digest(data)
         if checked[name] != (item["size"], item["sha256"]):
             raise ValueError("observation does not match frozen bytes")
-        if name == selected:
-            matching.append(item["fh"])
-    if not matching:
-        raise ValueError("no complete observation for the selected resource")
-    return {"observations_sha256": expect, "handles": matching, "scope": "vfs_bytes"}
+        if name == selected and item["ranges"]:
+            (matching if item["state"] == "byte_complete" else partial).append(item["fh"])
+    if not matching and not partial:
+        raise ValueError("no observed bytes for the selected resource")
+    return {"observations_sha256": expect, "handles": matching, "partial_handles": partial,
+            "scope": "vfs_bytes" if matching else "observed_partial"}
 
 
 def _source(path):
@@ -298,6 +320,38 @@ def draft(snapshot, *, source=None, path=None, pointer=None, row=None, column=No
     return out
 
 
+def compile_draft(path, baseline, expect):
+    """Turn one explicitly pinned public draft into rules after a fresh selection."""
+    from . import claim_v3
+    raw = bounded(path)
+    if digest(raw) != expect or not baseline:
+        raise ValueError("draft compilation requires its reviewed SHA-256 and --baseline")
+    doc = _json(raw)
+    if (doc.get("format") != FORMAT or doc.get("status") != "draft" or doc["contains_sample_data"] is not False
+            or doc["human_review_required"] is not True or doc["human_endorsed"] is not False
+            or doc["machine_grounded"] is not False or len(doc["candidates"]) != 1):
+        raise ValueError("expected one public, unendorsed draft selection")
+    item, = doc["candidates"]
+    desc = item["selection"]
+    if item.get("kind") != "explicit_selection" or "v2_term" not in item:
+        raise ValueError("an identifier mention cannot define a rule")
+    snap = Snapshot(baseline, doc["snapshot_id"])
+    if snap.manifest.get("execution", {}).get("mode") == "private":
+        raise ValueError("private drafts cannot be exported as rules")
+    if desc.get("selector"):
+        sel = desc["selector"]
+        loc = dict(path=desc["path"].rpartition("/")[0] + "/" + row_evidence.TABLES[sel["field"]][0],
+                   row=sel["row"], column=sel["column"])
+    else:
+        loc = dict(path=desc["path"], pointer=desc["pointer"])
+    fresh = draft(snap, claim=item["claim"], predicate=item["predicate"], **loc)["candidates"][0]
+    if json_bytes(fresh) != json_bytes({k: v for k, v in item.items() if k != "observed"}):
+        raise ValueError("draft selection differs from the snapshot")
+    # The observation history never becomes a citation. Evaluation acquires its own ReadSets.
+    rule = {"id": fresh["claim"], "all": [fresh["v2_term"]]}
+    return claim_v3.migrate(json_bytes({"format": claims.FORMAT, "claims": [rule]}))
+
+
 def command(argv):
     parser = argparse.ArgumentParser(prog="bm claim draft", description=__doc__, allow_abbrev=False)
     parser.add_argument("source", nargs="?", type=Path, help="local .md or .ipynb (never executed)")
@@ -347,29 +401,52 @@ def _hash_artifact(path):
 
 
 def _trace(path):
-    raw = bounded(Path(path))
-    rows = csv.reader(io.StringIO(raw.decode("utf-8-sig")), delimiter="\t", strict=True)
-    tasks, seen = [], set()
+    h = hashlib.sha256()
+
+    def lines(stream):
+        first = True
+        while raw := stream.readline((1 << 20) + 1):
+            if len(raw) > 1 << 20 or stream.tell() > 256 << 20:
+                raise ValueError("oversized trace")
+            h.update(raw)
+            yield raw.decode("utf-8-sig" if first else "utf-8")
+            first = False
+
+    tasks, seen, failures, repeats = [], set(), set(), 0
     try:
-        names = next(rows, [])
-        if len(set(names)) != len(names) or not {"task_id", "hash", "name", "status", "exit"} <= set(names):
-            raise ValueError("expected standard Nextflow trace columns")
-        for fields in rows:
-            task = dict(zip(names, fields))
-            if (len(tasks) >= 4096 or len(fields) != len(names)
-                    or not re.fullmatch(r"[1-9][0-9]*", task["task_id"]) or task["task_id"] in seen
-                    or not re.fullmatch(r"[a-f0-9]{2}/[a-f0-9]{6,}", task["hash"])
-                    or not task["name"].strip() or task["status"] not in ("COMPLETED", "CACHED")
-                    or task["exit"] != "0"):
-                raise ValueError("expected unique, successful, complete Nextflow tasks (max 4096)")
-            seen.add(task["task_id"])
-            tasks.append({"status": task["status"], "task_sha256": digest(json_bytes(
-                [task["task_id"], task["hash"], task["name"]]))})
+        with Path(path).open("rb") as stream:
+            rows = csv.reader(lines(stream), delimiter="\t", strict=True)
+            names = next(rows, [])
+            if len(set(names)) != len(names) or not {"task_id", "hash", "name", "status", "exit"} <= set(names):
+                raise ValueError("expected standard Nextflow trace columns")
+            for fields in rows:
+                if len(tasks) >= 1000000 or len(fields) != len(names):
+                    raise ValueError("invalid or oversized Nextflow trace")
+                task = dict(zip(names, fields))
+                ident, attempt = task["task_id"], task.get("attempt", "1")
+                state, code = task["status"], task["exit"]
+                if (not all(re.fullmatch("[1-9][0-9]{0,15}", v) for v in (ident, attempt))
+                        or (ident, attempt) in seen or not task["name"].strip()
+                        or not re.fullmatch(r"[a-f0-9]{2}/[a-f0-9]{6,64}", task["hash"])
+                        or state not in ("COMPLETED", "CACHED", "FAILED", "ABORTED", "RUNNING", "SUBMITTED", "PENDING")
+                        or (code != "0" if state in ("COMPLETED", "CACHED") else
+                            not re.fullmatch(r"-|-?[1-9][0-9]{0,9}", code))):
+                    raise ValueError("invalid Nextflow task, attempt, status or exit code")
+                seen.add((ident, attempt))
+                name = digest(task["name"].encode())
+                if name in failures:
+                    repeats += 1
+                    failures.remove(name)
+                if state == "FAILED":
+                    failures.add(name)
+                tasks.append({"status": state, "task_sha256": digest(json_bytes(
+                    [ident, attempt, task["hash"], task["name"]]))})
     except csv.Error as exc:
         raise ValueError("invalid trace TSV") from exc
     if not tasks:
         raise ValueError("empty Nextflow trace")
-    return {"sha256": digest(raw), "tasks": tasks, "attribution": "unassigned"}
+    return {"sha256": h.hexdigest(), "tasks": tasks, "attribution": "unassigned",
+            "counts": dict(Counter(t["status"] for t in tasks)), "same_name_after_failure": repeats}
 
 
 @contextmanager

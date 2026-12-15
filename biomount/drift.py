@@ -117,8 +117,8 @@ def compare_verified(baseline, current, *, material_gene_counts=False):
         raise ValueError("reference refget digest mismatch between snapshots")
     options = {**settings(x.spec), "material_gene_counts": material_gene_counts}
     rule_hash = digest(json_bytes({"version": VERSION, "rules": RULES, "options": options,
-                                   "implementation": execution.implementation().rules_sha256}))
-    drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "biomount": __version__}))
+                                   "implementation": execution.claim_kernel().rules_sha256}))
+    drift_id = digest(json_bytes({"baseline": baseline.id, "current": current.id, "rules": rule_hash, "semantics": execution.CLAIM_SEMANTICS}))
     items, unmatched, claims = [], [], []
     for kind in ("gene", "variant", "protein", "literature", "paper", "spatial", "transcriptome"):
         a, b = ([r for r in side.records if r.kind == kind] for side in (x, y))

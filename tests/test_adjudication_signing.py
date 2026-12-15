@@ -217,7 +217,8 @@ def test_recomputed_panel_digest_cannot_include_machine_labels(setup, tmp_path):
     assert not (tmp_path / "first.json").exists()
 
 
-def test_synthetic_end_to_end_panel_rebuilt_from_snapshots(signing_cli, tmp_path, monkeypatch):
+@pytest.mark.parametrize("nested", [False, True])
+def test_synthetic_end_to_end_panel_rebuilt_from_snapshots(signing_cli, tmp_path, monkeypatch, nested):
     from biomount import local, snapshots, policy
     from biomount.projects import Project
 
@@ -235,6 +236,14 @@ def test_synthetic_end_to_end_panel_rebuilt_from_snapshots(signing_cli, tmp_path
         "1\t1\tSYNTHETIC\tGRCh38\t11\t12345\tT\tA\tBenign\tcriteria provided, single submitter\t1\t-\n")
     rules = tmp_path / "rules.json"
     rules.write_bytes(json_bytes({"format": claims.FORMAT, "claims": [synthetic()[0]["cases"][0]["claim"]]}))
+    if nested:
+        from biomount import claim_v3
+        spec = claim_v3.migrate(rules.read_bytes())
+        root = spec["claims"][0]["root"]
+        spec["nodes"]["twice"] = {"not": "inverse"}
+        spec["nodes"]["inverse"] = {"not": root}
+        spec["claims"][0]["root"] = "twice"
+        rules.write_bytes(json_bytes(spec))
     with policy.mount("offline"):
         local._install("clinvar-variants", "one", source, local.URLS["clinvar-variants"], None, False)
         project = Project.parse({"format": "biomount.project.v1", "name": "synthetic", "assembly": "GRCh38",
@@ -244,6 +253,8 @@ def test_synthetic_end_to_end_panel_rebuilt_from_snapshots(signing_cli, tmp_path
     args = ["--baseline", snap, "--current", snap, "--rules", str(rules)]
     assert main([*CLI, "prepare", *args, "--out", str(out)]) == 0
     data = (out / "cases.json").read_bytes()
+    assert all(k not in data for k in (b'"pass"', b'"logical"', b'"witness"', b'"status"'))
+    assert ("nodes" in json.loads(data)) == nested
     (tmp_path / "cases.json").write_bytes(data)
     for role in ("first", "second"):
         form(tmp_path, role, ONE[:1], panel_id=json.loads(data)["panel_id"])

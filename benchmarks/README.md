@@ -123,3 +123,29 @@ python -m benchmarks.recheck_mane \
 ~~~
 
 另一次 40 个基因、2,000 个合成 VariationID 的压力测试写出 8,160 条证据项，完整 JSON 约 10.2 MB。Linux 无网命名空间内，双快照校验、比较和报告写入合计 0.42 秒，预设的 20 项 VUS → LP 均被检出。
+
+## Paired review of archived ClinVar revisions
+
+Create the public comparison with `examples/public-drift/claims.py`. Prepare the
+question set and the corresponding strict reports in a separate directory.
+
+~~~bash
+python -m benchmarks.report_adversarial --public-case "$CASE" --trial-panel "$PANEL"
+python -m benchmarks.model_trial --panel "$PANEL" --peers "$CARDS" --output "$RUN" --model "$MODEL" --port "$PORT"
+python -m benchmarks.model_trial --panel "$PANEL" --peers "$CARDS" --output "$RUN" --score
+~~~
+
+Use an isolated loopback llama.cpp endpoint with the specified model alias
+and constrained decoding. The same historical pairs appear in every arm.
+The ordinary retrieval arm takes one recorded BioMCP `get` exchange per VCV
+from `$CARDS/<VCV>.json` with `request` and `response` JSON-RPC objects.
+Keep gene-only context separate from variant-specific results. The verified
+arm shows a reconstructed report from an in-process MCP call. Every trial
+starts a new conversation. Refusals in the export-only control suite remain
+separate from model decisions.
+
+Score false rejections on valid drafts and false acceptances of changed
+numbers, reversed directions and missing fields separately. Paired McNemar
+tests are exploratory and unadjusted. Single-case acceptance is a constrained
+review task. It cannot estimate spontaneous hallucinations in free writing,
+general clinical accuracy, or the behavior of models outside the run.

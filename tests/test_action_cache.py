@@ -105,7 +105,15 @@ def test_cached_rna_skips_permutation_engine_and_replays_both_tables(tmp_path, c
 
 
 @pytest.mark.parametrize("backend", ["--store", "--oci-layout"])
-def test_verified_hit_does_not_run_the_engine_and_replay_compares_every_file(tmp_path, case, capsys, backend):
+@pytest.mark.parametrize("nested", [False, True])
+def test_verified_hit_does_not_run_the_engine_and_replay_compares_every_file(tmp_path, case, capsys, backend, nested):
+    from biomount import claim_v3
+    spec = rules()
+    outputs = claims.FILES
+    if nested:
+        spec = claim_v3.migrate(json_bytes(spec))
+        Path(case[5]).write_bytes(json_bytes(spec))
+        outputs = claims.GRAPH_FILES
     build = args(tmp_path, case, "build", backend)
     use = args(tmp_path, case, "use", backend)
     assert main(use) == 1
@@ -113,7 +121,7 @@ def test_verified_hit_does_not_run_the_engine_and_replay_compares_every_file(tmp
     assert main(build) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["summary"]["now_false"] == 1
-    assert result["action_key"] == cache.action_key(Snapshot(case[1]), case[3], rules())
+    assert result["action_key"] == cache.action_key(Snapshot(case[1]), case[3], spec)
     assert main(build) == 2
     with patch.object(claims, "evaluate", side_effect=AssertionError("cache hit recomputed")):
         assert main([*use, "--expect", result["receipt_id"]]) == 0
@@ -121,12 +129,12 @@ def test_verified_hit_does_not_run_the_engine_and_replay_compares_every_file(tmp
     assert hit["hit"] and not hit["replayed"] and hit["evaluation_id"] == result["evaluation_id"]
     assert hit["compute_cpu_seconds"] >= hit["cpu_seconds_saved_estimate"] >= 0
     out = tmp_path / "out"
-    assert {p.name for p in out.iterdir()} == set(claims.FILES)
+    assert {p.name for p in out.iterdir()} == set(outputs)
     assert len(json.loads((out / "current.reads.json").read_bytes())["citations"]["observation"]) == 2
     assert main([*args(tmp_path, case, "use", backend, dest="retry"), "--replay"]) == 0
     replay = json.loads(capsys.readouterr().out)
     assert replay["replayed"] and replay["cpu_seconds_saved_estimate"] == 0
-    for name in claims.FILES:
+    for name in outputs:
         assert (out / name).read_bytes() == (tmp_path / "retry" / name).read_bytes()
     assert main(["claim", "cache", "stats", backend, str(tmp_path / "store")]) == 0
     stats = json.loads(capsys.readouterr().out)

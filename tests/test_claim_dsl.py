@@ -246,3 +246,62 @@ def test_native_effect_uses_only_frozen_model_column(tmp_path, engine):
     effect = row["premises"][0]["current"]
     assert row["status"] == "still_holds"
     assert effect["column"] == "log2_fold_change" and effect["actual"] == -1.25
+
+
+def test_nested_claim_language_preserves_operator_truth_and_shared_leaves(tmp_path):
+    from biomount import claim_v3, execution
+    from benchmarks.report_adversarial import hybrid
+
+    base = hybrid(tmp_path)
+    vrs = "ga4gh:VA.luB18IWQEbhi_3Uuqg_-efEW3TJ4c_i9"
+    a = "clinvar.review_stars(VCV000018088, gene=APP) >= 3"
+    b = f"gnomad.af({vrs}, exome) < 1e-4"
+    text = f"claim positive: any({a}, {b}).\nclaim negative: not(any({a}, {b}))."
+    graph = claim_dsl.compile_rules(text, base)
+    assert graph["format"] == claim_v3.FORMAT and len(graph["nodes"]) == 4
+    assert len(claims.predicates(graph)["negative"]) == 2
+    snaps = {s: snapshots.Snapshot(base) for s in ("baseline", "current")}
+    result, files = claims.evaluate(snaps, drift.compare(**snaps), graph)
+    doc = json.loads(files["claims.json"])
+    assert doc["semantics"] == execution.CLAIM_SEMANTICS
+    assert doc["software_sha256"] == execution.claim_kernel().software_sha256
+    rows = claim_v3.presentation(doc)
+    assert [r["status"] for r in rows] == ["still_holds", "baseline_false"]
+    assert [r["logical"]["current"] for r in rows] == [True, False]
+    assert [p["current"]["pass"] for p in rows[0]["premises"]] == [False, True]
+    assert result["rules_sha256"] == execution.digest(graph)
+    for bad in (f"not({a}, {b})", "all()", f"any({b}, {b})", "not("*70 + a + ")"*70):
+        with pytest.raises(ValueError):
+            claim_dsl.compile_rules("claim x: " + bad + ".", base)
+
+
+def test_replay_kernel_distinguishes_decisions_from_ui(tmp_path, monkeypatch):
+    from biomount import execution
+    from benchmarks.report_adversarial import hybrid, RULES
+
+    snap = snapshots.Snapshot(hybrid(tmp_path))
+    snaps = {"baseline": snap, "current": snap}
+    spec = claims.parse(RULES.read_bytes())
+    sources = execution._installed()
+
+    def fresh():
+        execution.implementation.cache_clear()
+        execution.claim_kernel.cache_clear()
+        return claims.evaluate(snaps, drift.compare(**snaps), spec)[1]
+
+    monkeypatch.setattr(execution, "_installed", lambda: sources)
+    try:
+        initial = fresh()
+        full = execution.implementation()
+        sources["report_browser.py"] = "0" * 64
+        assert initial == fresh()
+        assert full != execution.implementation()
+        sources["claims.py"] = "1" * 64
+        assert initial != fresh()
+        sources["claims.py"] = "2" * 64
+        changed = fresh()
+        monkeypatch.setattr(execution, "CLAIM_SEMANTICS", "next")
+        assert changed != fresh()
+    finally:
+        execution.implementation.cache_clear()
+        execution.claim_kernel.cache_clear()

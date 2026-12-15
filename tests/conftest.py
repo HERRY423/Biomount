@@ -15,8 +15,9 @@ def upstream():
 
     def checked(name):
         row = data[name]
-        path = root / name
-        assert path.parent == root and not path.is_symlink()
+        folder = root.parents[1] / "biomount/data/citations" if name.endswith(".xml.gz") else root
+        path = folder / name
+        assert path.parent == folder and not path.is_symlink()
         assert row["source"].startswith("https://") and (root / row["license"]).is_file()
         assert hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]
         return path

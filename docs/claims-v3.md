@@ -59,4 +59,19 @@ bm report build "$work/result" --out "$work/graph.html" "${pair[@]}" --rules exa
 
 `claims.json` 绑定两侧快照、漂移和软件摘要，另绑定两份回执和 [依赖清单](claim-index.md)。私有图将根与节点改为序号，移除选择器细节和实际数值，依赖键为 `sha256:` 加记录路径 UTF-8 字节的 SHA-256。摘要和布尔结果仍可能泄露研究范围，请只在授权环境中保存。浏览器仅接受公开图。机器确认包括能被证据反驳的条件，`human_endorsed` 始终为假。
 
-当前图的作用域限于双快照求值及离线浏览。独立领域索引不自动并入快照，报告编译与订阅仍使用 v2 谓词。带有缺证分支的图不能以删掉叶的方式晋升为完整报告。
+## Supported consumers
+
+Use `bm claim compile --v3` for a flat rule or write a nested
+`any(...)`, `all(...)` or `not(...)` expression. Graphs retain their logic
+when rendered in [strict reports](report-compiler-v2.md), reviewed in the
+[offline browser](report-browser.md), registered for impact, checked against
+a signed cache or used in a blind review. For each blind case, observations
+follow first visit order of unique predicates under its root. Operator
+structure is disclosed. Outcomes, pass flags and witnesses stay private.
+
+Advisory and observatory triage inspect every reachable dependency. They
+cannot infer truth from overlap. The optional badge supports the original
+public field allowlist and anonymous operator references. Counterexample
+drafts record changed predicates, including false-to-true changes under
+negation. A draft confers no endorsement. The frozen fragility tool remains
+limited to flat inputs.

@@ -66,7 +66,13 @@ bm claim draft "${opts[@]}" --observed "$work/observed.json" --expect-observed "
   --out "$work/observed-draft.json"
 ~~~
 
-绑定时逐项核对整份导出的 SHA-256、格式、计数、句柄唯一性和资源范围。每项资源都必须来自同一冻结快照，满足 `scope=vfs_bytes`、`state=byte_complete`、已释放且唯一范围为 `[0,size)`。每个 URI 必须精确对应 `bio://snapshot/<id>/<path>` 的摘要，并与冻结文件的字节数和内容摘要一致。打开未读、部分覆盖、越界、截断、分页、跨快照、重复句柄或所选文件缺席都会导致整次绑定失败。工具调用摘要不能代替资源读取。
+Pin either the raw VFS export or an observed session window. The compiler
+checks URI, size and digest against the selected frozen snapshot. A partial
+range stays a hint. It never satisfies a full-handle read. Adjacent or
+overlapping ranges, inconsistent state, truncation, duplicate resource handles
+and missing or unrelated snapshot records are rejected. Paged opens and
+ranges are tracked by projection ID. A projection alone cannot bind a
+snapshot field. Repeated tool calls on a single descriptor retain their order.
 
 当前观察格式没有签名或挂载实例 ID。独立固定摘要能发现导出之后的替换或拼接，无法发现固定摘要之前有人把同一快照的不同挂载记录精心拼接。它也无法证明某个进程、某位作者或某条算法使用了文件中的每个字段。
 
@@ -84,7 +90,13 @@ print(run.receipt)
 
 `run.artifact(path)` 在写入前登记一个新路径并原样返回，可传给 `fig.savefig(run.artifact("plot.png"))` 或 `df.to_parquet(run.artifact("result.parquet"))`。退出上下文时计算文件字节数和 SHA-256，不记录路径或正文。未登记的输出不在范围内。省略 `out` 时只保留内存中的 `run.receipt`。异常退出不发布回执。
 
-可选参数 `observed=Path(mnt) / ".session/readset.json"` 在进入和退出时各取一次快照，要求既有记录保持不变，仅保留新增条目及两次摘要。开始和结束时都应停止并发读取。可同时传入 `trace=Path("trace.txt")`，在上下文退出前由本地 Nextflow 流程用 `-with-trace` 生成标准制表符文件。要求有 `task_id`、`hash`、`name`、`status`、`exit`，最多 4096 条任务，任务号唯一，退出码为 0，状态为 `COMPLETED` 或 `CACHED`。只保存任务标识组合的摘要和状态。缓存命中不代表本次重新执行。时间窗口内任务与文件的归属保留为 `unassigned`，不会据此生成任务级依赖或跳过重跑。会话回执使用 `biomount.capture.v1`，不能冒充原始 VFS 导出。
+Optional `observed` snapshots must preserve their original prefix during the
+session. Stop concurrent readers when taking the start and end observations.
+The optional `trace` input accepts standard Nextflow task IDs, hashes, names,
+statuses and exit codes. Distinct attempts, failures, aborts and unfinished
+tasks are retained. Reuse of a task name after a failure is a hint only.
+Artifact ownership remains unassigned. Task names are omitted. Input limits
+are 256 MiB, 1 MiB per line and one million tasks.
 
 ## 从草稿到复核
 
@@ -96,3 +108,18 @@ print(run.receipt)
 | `human_endorsed` | 需独立审阅者确认及相应签审记录，程序不能代签 |
 
 正式引用请按[证据工作区](evidence-workspace.md#核对原值与登记引用)执行 `evidence read`、`evidence cite` 和 `evidence verify-reads`。涉及样本或私有项目时，草稿隐藏路径、行主键、条件和声明名等敏感信息，不生成可直接复用的公开规则。即使没有正文，摘要和访问组合也可能暴露研究兴趣。保留所有产物在受控目录中，不应公开上传。
+
+## Compile one reviewed selection
+
+Review the complete public draft and pin its SHA-256 independently. The
+compiler reconstructs the selected field and predicate from the frozen
+snapshot. Mentions alone, private selections and edited terms cannot be used.
+The resulting graph still requires evaluation with both snapshots.
+
+~~~bash
+bm claim compile --input "$work/review.json" --baseline "$snap" --expect-draft "$PIN" --out "$work/review-graph.json"
+bm claim --rules "$work/review-graph.json" --baseline "$snap" --current "$snap" --out "$work/check"
+~~~
+
+The self-comparison exercises the path only. Use a separately verified current
+snapshot for a historical claim. Only the evaluator issues cited ReadSets.

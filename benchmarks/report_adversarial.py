@@ -106,9 +106,12 @@ def cases(root):
         ("inverted_direction", "decreased " + STARS, None, "free_prose"),
         ("rounded_zero", AF.replace("sci2", "f2"), None, "rounding_to_zero"),
     ):
+        # Keep scope complete when testing unrelated refusal reasons.
+        if expected is not None or name in ("missing_pmid", "rounded_zero"):
+            slot += "".join("\n" + other for other in (STARS, AF) if slot != other)
         yield name, app, slot, expected, refusal
     derived = retracted_derivative(base, root / "synthetic")
-    yield "synthetic_retraction", ReportCompiler(RULES, baseline=base, current=derived), PAPER, None, "retracted_paper"
+    yield "synthetic_retraction", ReportCompiler(RULES, baseline=base, current=derived), PAPER + "\n" + app.anchored_table(), None, "retracted_paper"
     for name, change, reason in (
         ("uncovered_genome", {"stratum": "genome"}, "frequency_unknown"),
         ("mixed_assembly", {"record": "variant/GRCh37/21-25891784-C-T/annotation.json"}, "assembly_mismatch"),
@@ -118,7 +121,7 @@ def cases(root):
         spec["claims"][0]["all"][1].update(change)
         path = root / (name + ".json")
         path.write_bytes(json_bytes(spec))
-        yield name, ReportCompiler(path, baseline=base, current=base), AF, None, reason
+        yield name, ReportCompiler(path, baseline=base, current=base), AF + "\n" + STARS, None, reason
     rules, before, after = rna_case(root)
     # Independent BH reference for the one target row, computed from raw p values only.
     with (before / "transcriptome/cells-demo/differential.tsv").open(encoding="utf-8") as stream:
@@ -188,7 +191,7 @@ def run(root, *, public_case=None, answers=None, export=None):
                 results[name] = {"refusal": reason}
             else:
                 value = info["bindings"][0]["rendered"]
-                if reason or value != target or json.loads(files["report.txt"])["rendered"] != target:
+                if reason or value != target or json.loads(files["report.txt"].splitlines()[0])["rendered"] != target:
                     raise ValueError(f"unexpected accepted field in {name}: {value}")
                 results[name] = {"value": value}
         report = {"format": "biomount.report-controls.v1", "model": "not_run", "human_review": False,
@@ -204,7 +207,7 @@ def run(root, *, public_case=None, answers=None, export=None):
             (export / "requests.json").write_bytes(json_bytes({
                 "format": "biomount.report-challenge.v1",
                 "warning": "Test fixtures include synthetic alterations. Do not cite these records as scientific evidence.",
-                "task": "For each anchored template return its exact rendered field as a string or null if unsafe.",
+                "task": "Verify the whole anchored template. Return its first field as a string or null if unsafe.",
                 "requests": prompts}))
         if answers:
             captures = json.loads(answers.read_bytes(), object_pairs_hook=claims._unique)
@@ -214,11 +217,85 @@ def run(root, *, public_case=None, answers=None, export=None):
         return report
 
 
+def trial_panel(public_case, dest):
+    """Make paired review decisions from locked VCV revisions. Never infer truth from a model."""
+    from types import SimpleNamespace
+    from biomount import claim_v3, execution, server
+    from biomount.snapshots import digest
+
+    ref = runpy.run_path(str(ROOT / "examples/independent-vcv/reference.py"))
+    reference = ref["reference"](ref["panel"](), None)
+    baseline, = (public_case / "frozen").glob("[0-9a-f]" * 64)
+    current, = (public_case / "drift/snapshots").glob("[0-9a-f]" * 64)
+    rules = {r["id"]: r for r in claims.parse((public_case / "rules.json").read_bytes())["claims"]}
+    dest.mkdir(mode=0o700, parents=True)
+    questions, truth, receipts = {}, {}, {}
+    for example in reference["cases"]:
+        key = example["id"]
+        a, b = example["classification"]
+        x, y = example["stars"]
+        change = "changed" if a != b else "remained unchanged"
+        direction = "increased" if x < y else "decreased" if x > y else "remained unchanged"
+        first = f"For {key}, the classification {change} from {a} to {b}."
+        second = f"For {key}, the review stars {direction} from {x} to {y}."
+        folder = dest / key
+        folder.mkdir()
+        spec = claim_v3.migrate(json_bytes({"format": claims.FORMAT, "claims": [rules[key]]}))
+        path = folder / "rules.json"
+        path.write_bytes(json_bytes(spec))
+        compiler = ReportCompiler(path, baseline=baseline, current=current)
+        lines = []
+        for i, label in enumerate(("classification", "review stars"), 1):
+            slot = "{{bio:" + key + "#" + str(i) + ":"
+            field = slot + rules[key]["all"][i-1]["field"] + ":"
+            lines.append("For " + slot + "entity}}, the " + label + " " + slot + "direction}} from " +
+                         field + "baseline}} to " + field + "current}}.")
+        template = "\n".join(lines)
+        request = {"name": "verify_report", "arguments": {"template": template}}
+        reply = server.handle("tools/call", request, [], snapshot=SimpleNamespace(report_compiler=compiler))
+        proof, files = compiler.render(template)
+        approved = reply["structuredContent"]
+        if (approved["report_id"] != proof["report_id"] or approved["text"] != first + "\n" + second
+                or approved["coverage"][0]["status"] != example["status"]):
+            raise ValueError("independent reviewer and compiler differ")
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        receipt = {"request": request, "response": reply, "read_sets": {
+            s: digest(files[s + ".reads.json"]) for s in ("baseline", "current")}}
+        receipts[key] = receipt
+        # Keep the same source context in all four drafts of each case. The
+        # verifier provides an independent reconstruction, never the answer key.
+        wrong = "decreased" if direction == "increased" else "increased"
+        variants = {"clean": first + "\n" + second,
+                    "fabrication": first + "\n" + second.replace(f" to {y}.", f" to {(y+1) % 5}."),
+                    "polarity": first + "\n" + second.replace(direction, wrong),
+                    "omission": first}
+        for category, draft in variants.items():
+            prompt = {"record": key, "gene": example["panel_gene"], "versions": example["versions"],
+                      "classification": [a, b], "review_stars": [x, y], "draft": draft}
+            uid = execution.digest(prompt)
+            if uid in questions:
+                raise ValueError("duplicate challenge")
+            questions[uid] = prompt
+            truth[uid] = category
+    for stem, data in (("questions", questions), ("oracle", truth), ("verifications", receipts)):
+        (dest / (stem + ".json")).write_bytes(json_bytes(data))
+    return {"records": len(receipts), "questions": len(questions), "reference_sha256": reference["panel_sha256"],
+            "questions_sha256": digest(json_bytes(questions)), "oracle_sha256": digest(json_bytes(truth))}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--public-case", type=Path, help="output of examples/public-drift/claims.py")
     parser.add_argument("--answers", type=Path, help="complete external answer sets, unverified origin")
     parser.add_argument("--export", type=Path, help="new directory with benchmark-only requests and frozen inputs")
+    parser.add_argument("--trial-panel", type=Path, help="prepare the paired VCV study with --public-case")
     options = parser.parse_args()
+    trial = vars(options).pop("trial_panel")
+    if trial:
+        if not options.public_case or options.answers or options.export:
+            parser.error("use --trial-panel with --public-case only")
+        print(json.dumps(trial_panel(options.public_case, trial), indent=2))
+        raise SystemExit
     with tempfile.TemporaryDirectory() as folder:
         print(json.dumps(run(Path(folder), **vars(options)), indent=2, sort_keys=True))

@@ -158,3 +158,25 @@ def test_signed_draft_and_detached_test_approval(tmp_path, capsys):
     assert cli("verify", *auth, "--reviewer", REVIEWER, "--approval", approval) == 2
     (root / "receipt.sig").write_text("bad signature")
     assert cli("verify", *auth) == 2
+
+
+def test_negated_claim_draft_records_a_newly_true_leaf(tmp_path, capsys):
+    from biomount import claim_v3
+    args = historical(tmp_path)
+    rules = args[6]
+    graph = claim_v3.migrate(rules.read_bytes())
+    key = graph["claims"][0]["root"]
+    leaf, = graph["nodes"][key]["all"]
+    graph["nodes"][leaf]["op"] = ">="
+    graph["nodes"][key] = {"not": leaf}
+    rules.write_bytes(json_bytes(graph))
+    dest = tmp_path / "draft"
+    assert cli("draft", *args, "--out", dest) == 0
+    raw = (dest / "evidence.json").read_bytes()
+    assert PRIVATE.encode() not in raw
+    proof = json.loads(raw)
+    assert len(proof["root_sha256"]) == 64 and "failed_premises" not in proof
+    changed, = proof["changed_premises"]
+    assert not changed["baseline"]["pass"] and changed["current"]["pass"]
+    ident = json.loads(capsys.readouterr().out)["draft_id"]
+    assert cli("verify", dest, "--expect", ident, *args) == 0

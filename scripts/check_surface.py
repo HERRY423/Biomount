@@ -88,9 +88,11 @@ def check_samples():
     if not rows or len(set(r["file"] for r in rows)) != len(rows):
         raise SystemExit("Missing or duplicate upstream sample manifest entries")
     for r in rows:
-        path, license_path = root / r["file"], root / r["license"]
+        folder = ROOT / "biomount/data/citations" if r["file"].endswith(".xml.gz") else root
+        path, license_path = folder / r["file"], root / r["license"]
         if (not r["source"].startswith("https://") or
-                any(p.parent != root or p.is_symlink() or not p.is_file() for p in (path, license_path)) or
+                path.parent != folder or license_path.parent != root or
+                any(p.is_symlink() or not p.is_file() for p in (path, license_path)) or
                 hashlib.sha256(path.read_bytes()).hexdigest() != r["sha256"]):
             raise SystemExit(f"Missing, changed or unlicensed upstream sample: {path.name}")
 

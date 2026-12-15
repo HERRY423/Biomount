@@ -1,0 +1,6 @@
+The VCV XML is a public NCBI ClinVar VariationArchive. Cite NCBI ClinVar and the
+record version when reusing this file. The EFetch gzip bytes are retained as
+archived in examples/hybrid-discovery/local. Consult the NCBI policy and
+ClinVar disclaimer for redistribution conditions and third-party contributions.
+https://www.ncbi.nlm.nih.gov/home/about/policies/
+https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/
