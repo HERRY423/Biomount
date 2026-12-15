@@ -25,6 +25,19 @@ jobs:
           test -c /dev/fuse
       - name: Build and negotiate the in-tree runtime
         run: bash scripts/install_mcpfs.sh
+      - name: Verify the companion Linux wheel in an isolated prefix
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pack"
+          "$RUNNER_TEMP/pack/bin/python" -m pip install wheel==0.48.0
+          "$RUNNER_TEMP/pack/bin/python" scripts/distribution.py runtime --version 0.3.0 \
+            --binaries rust/mcpfs/target/release --out "$RUNNER_TEMP/native"
+          (cd "$RUNNER_TEMP/native" && sha256sum --check SHA256SUMS)
+          python3 -m venv "$RUNNER_TEMP/runtime"
+          "$RUNNER_TEMP/runtime/bin/pip" install --no-index --no-deps "$RUNNER_TEMP"/native/*.whl
+          for exe in mcpfs mcpfs-fusefs mcpfs-virtiofs; do
+            cmp "$RUNNER_TEMP/runtime/bin/$exe" "rust/mcpfs/target/release/$exe"
+            "$RUNNER_TEMP/runtime/bin/$exe" --capabilities-json
+          done
       - name: Check progress tokens and bounded slow operations
         run: |
           cargo build --locked --manifest-path tests/vfs_probe/Cargo.toml --examples
@@ -80,3 +93,10 @@ jobs:
           fi
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs
+      - name: Retain for release review
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mcpfs-linux-x86_64
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 7

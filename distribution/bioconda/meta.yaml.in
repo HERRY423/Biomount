@@ -15,6 +15,7 @@ build:
   entry_points:
     - biomount = biomount.__main__:main
     - bm = biomount.brief_cli:main
+    - biomountd = biomount.daemon:main
   run_exports:
     - {{ pin_subpackage('biomount', max_pin='x') }}
 
@@ -37,6 +38,7 @@ test:
     - bm report --help
     - bm data verify-snapshot --help
     - bm serve --help
+    - biomountd --help
 
 about:
   home: https://github.com/HERRY423/Biomount

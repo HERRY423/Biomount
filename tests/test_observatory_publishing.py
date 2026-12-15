@@ -1,5 +1,6 @@
 """Run publishing logic against local fixtures. No remote Git, registry or signing calls."""
 
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -227,11 +228,16 @@ def test_action_wrong_wheel_pin_stops_before_loading_software(tmp_path, monkeypa
         action()["cli"](tmp_path, {}, False, wheel, None, False)
 
 
-def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkeypatch, upstream):
+@pytest.mark.parametrize("sign", [False, True])
+def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkeypatch, upstream, sign):
     env = {"BM_PATH": str(upstream("golden.postprocess_single_site_output.vcf.gz")),
            "BM_GATE": "incomplete", "BM_STREAM": "local", "BM_EXPECT": RELEASE, "BM_ASSEMBLY": "GRCh37",
            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"), "GITHUB_OUTPUT": str(tmp_path / "outputs"),
            "RUNNER_TEMP": str(tmp_path)}
+    key = tmp_path / "local-identity"
+    if sign:
+        key.write_bytes(b"fixture")
+        env.update(BM_REPORT_KEY=str(key), BM_REPORT_IDENTITY="reviewer@example.org")
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     seen = []
@@ -240,15 +246,24 @@ def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkey
 
     def launch(argv, **kw):
         assert kw["env"]["UV_OFFLINE"] == "1" and "BM_PATH" not in kw["env"]
+        assert "BM_REPORT_KEY" not in kw["env"]
+        if argv[0] == "ssh-keygen":
+            assert argv == ["ssh-keygen", "-y", "-f", str(key.resolve())]
+            return subprocess.CompletedProcess(argv, 0, b"ssh-ed25519 fixture", b"")
         seen.append(argv)
         if "watch" in argv:
+            assert str(key.resolve()) not in argv
             return subprocess.CompletedProcess(argv, 1, json.dumps(data).encode(), b"secret record")
         Path(argv[argv.index("--out") + 1]).write_text("<html/>")
-        return subprocess.CompletedProcess(argv, 0, b"{}", b"")
+        assert ("--key" in argv) == sign
+        page = {"signature": "created" if sign else "unsigned", "id": data["audit_id"],
+                "sha256": hashlib.sha256(b"<html/>").hexdigest()}
+        return subprocess.CompletedProcess(argv, 0, json.dumps(page).encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", launch)
     assert action()["main"]() == 1
     assert len(seen) == 2 and "report" in seen[1] and data["audit_id"] in seen[1]
     summary = (tmp_path / "summary").read_text()
-    assert "review | 1" in summary
+    assert "review | 1" in summary and "reviewer@example.org" not in summary
+    assert "report-signed=" + str(sign).lower() in (tmp_path / "outputs").read_text()
     assert not any(k in summary for k in ("private", "secret", "never print", ".vcf", str(tmp_path)))

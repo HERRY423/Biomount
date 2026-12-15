@@ -6,9 +6,9 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 597 |
-| Runtime source lines | 46,119 |
-| All source lines | 73,233 |
+| Repository files | 600 |
+| Runtime source lines | 46,563 |
+| All source lines | 73,992 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
 | Long CLI commands | 34 |

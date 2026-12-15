@@ -76,6 +76,10 @@ python -m biomount impact trace --bundle "$work/demo/handoff" --output figure-2a
 
 Open `demo/handoff/README.md` under the temporary directory. The first change alters the adjusted probability printed on the figure. The earlier raw probability can be reused. A later change removes coverage for one group and requires review. You can inspect the tables and figures without a mount. The watcher tracks **local release activations**. Remote websites are not polled by these commands.
 
+## Reuse an offline session
+
+For repeated calls without a mount, run `biomountd serve /path/to/new-session` in one terminal. In a second terminal, use `biomountd request /path/to/new-session resources/templates/list`. Finish with `biomountd request /path/to/new-session shutdown`. The [local daemon guide](docs/daemon.md) covers authenticated tools, scoped resources, verified Parquet ranges and the private audit log.
+
 ## Optional Linux mount
 
 Build the [in-tree mcpfs workspace](rust/mcpfs/UPSTREAM.md) with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. Cargo uses the checked-in lockfile. The mount requires a compatible capability handshake. From the same shell as the walkthrough, run the following after the build.

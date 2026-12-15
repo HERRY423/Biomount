@@ -28,7 +28,8 @@ def make_dist(folder, *, marker=release.NAME, module_version=VERSION, project_ve
         binary.writestr(f"{prefix}.dist-info/METADATA", metadata)
         binary.writestr("biomount/__init__.py", module)
         binary.writestr(f"{prefix}.dist-info/entry_points.txt",
-                        "[console_scripts]\nbm = biomount.brief_cli:main\nbiomount = biomount.__main__:main\n")
+                        "[console_scripts]\nbm = biomount.brief_cli:main\nbiomount = biomount.__main__:main\n"
+                        "biomountd = biomount.daemon:main\n")
     return folder
 
 

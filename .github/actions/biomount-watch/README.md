@@ -31,6 +31,18 @@ environment. For an installed legacy feed specify both stream and expect.
 An optional manuscript lock requires an independent expect-lock digest.
 An exit status of 1 means the selected local review policy triggered.
 
+## Sign the local report
+
+On a trusted runner, optionally set both `report-key` (a pre-provisioned file
+path, never key contents) and `report-identity` (a local reviewer principal).
+Use an Ed25519 key dedicated to automated evidence review. It must be usable
+non-interactively with OpenSSH. Keep it outside the checkout, restrict access,
+and never expose it to untrusted workflows or pull requests. The action signs
+the audit after scanning, checks the HTML digest and sets `report-signed`.
+Without these options the local report is unsigned. Supply the public key
+and expected identity independently when verifying the HTML. Do not use
+the publisher's key to sign local results.
+
 ## Hosted input after release
 
 Omit both stream and observatory to select a public release. This needs a

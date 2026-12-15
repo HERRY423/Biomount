@@ -1,0 +1,444 @@
+"""Authenticated local RPC for offline tools, resources and verified page reads."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, ExitStack
+from contextvars import copy_context
+from dataclasses import replace
+from hashlib import sha256
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import stat
+import struct
+import sys
+from threading import BoundedSemaphore, Event, Lock
+from time import monotonic
+
+from . import policy, server
+from .config import current_config, runtime
+from .resources import DYNAMIC_GENE
+
+REQUEST = 1 << 20
+REPLY = 16 << 20
+WINDOWS = os.name == "nt"
+METHODS = {"initialize", "ping", "tools/list", "tools/call", "resources/list",
+           "resources/templates/list", "resources/read", "skills/list"}
+
+
+def _bytes(obj):
+    return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+
+
+def _load(data):
+    from .claims import _unique
+
+    def invalid(_):
+        raise ValueError("non-finite number")
+
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique, parse_constant=invalid)
+
+
+def _protect(directory):
+    directory.mkdir(mode=0o700)
+    if WINDOWS:
+        # Older Windows Python builds ignore mkdir's mode. Remove inherited
+        # grants before creating a credential or a log, including on those builds.
+        import csv
+        import re
+        import subprocess
+        system = Path(os.environ["SystemRoot"]) / "System32"
+        user = subprocess.check_output([system / "whoami.exe", "/user", "/fo", "csv", "/nh"])
+        sid = next(csv.reader([user.decode("ascii", "replace")]))[1]
+        if not re.fullmatch(r"S-1-(?:[0-9]+-)+[0-9]+", sid):
+            raise PermissionError("cannot determine session owner")
+        subprocess.run([system / "icacls.exe", directory, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
+                       check=True, stdout=subprocess.DEVNULL)
+
+
+def _private(path, directory=False):
+    info = path.lstat()
+    if not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
+        raise PermissionError("unexpected session entry")
+    if not WINDOWS and (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600)):
+        raise PermissionError("owner-only session required")
+
+
+def _peer(conn):
+    if WINDOWS:
+        return
+    if sys.platform == "darwin":
+        import ctypes
+        uid, gid = ctypes.c_uint(), ctypes.c_uint()
+        if ctypes.CDLL(None).getpeereid(conn.fileno(), ctypes.byref(uid), ctypes.byref(gid)):
+            raise PermissionError("cannot identify local peer")
+        owner = uid.value
+    elif hasattr(socket, "SO_PEERCRED"):
+        _, owner, _ = struct.unpack("iII", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    else:
+        raise PermissionError("peer credential checking unavailable")
+    if owner != os.geteuid():
+        raise PermissionError("wrong local peer")
+
+
+def _mac(key, message):
+    return hmac.digest(key, message, "sha256")
+
+
+def _address(root, key):
+    if WINDOWS:
+        return "\\\\.\\pipe\\biomount-" + _mac(key, b"address").hex()
+    return str(root / "rpc.sock")
+
+
+def _connect(address):
+    if WINDOWS:
+        from multiprocessing.connection import Client
+        return Client(address, family="AF_PIPE")
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        conn.settimeout(5)
+        conn.connect(address)
+        _peer(conn)
+        return conn
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _send(conn, data):
+    if WINDOWS:
+        if len(data) <= 1024:
+            conn.send_bytes(data)
+            return
+        # Larger writes may stall on a client that never drains the pipe.
+        import ctypes
+        from threading import Timer
+        cancel = ctypes.windll.kernel32.CancelIoEx
+        timer = Timer(5, cancel, (ctypes.c_void_p(conn.fileno()), None))
+        timer.start()
+        try:
+            conn.send_bytes(data)
+        finally:
+            timer.cancel()
+            timer.join()
+    else:
+        conn.sendall(struct.pack("!I", len(data)) + data)
+
+
+def _receive(conn, limit, timeout=5):
+    if WINDOWS:
+        if not conn.poll(timeout):
+            raise TimeoutError("pipe read timed out")
+        return conn.recv_bytes(maxlength=limit)  # Never unpickle client data.
+    deadline = monotonic() + timeout
+
+    def exact(n):
+        buf = bytearray()
+        while len(buf) < n:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("local read deadline exceeded")
+            conn.settimeout(remaining)
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise EOFError("short local frame")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    n, = struct.unpack("!I", exact(4))
+    if n > limit:
+        raise ValueError("local frame too large")
+    return exact(n)
+
+
+def request(directory, method, params=None):
+    """One authenticated request. A busy response means the server did no work."""
+    root = Path(directory).absolute()
+    _private(root, True)
+    _private(root / "token")
+    with (root / "token").open("rb") as f:
+        key = f.read(33)
+    payload = _bytes({"method": method, "params": {} if params is None else params})
+    if len(key) != 32 or len(payload) > REQUEST:
+        raise ValueError("invalid credential or oversized request")
+    with closing(_connect(_address(root.resolve(), key))) as conn:
+        challenge = _receive(conn, 32)
+        if challenge == b"busy":
+            raise BlockingIOError("daemon busy, request not accepted")
+        if len(challenge) != 32:
+            raise PermissionError("invalid challenge")
+        nonce = secrets.token_bytes(32)
+        _send(conn, nonce + _mac(key, b"client" + challenge + nonce))
+        if not hmac.compare_digest(_receive(conn, 32), _mac(key, b"server" + challenge + nonce)):
+            raise PermissionError("invalid server proof")
+        _send(conn, payload)
+        reply = _load(_receive(conn, REPLY, timeout=130))
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    return reply["result"]
+
+
+class _Pages:
+    def __init__(self, stack, directory, expect):
+        from . import columnar, columnar_blocks
+        from .snapshots import safe_path
+        root = Path(directory).resolve()
+        for name in ("records.parquet", "records.merkle", "manifest.json"):
+            if not safe_path(root, name).is_file():
+                raise ValueError("expected regular projection files")
+        manifest = columnar._manifest(root, expect)
+        if not expect or manifest["format"] != columnar.FORMAT:
+            raise ValueError("expected a pinned v2 table")
+        self.ident = expect
+        self.lock = Lock()
+        self.size = manifest["table"]["bytes"]
+        data, proof = (stack.enter_context(safe_path(root, name).open("rb", buffering=0))
+                       for name in ("records.parquet", "records.merkle"))
+        self.reader = stack.enter_context(columnar_blocks.VerifiedFile(data, proof, manifest["table"]))
+
+    def read(self, params):
+        start, size = params.get("offset"), params.get("length")
+        if (set(params) != {"offset", "length"} or type(start) is not int or type(size) is not int
+                or not 0 <= start < 2**63 or not 0 <= size <= REQUEST):
+            raise ValueError("invalid page range")
+        with self.lock:
+            self.reader.reset()
+            self.reader.seek(start)
+            data = self.reader.read(size)
+        return {"projection_id": self.ident, "offset": start, "bytes": self.size,
+                "sha256": sha256(data).hexdigest(), "base64": base64.b64encode(data).decode("ascii")}
+
+
+class _Service:
+    def __init__(self, root, stack, project, snapshot, pages):
+        self.project, self.snapshot, self.pages = project, snapshot, pages
+        self.key = secrets.token_bytes(32)
+        self.address = _address(root, self.key)
+        self.stop = Event()
+        self.lock = Lock()
+        self.seq = 0
+        self.genes = OrderedDict()
+        self.cache_lock = Lock()
+        self.wake = Lock()
+        self.audit = stack.enter_context((root / "audit.ndjson").open("xb", buffering=0))
+        if not WINDOWS:
+            os.fchmod(self.audit.fileno(), 0o600)
+
+    def _rpc(self, method, params):
+        # Only a successful, bounded unscoped gene resource has a reusable TTL.
+        # Never memoize tool calls, private project policy, or Merkle verification.
+        uri = params.get("uri")
+        cacheable = (method == "resources/read" and self.project is None and self.snapshot is None
+                     and len(params) == 1 and isinstance(uri, str) and DYNAMIC_GENE.fullmatch(uri))
+        if cacheable:
+            with self.cache_lock:
+                prior = self.genes.pop(uri, None)
+                if prior:
+                    expires, value = prior
+                    remaining = int((expires - monotonic()) * 1000)
+                    if remaining > 0:
+                        self.genes[uri] = prior
+                        return {**value, "ttlMs": remaining}, True
+        value = server.handle(method, params, [None], project=self.project, snapshot=self.snapshot, dynamic=True)
+        if cacheable and not value.get("isError") and value.get("ttlMs", 0) > 0 and len(_bytes(value)) <= 32768:
+            with self.cache_lock:
+                self.genes[uri] = monotonic() + min(value["ttlMs"], 5000) / 1000, value
+                self.genes.move_to_end(uri)
+                if len(self.genes) > 128:
+                    self.genes.popitem(last=False)
+        return value, False
+
+    def handle(self, payload):
+        method = "invalid"
+        hit = False
+        try:
+            req = _load(payload)
+            if not isinstance(req, dict) or set(req) != {"method", "params"} or not isinstance(req["params"], dict):
+                raise ValueError()
+            name, params = req["method"], req["params"]
+            if name in METHODS:
+                method = name
+                value, hit = self._rpc(method, params)
+            elif name == "pages/read" and self.pages:
+                method = name
+                value = self.pages.read(params)
+            elif name == "shutdown" and not params:
+                method, value = name, {}
+            else:
+                raise ValueError()
+            data = _bytes({"result": value})
+            if len(data) > REPLY:
+                raise ValueError()
+            status = "error" if value.get("isError") else "ok"
+        except (ValueError, OSError, TypeError, KeyError, OverflowError, RecursionError, server.RpcError):
+            status = "error"
+            data = _bytes({"error": "invalid request, unavailable resource or failed verification"})
+        # The log records RPC outcomes. It cannot attest to delivery or to which
+        # bytes a process used. Do not add RPC calls to a VFS coverage journal.
+        with self.lock:
+            self.seq += 1
+            row = _bytes(dict(seq=self.seq, method=method, status=status, cache_hit=hit,
+                              input_sha256=sha256(payload).hexdigest(), output_sha256=sha256(data).hexdigest())) + b"\n"
+            if self.audit.write(row) != len(row):
+                raise OSError("short audit write")
+        return data, method == "shutdown"
+
+    def dispatch(self, conn, gate):
+        try:
+            with closing(conn):
+                _peer(conn)
+                if not WINDOWS:
+                    conn.settimeout(5)
+                challenge = secrets.token_bytes(32)
+                _send(conn, challenge)
+                proof = _receive(conn, 64)
+                if len(proof) != 64 or not hmac.compare_digest(proof[32:], _mac(self.key, b"client" + challenge + proof[:32])):
+                    _send(conn, b"denied")
+                    return
+                _send(conn, _mac(self.key, b"server" + challenge + proof[:32]))
+                reply, shutdown = self.handle(_receive(conn, REQUEST))
+                if not WINDOWS:
+                    conn.settimeout(5)
+                _send(conn, reply)
+                if shutdown:
+                    with self.wake:
+                        if not self.stop.is_set():
+                            self.stop.set()
+                            if WINDOWS:
+                                with closing(_connect(self.address)):
+                                    pass  # Wake the blocking named-pipe accept.
+        except (ValueError, OSError, EOFError):
+            pass
+        finally:
+            gate.release()
+
+
+def _cleanup(path, identity):
+    try:
+        info = path.lstat()
+        if (info.st_dev, info.st_ino) == identity:
+            path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _owned(stack, path):
+    info = path.lstat()
+    stack.callback(_cleanup, path, (info.st_dev, info.st_ino))
+
+
+def serve(directory, *, clients=8, projection=None, expect=None, project=None, snapshot=None, workspace=None):
+    """Create a fresh session. Credentials never travel in argv, environment or requests."""
+    from .local import pin_sources
+    from .projects import Project
+    from .snapshots import Snapshot
+    from .workspace import Workspace
+
+    if not 1 <= clients <= 64 or (projection is None) != (expect is None):
+        raise ValueError("use 1–64 clients and pair --projection with --expect")
+    config = current_config()
+    if not any((project, snapshot, workspace)):
+        project, snapshot = config.project, config.snapshot
+    if sum(bool(item) for item in (project, snapshot, workspace)) > 1:
+        raise ValueError("select one project, snapshot or workspace")
+    root = Path(directory).absolute()
+    with ExitStack() as stack:
+        stack.enter_context(runtime(replace(config, mode="offline")))
+        project = Project.load(project) if project else None
+        snapshot = Snapshot(snapshot) if snapshot else Workspace(workspace) if workspace else None
+        stack.enter_context(policy.mount("offline", project))
+        server._check_dynamic(snapshot, project)
+        if snapshot is None:
+            stack.enter_context(pin_sources(("GRCh37", "GRCh38")))
+        pages = _Pages(stack, projection, expect) if projection is not None else None
+        _protect(root)
+        _private(root, True)
+        root = root.resolve()
+        svc = _Service(root, stack, project, snapshot, pages)
+        if WINDOWS:
+            from multiprocessing.connection import Listener
+            listener = stack.enter_context(Listener(svc.address, family="AF_PIPE"))
+        else:
+            listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            listener.bind(svc.address)
+            _owned(stack, Path(svc.address))
+            os.chmod(svc.address, 0o600)
+            listener.listen(clients)
+            listener.settimeout(0.25)
+        token = root / "token"
+        with token.open("xb") as f:
+            _owned(stack, token)
+            if not WINDOWS:
+                os.fchmod(f.fileno(), 0o600)
+            f.write(svc.key)
+        print("Offline Biomount session ready", flush=True)
+        gate = BoundedSemaphore(clients)
+        with ThreadPoolExecutor(max_workers=clients, thread_name_prefix="biomountd") as workers:
+            while WINDOWS or not svc.stop.is_set():
+                try:
+                    accepted = listener.accept()
+                except socket.timeout:
+                    continue
+                conn = accepted if WINDOWS else accepted[0]
+                if svc.stop.is_set():
+                    conn.close()
+                    break
+                if gate.acquire(blocking=False):
+                    workers.submit(copy_context().run, svc.dispatch, conn, gate)
+                else:
+                    with closing(conn):
+                        try:
+                            _send(conn, b"busy")
+                        except OSError:
+                            pass
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="biomountd", description=__doc__, allow_abbrev=False)
+    cmds = parser.add_subparsers(dest="action", required=True)
+    run = cmds.add_parser("serve", allow_abbrev=False)
+    run.add_argument("directory", type=Path, help="new private session directory")
+    run.add_argument("--clients", type=int, default=8)
+    scope = run.add_mutually_exclusive_group()
+    for key in ("project", "workspace", "snapshot"):
+        scope.add_argument("--" + key, type=Path)
+    run.add_argument("--projection", type=Path)
+    run.add_argument("--expect")
+    call = cmds.add_parser("request", allow_abbrev=False)
+    call.add_argument("directory", type=Path)
+    call.add_argument("method", help="MCP method, pages/read or shutdown")
+    call.add_argument("params", nargs="?", default="{}", help="JSON object or - for stdin")
+    args = vars(parser.parse_args(argv))
+    try:
+        if args.pop("action") == "serve":
+            import signal
+            previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+            try:
+                serve(**args)
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+        else:
+            data = args.pop("params")
+            raw = sys.stdin.buffer.read(REQUEST + 1) if data == "-" else data.encode()
+            if len(raw) > REQUEST:
+                raise ValueError("oversized request")
+            params = _load(raw)
+            print(json.dumps(request(params=params, **args), ensure_ascii=True, allow_nan=False))
+    except KeyboardInterrupt:
+        return 130
+    except (EOFError, OSError, TypeError, ValueError, RecursionError) as exc:
+        print(f"biomountd: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

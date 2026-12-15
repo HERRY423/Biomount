@@ -162,6 +162,27 @@ jobs:
                   assert oldest["summary"] == result["summary"]
           wheel, = pathlib.Path("dist").glob("*.whl")
           subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)], check=True)
+          with tempfile.TemporaryDirectory() as folder:
+              path = pathlib.Path(folder) / "rpc"
+              proc = subprocess.Popen(["biomountd", "serve", str(path)], cwd=folder, stdout=subprocess.PIPE)
+              try:
+                  import time
+                  until = time.monotonic() + 20
+                  while not (path / "token").exists() or (path / "token").stat().st_size != 32:
+                      assert proc.poll() is None and time.monotonic() < until
+                      time.sleep(0.05)
+                  def call(method, **params):
+                      return json.loads(subprocess.check_output(
+                          ["biomountd", "request", str(path), method, "-"],
+                          input=json.dumps(params).encode(), cwd=folder, timeout=30))
+                  assert call("ping") == {}
+                  assert call("tools/call", name="gene_lookup", arguments={"gene": "HBB"})["structuredContent"]["entrez_id"] == 3043
+                  assert call("shutdown") == {}
+                  assert proc.wait(timeout=10) == 0 and not (path / "token").exists()
+              finally:
+                  if proc.poll() is None:
+                      proc.kill()
+                      proc.wait()
           for cli in ("bm", "biomount"):
               result = json.loads(subprocess.check_output([cli, "watch", "--demo"], timeout=60))
               assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
