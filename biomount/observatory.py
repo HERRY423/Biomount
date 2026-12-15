@@ -351,9 +351,9 @@ def watch_index(root, *, expect=None, require_full=True, trusted_root=None, sigs
 def _dependencies(path):
     """An overlap can prioritize review. No claim is cleared or invalidated by a release alone."""
     watched = defaultdict(set)
-    rules = claims.parse(path.read_bytes())["claims"]
-    for ordinal, rule in enumerate(rules, 1):
-        for term in rule["all"]:
+    rules = claims.predicates(claims.read_rules(path.read_bytes()))
+    for ordinal, terms in enumerate(rules.values(), 1):
+        for term in terms:
             if "variation_id" in term:
                 watched[f"VCV{term['variation_id']:09d}"].add(ordinal)
     return len(rules), watched

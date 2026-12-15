@@ -140,9 +140,13 @@ def test_workspace_service_is_opt_in_read_only(frozen, tmp_path, monkeypatch):
     assert "tools" in rpc("initialize")["capabilities"]
     tool, = rpc("tools/list")["tools"]
     assert tool["name"] == "verify_report" and tool["annotations"]["readOnlyHint"]
-    result = rpc("tools/call", name="verify_report", arguments={"template": TEXT})
-    assert result["structuredContent"]["text"] == EXPECTED
-    assert result["structuredContent"]["report_id"] == compiler(frozen).render(TEXT)[0]["report_id"]
+    assert tool["inputSchema"]["properties"]["anchored"]["default"] is True
+    assert rpc("tools/call", name="verify_report", arguments={"template": TEXT})["isError"]
+    template = compiler(frozen).anchored_table()
+    result = rpc("tools/call", name="verify_report", arguments={"template": template})
+    assert result["structuredContent"]["scope"] == "machine_grounded_fields"
+    assert result["structuredContent"]["report_id"] == compiler(frozen).render(template)[0]["report_id"]
+    assert rpc("tools/call", name="verify_report", arguments={"template": template, "anchored": False})["isError"]
     for extra in ("rules", "out", "shell", "snapshot", "key"):
         request = {"template": TEXT, extra: str(tmp_path / "write")}
         assert rpc("tools/call", name="verify_report", arguments=request)["isError"]

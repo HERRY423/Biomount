@@ -72,10 +72,10 @@ def _inputs(baseline, current, rules, container_sha256):
         _check_studies(snap, project)
         snaps[side] = snap
         settings[side] = execution.options_digest(project)
-    spec = claims.parse(json_bytes(rules) if isinstance(rules, dict) else Path(rules).read_bytes())
-    if any(t["record"].startswith("sha256:") for c in spec["claims"] for t in c["all"]):
+    spec = claims.read_rules(json_bytes(rules) if isinstance(rules, dict) else Path(rules).read_bytes())
+    if any(t["record"].startswith("sha256:") for terms in claims.predicates(spec).values() for t in terms):
         raise ValueError("public cache does not accept masked record references")
-    impl = execution.implementation()
+    impl = execution.claim_kernel()
     descriptor = {
         "format": FORMAT, "operation": "impact.evaluate", "biomount": __version__,
         "engine": _engine(container_sha256),
@@ -150,6 +150,19 @@ def _check_results(snaps, spec, action, files):
     raw = files["claims.json"]
     report = json.loads(raw)
     rows = report["claims"]
+    if spec["format"] != claims.FORMAT:
+        from . import claim_v3
+        if (report["rules_sha256"] != action["rules"]["sha256"] or report["snapshots"] != action["inputs"]
+                or report["software_sha256"] != action["software_sha256"]
+                or report["semantics"] != execution.CLAIM_SEMANTICS):
+            raise ValueError("cached graph differs from requested computation")
+        batches = claim_v3.verify(report, files)
+        grounded = {r["id"] for r in rows if r["machine_grounded"]}
+        for side, snapshot in snaps.items():
+            batch = ReadSet(snapshot, None).verified(files[f"{side}.reads.json"], require=grounded)
+            if batch != batches[side]:
+                raise ValueError("cached graph selection differs from the original snapshot")
+        return {k: report[k] for k in ("evaluation_id", "summary")}
     counts = Counter(c["status"] for c in rows)
     if (raw != json_bytes(report) or report["format"] != "biomount.claim-evaluation.v1"
             or report["evaluation_id"] != execution.digest({k: v for k, v in report.items() if k != "evaluation_id"})
@@ -233,7 +246,8 @@ def _task(args):
         spec = json.loads(action_oci.read(args.input, 65536), object_pairs_hook=claims._unique)
         return claim_rna_cache.task(args.input, spec, SYNTHETIC, _engine(args.container_sha256))
     snaps, spec, action = _inputs(args.baseline, args.current, args.rules, args.container_sha256)
-    return (action, claims.FILES, lambda: _compute(snaps, spec)[1],
+    outputs = claims.FILES if spec["format"] == claims.FORMAT else claims.GRAPH_FILES
+    return (action, outputs, lambda: _compute(snaps, spec)[1],
             lambda files: _check_results(snaps, spec, action, files))
 
 

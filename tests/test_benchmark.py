@@ -173,3 +173,28 @@ def test_live_paper_sweeps_enumerate_the_project_once(monkeypatch):
     result = measure([1000, 2000, 4000, 8000], 1)
     assert visits.count("paper") == 15000 and visits.count("releases") == 4
     assert [row["papers"] for row in result["results"]] == [1000, 2000, 4000, 8000]
+
+
+def test_paired_gate_metrics_diagnose_both_directions_and_missing_peers():
+    import pytest
+
+    a, b = [True, True, True, False], [False, True, False, True]
+    assert model_trial._paired(a, b) == {"corrected": 2, "new_errors": 1, "error_reduction": .25,
+                                        "exact_mcnemar_p_unadjusted": 1}
+    assert model_trial._metric(0, 50)["wilson_95"][1] > 0
+    assert model_trial._metric(50, 50)["wilson_95"][0] < 1
+    assert model_trial._paired(a, a)["exact_mcnemar_p_unadjusted"] == 1
+    with pytest.raises(ValueError):
+        model_trial._paired(a, b[:2])
+    with pytest.raises(ValueError, match="unavailable"):
+        model_trial._peer_card({"response": {"result": {"isError": True}}})
+    question = {"record": "VCV000018088", "draft": "For VCV000018088, the review stars increased from 1 to 2."}
+    proof = {"response": {"structuredContent": {"scope": "machine_grounded_fields", "text": "verified text"}},
+             "read_sets": {"baseline": "a" * 64, "current": "b" * 64}}
+    for arm in ("bare", "anchored"):
+        body = model_trial.review_request(question, arm, "local", proof)
+        assert ("verified text" in str(body)) == (arm == "anchored")
+        assert question["draft"] in str(body) and "oracle" not in str(body)
+    proof["read_sets"]["current"] = None
+    with pytest.raises(ValueError, match="incomplete"):
+        model_trial.review_request(question, "anchored", "local", proof)

@@ -238,8 +238,8 @@ class Index:
         # second snapshot can supply evidence for evaluating that rule.
         linked, missing = defaultdict(set), set()
         if rules is not None:
-            for claim in claims.parse(json_bytes(rules))["claims"]:
-                for term in claim["all"]:
+            for name, terms in claims.predicates(claims.read_rules(json_bytes(rules))).items():
+                for term in terms:
                     path = snapshot.evidence_path(term["record"])
                     ident = term.get("variation_id", term.get("stratum"))
                     missing.add((path, term["field"], ident))
@@ -247,7 +247,7 @@ class Index:
                         ("gnomad.af.context",) if term["field"] == claims.AF else ()
                     )
                     for field in (term["field"], *guards):
-                        linked[path, field, ident].add(claim["id"])
+                        linked[path, field, ident].add(name)
         counts, findings = Counter(), []
         for record in side.records:
             considered = False

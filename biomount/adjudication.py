@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import advisory_store, claims, drift, policy, review_signing
+from . import advisory_store, claim_v3, claims, drift, policy, review_signing
 from .execution import digest
 from .projects import json_bytes
 from .readset import claim_id
@@ -23,7 +23,7 @@ OBSERVATION = {"actual", "pointer", "receipt", "column", "table_sha256", "contex
 
 
 def panel(baseline, current, rules):
-    spec = claims.parse(rules.read_bytes())
+    spec = claims.read_rules(rules.read_bytes())
     snaps = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
     result, files = claims.evaluate(snaps, drift.compare(**snaps), spec)
     proof = json.loads(files["claims.json"])
@@ -31,7 +31,9 @@ def panel(baseline, current, rules):
         raise ValueError("blinded export requires non-private, non-sample evidence")
     # Use original predicates, never the evaluator's pass flags, computed labels or failure reasons.
     rows = []
-    for rule, row in zip(spec["claims"], proof["claims"]):
+    graph = spec["format"] == claim_v3.FORMAT
+    evaluated = claim_v3.presentation(proof) if graph else proof["claims"]
+    for rule, row in zip(spec["claims"], evaluated):
         observations = []
         for term in row["premises"]:
             observations.append({
@@ -41,6 +43,8 @@ def panel(baseline, current, rules):
         rows.append({"claim": rule, "observations": observations})
     value = {"format": FORMAT, "snapshots": proof["snapshots"], "rules_sha256": result["rules_sha256"],
              "cases": rows}
+    if graph:
+        value["nodes"] = spec["nodes"]
     return {**value, "panel_id": digest(value)}, proof
 
 
@@ -79,19 +83,23 @@ def _review_cases(raw):
     # rebuilds it from verified snapshots, including the evidence observations.
     value = json.loads(raw)
     if (not isinstance(value, dict) or value.get("format") != FORMAT or raw != json_bytes(value)
-            or set(value) != {"format", "snapshots", "rules_sha256", "cases", "panel_id"}
+            or set(value) - {"nodes"} != {"format", "snapshots", "rules_sha256", "cases", "panel_id"}
             or not isinstance(value["snapshots"], dict) or set(value["snapshots"]) != {"baseline", "current"}
             or not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in value["snapshots"].values())
             or not isinstance(value["cases"], list)
             or not all(isinstance(c, dict) and set(c) == {"claim", "observations"} for c in value["cases"])):
         raise ValueError("expected the original cases.json from adjudicate prepare")
     ident = value.pop("panel_id")
-    spec = claims.parse(json_bytes({"format": claims.FORMAT, "claims": [c["claim"] for c in value["cases"]]}))
+    source = {"format": claims.FORMAT, "claims": [c["claim"] for c in value["cases"]]}
+    if "nodes" in value:
+        source.update(format=claim_v3.FORMAT, nodes=value["nodes"])
+    spec = claims.read_rules(json_bytes(source))
+    predicates = claims.predicates(spec)
     if digest(value) != ident or digest(spec) != value["rules_sha256"]:
         raise ValueError("invalid review panel digest or rules")
     for case in value["cases"]:
         rows = case["observations"]
-        if not isinstance(rows, list) or len(rows) != len(case["claim"]["all"]):
+        if not isinstance(rows, list) or len(rows) != len(predicates[case["claim"]["id"]]):
             raise ValueError("expected one observation pair per premise")
         for pair in rows:
             if (not isinstance(pair, dict) or pair.keys() != value["snapshots"].keys()

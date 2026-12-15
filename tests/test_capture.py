@@ -221,3 +221,76 @@ def test_nextflow_trace_records_cooccurrence_only(snap, tmp_path):
         with pytest.raises(ValueError):
             with bm.session(trace=trace):
                 pass
+
+
+def test_unedited_nfcore_retries_and_incomplete_tasks(upstream):
+    source = upstream("nf-core-rnaseq-trace.txt")
+    with bm.session(trace=source) as run:
+        pass
+    trace = run.receipt["nextflow"]
+    assert trace["sha256"] == digest(source.read_bytes())
+    assert len(trace["tasks"]) == 296
+    assert trace["counts"] == {"FAILED": 5, "ABORTED": 1, "COMPLETED": 290}
+    assert trace["same_name_after_failure"] == 4 and trace["attribution"] == "unassigned"
+    assert b"NFCORE" not in json_bytes(run.receipt)
+
+
+def test_trace_beyond_old_limit_and_explicit_attempts(tmp_path):
+    path = tmp_path / "long.tsv"
+    with path.open("w") as out:
+        out.write("task_id\thash\tname\tstatus\texit\tattempt\n")
+        for i in range(1, 5001):
+            out.write(f"{i}\tab/{i:06x}\tlocal-{i}\tFAILED\t137\t1\n")
+            out.write(f"{i}\tcd/{i:06x}\tlocal-{i}\tCOMPLETED\t0\t2\n")
+    info = capture._trace(path)
+    assert info["counts"] == {"FAILED": 5000, "COMPLETED": 5000}
+    assert info["same_name_after_failure"] == 5000
+    assert len({x["task_sha256"] for x in info["tasks"]}) == 10000
+
+
+def test_mixed_pages_reused_tool_and_partial_are_uncited_hints(snap, tmp_path):
+    journal = tmp_path / "log"
+    window = tmp_path / "window"
+    export(journal, log())
+    with bm.session(observed=journal, out=window):
+        current = {**resource(snap, GENE), "ranges": [[0, 4], [8, 10]], "state": "observed_partial"}
+        paged = {"fh": 2, "scope": "paged_bytes", "size": 4194304, "projection_id": "c" * 64,
+                 "ranges": [[4096, 8192]], "released": True, "state": "observed_partial"}
+        opened = {**paged, "fh": 4, "scope": "open_only", "state": "open", "ranges": []}
+        tool = {"fh": 3, "name_sha256": "e" * 64, "input_sha256": "a" * 64,
+                "output_sha256": "d" * 64, "status": "json"}
+        data = log(current, paged, opened)
+        data["tools"] = [tool, tool]
+        export(journal, data)
+    assert len(json.loads(window.read_bytes())["tools"]) == 2
+    draft = capture.draft(snap, observed=window, expect_observed=digest(window.read_bytes()), **CHOSEN)
+    assert not draft["machine_grounded"] and "citations" not in draft
+    info = draft["candidates"][0]["observed"]
+    assert info["scope"] == "observed_partial" and not info["handles"] and info["partial_handles"] == [1]
+    with pytest.raises(ValueError, match="observed bytes"):
+        capture.draft(snap, **CHOSEN, **export(journal, log(paged)))
+    for change in ({"ranges": [[0, 4], [4, 10]]}, {"ranges": [[1, 5000000]]},
+                   {"state": "byte_complete"}, {"scope": "open_only"}):
+        with pytest.raises(ValueError):
+            capture._journal(json_bytes(log({**paged, **change})))
+
+
+def test_explicit_reviewed_draft_reselected_for_strict_graph_report(snap, tmp_path):
+    from biomount import report
+    path = tmp_path / "draft.json"
+    rules = tmp_path / "rules.json"
+    doc = capture.draft(snap, **CHOSEN)
+    path.write_bytes(json_bytes(doc))
+    args = ["claim", "compile", "--input", str(path), "--baseline", str(snap.root), "--out", str(rules),
+            "--expect-draft"]
+    assert main([*args, "f" * 64]) == 2
+    assert main([*args, digest(path.read_bytes())]) == 0
+    compiler = report.ReportCompiler(rules, baseline=snap.root, current=snap.root)
+    assert compiler.graph
+    proof, files = compiler.render(compiler.table())
+    assert proof["coverage"][0]["claim"] == CHOSEN["claim"]
+    assert json.loads(files["baseline.reads.json"])["citations"][CHOSEN["claim"]]
+    doc["candidates"][0]["v2_term"]["value"] = 100
+    path.write_bytes(json_bytes(doc))
+    with pytest.raises(ValueError, match="differs"):
+        capture.compile_draft(path, snap.root, digest(path.read_bytes()))

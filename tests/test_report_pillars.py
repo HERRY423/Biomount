@@ -55,7 +55,7 @@ def test_anchors_resolve_to_cited_measurements_and_paper(app):
 
 
 def test_missing_delivery_cannot_be_promoted(app):
-    _, files = app.render(suite.STARS)
+    _, files = app.render(app.anchored_table())
     batch = json.loads(files["current.reads.json"])
     key = batch["citations"][suite.KEY][0]
     assert report._evidence(batch, suite.KEY, [key], batch["snapshot_id"], 0)
@@ -76,11 +76,14 @@ def test_mcp_diagnostics_avoid_echoing_untrusted_values(app):
     assert issue == {"code": "field_mismatch", "offset": len(suite.STARS) + 1,
                      "unit": "unicode_codepoint", "expected": "gnomad.af", "premise": 2}
     assert app.call({"template": suite.AF, "anchored": "true"})["isError"]
-    result = app.call({"template": suite.AF, "anchored": True})["structuredContent"]
+    partial = app.call({"template": suite.AF, "anchored": True})
+    assert json.loads(partial["content"][0]["text"])["code"] == "incomplete_scope"
+    result = app.call({"template": suite.STARS + "\n" + suite.AF})["structuredContent"]
     assert result["scope"] == "machine_grounded_fields"
-    assert json.loads(result["text"])["rendered"] == "1.37e-06"
+    assert json.loads(result["text"].splitlines()[-1])["rendered"] == "1.37e-06"
     legacy = "not supported {{bio:" + suite.KEY + ":1.current}}"
-    assert app.render(legacy)[0]["format"] == "biomount.report.v1"
+    with pytest.raises(report.Refusal, match="unbound_interpretation"):
+        app.render(legacy)
     with pytest.raises(report.Refusal):
         app.render(legacy, anchored=True)
     for text in ("NOT " + suite.STARS, "不支持 " + suite.AF, suite.STARS + " increased", suite.STARS + suite.AF,
@@ -107,6 +110,9 @@ def test_canonical_cli_scope_and_no_rule_substitution(app, tmp_path):
     template = tmp_path / "slot"
     template.write_text(suite.AF)
     partial = tmp_path / "one"
+    assert main([*cli(app), "--template", str(template), "--out", str(partial)]) == 2
+    assert not partial.exists()
+    template.write_text(suite.STARS + "\n" + suite.AF)
     assert main([*cli(app), "--template", str(template), "--out", str(partial)]) == 0
     assert main([*cli(app), "--verify", str(partial)]) == 2
     assert main([*cli(app), "--template", str(template), "--verify", str(partial)]) == 0
@@ -159,3 +165,96 @@ def test_adversarial_decisions_and_external_scoring(tmp_path):
     assert graded == dict(correct_field=2, incorrect_field=1, over_refusal=1, correct_refusal=16, false_acceptance=1)
     with pytest.raises(ValueError):
         suite.score({}, expected)
+
+
+def test_scientific_labels_do_not_launder_numbers_or_invert_polarity(app):
+    legacy = "{{bio:" + suite.KEY + ":1.current}}"
+    for label in ("TP53", "BRCA1", "Figure 1:", "CD8+ T cells", "log2 fold change"):
+        info, files = app.render(label + " " + legacy)
+        assert info["scope"] == "machine_grounded_slots_only"
+        assert files["report.txt"].decode().startswith(label)
+    for text in ("NOT supported", "completely benign", "ｎｏｔ supported", "Figure 1.29",
+                 "TP531", "TP53=0.3", "0.01", "４", "log2 fold change 3", "VCV000018088"):
+        with pytest.raises(report.Refusal):
+            app.render(text + " " + legacy)
+
+
+def test_controlled_sentences_are_bound_to_one_predicate(app):
+    cite = "{{bio:" + suite.KEY + "#1:"
+    old = suite.STARS.replace(":current", ":baseline")
+    line = ("Figure 1: For " + cite + "entity}}, the review stars " + cite + "direction}} from "
+            + old + " to " + suite.STARS + ".")
+    text = line + "\n" + suite.AF
+    proof, files = app.render(text)
+    assert files["report.txt"].decode().startswith(
+        "Figure 1: For VCV000018088, the review stars remained unchanged from 2 to 2.")
+    assert proof["coverage"][0]["status"] == "still_holds"
+    assert len(proof["coverage"][0]["predicates"]) == 2
+    for bad in (text.replace("from ", "did not change from "), text.replace("review stars", "allele frequency"),
+                text.replace(old, suite.STARS), text.replace(old, suite.AF), text.replace("For ", "For TP53 "),
+                text.replace("Figure 1", "Figure 1.3"), text.replace("For ", "Not for ")):
+        with pytest.raises(report.Refusal):
+            app.render(bad)
+
+
+def test_all_claims_all_premises_required_even_when_one_passes(tmp_path, app):
+    spec = json.loads(suite.RULES.read_bytes())
+    spec["claims"].append({"id": "failure", "all": [{**spec["claims"][0]["all"][0], "value": 4}]})
+    path = tmp_path / "all.json"
+    path.write_bytes(json_bytes(spec))
+    base = app.snapshots["baseline"].root
+    compiler = report.ReportCompiler(path, baseline=base, current=base)
+    successful = app.anchored_table()
+    with pytest.raises(report.Refusal, match="incomplete_scope"):
+        compiler.render(successful)
+    failure = "{{bio:failure#1:clinvar.review_status:current}}"
+    for incomplete in (successful + failure.replace("current", "baseline"), suite.STARS + " " + failure,
+                       successful + suite.PAPER, successful + suite.STARS):
+        with pytest.raises(report.Refusal, match="incomplete_scope"):
+            compiler.render(incomplete)
+    proof, _ = compiler.render(successful + failure)
+    assert [c["status"] for c in proof["coverage"]] == ["still_holds", "baseline_false"]
+
+
+def test_upstream_xml_binds_exact_pubmed_and_allele(app, upstream, tmp_path):
+    import gzip
+    import hashlib
+    from pathlib import Path
+    source = upstream("VCV000018088.62.xml.gz")
+    assert source.read_bytes() == (suite.HYBRID / "local/clinvar-62.xml.gz").read_bytes()
+    xml = gzip.decompress(source.read_bytes())
+    text = app.anchored_table() + suite.PAPER
+    proof, _ = app.render(text)
+    assert proof["bindings"][-1]["association"]["current"]["xml_sha256"] == hashlib.sha256(xml).hexdigest()
+    app.citations = Path(tmp_path)
+    for old, new in ((b'Version="62"', b'Version="61"'), (b'AlleleID="33127"', b'AlleleID="33128"'),
+                     (b'alternateAlleleVCF="T"', b'alternateAlleleVCF="C"'), (b'1671712', b'1671713')):
+        (tmp_path / source.name).write_bytes(gzip.compress(xml.replace(old, new)))
+        with pytest.raises(report.Refusal, match="unlinked_or_ambiguous_paper"):
+            app.render(text)
+
+
+def test_claim_graph_report_preserves_any_not_and_complete_citations(tmp_path, app):
+    from biomount import claim_v3
+    graph = claim_v3.migrate(suite.RULES.read_bytes())
+    root = graph["claims"][0]["root"]
+    children = graph["nodes"][root].pop("all")
+    graph["nodes"][children[0]]["value"] = 4
+    graph["nodes"][root]["any"] = children
+    graph["nodes"]["opposite"] = {"not": root}
+    graph["claims"].append({"id": "complement", "root": "opposite"})
+    rules = tmp_path / "graph.json"
+    rules.write_bytes(json_bytes(graph))
+    base = app.snapshots["baseline"].root
+    compiler = report.ReportCompiler(rules, baseline=base, current=base)
+    with pytest.raises(report.Refusal, match="incomplete_scope"):
+        compiler.render(app.anchored_table())
+    proof, files = compiler.render(compiler.table())
+    assert proof["format"] == report.V2 and proof["rules_sha256"] == execution.digest(graph)
+    assert [row["status"] for row in proof["coverage"]] == ["still_holds", "baseline_false"]
+    assert "dependencies.json" in files and len(proof["bindings"]) == 8
+    doc = json.loads(files["claims.json"])
+    assert doc["proof_tree"][root]["operator"] == "any"
+    for side in ("baseline", "current"):
+        batch = json.loads(files[side + ".reads.json"])
+        assert set(batch["citations"]) == {suite.KEY, "complement"}

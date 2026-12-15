@@ -112,3 +112,25 @@ def test_reject_malformed_response():
     with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"1\n1\n88 0\n")):
         with pytest.raises(ValueError, match="invalid response"):
             incremental._native(Path("engine"), [[(0, "<", "i2")]], ["i2"], [{}])
+
+
+def test_shared_graph_incremental_not_any_incomplete_and_rollback(tmp_path, monkeypatch):
+    from biomount import claim_v3
+    args = setup(tmp_path, monkeypatch)
+    path = Path(args[-1])
+    spec = claim_v3.migrate(path.read_bytes())
+    first, second, last = [r["root"] for r in spec["claims"]]
+    spec["nodes"].update(inverse={"not": first}, union={"any": [second, last]})
+    spec["claims"].extend([{"id": "inverse", "root": "inverse"}, {"id": "union", "root": "union"}])
+    path.write_bytes(json_bytes(spec))
+    dest = tmp_path / "sparse"
+    with patch.object(incremental, "_native", side_effect=AssertionError("flat engine")):
+        assert main([*args, "--check-full", "--out", str(dest)]) == 0
+    raw = (dest / "incremental.json").read_text()
+    assert "sensitive" not in raw and "inverse" not in raw
+    data = json.loads(raw)
+    assert data["redacted"] and data["engine"] == "python-graph"
+    assert all(len(batch["checked_evaluation_id"]) == 64 for batch in data["batches"])
+    assert [batch["rechecked"] for batch in data["batches"]] == [4, 0, 4, 4]
+    assert data["batches"][2]["predictions"]["undetermined"] == 4
+    assert main([*args, "--engine", __file__]) == 2

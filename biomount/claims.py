@@ -20,6 +20,7 @@ from .workspace import SIDES, Workspace
 
 FORMAT = "biomount.claim.v2"
 FILES = ("claims.json", "baseline.reads.json", "current.reads.json", "review.tsv")
+GRAPH_FILES = (*FILES[:-1], "dependencies.json")
 STATUSES = ("still_holds", "now_false", "undetermined", "baseline_false")
 OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
        "<": operator.lt, "<=": operator.le, "in": lambda actual, expected: actual in expected}
@@ -126,6 +127,34 @@ def _decode(raw):
 
 def parse(raw):
     return _validated(_decode(raw))
+
+
+def read_rules(raw):
+    """Read either validated rule schema without losing graph operators."""
+    from . import claim_v3
+    spec = _decode(raw)
+    if isinstance(spec, dict) and spec.get("format") == claim_v3.FORMAT:
+        if len(raw) > claim_v3.MAX_BYTES:
+            raise ValueError("claim graph exceeds 4 MiB")
+        claim_v3._plan(spec)
+        return spec
+    return _validated(spec)
+
+
+def predicates(spec):
+    """Ordered dependencies for presentation and invalidation only, never for inferring truth."""
+    from . import claim_v3
+    if spec["format"] == FORMAT:
+        return {r["id"]: r["all"] for r in spec["claims"]}
+    plan = claim_v3._plan(spec)
+    result, count = {}, 0
+    for r in spec["claims"]:
+        leaves = claim_v3._closure(r["root"], plan)
+        count += len(leaves)
+        if count > 250000:
+            raise ValueError("too many expanded claim premises")
+        result[r["id"]] = [spec["nodes"][key] for key in leaves]
+    return result
 
 
 def _validated(spec):
@@ -394,6 +423,9 @@ def _review_rows(rows):
 
 def evaluate(snaps, report, spec):
     """Called only with a verified snapshot comparison or a replayed workspace."""
+    from . import claim_v3
+    if spec["format"] == claim_v3.FORMAT:
+        return claim_v3.evaluate(snaps, report, spec)
     comparison = _Comparison(snaps, report)
     rows = [comparison.evaluate(c, i) for i, c in enumerate(spec["claims"], 1)]
     files, receipts = {}, {}
@@ -408,7 +440,7 @@ def evaluate(snaps, report, spec):
     counts = Counter(row["status"] for row in rows)
     result = {
         "format": "biomount.claim-evaluation.v1", "rules_sha256": execution.digest(spec),
-        "software_sha256": execution.implementation().software_sha256,
+        "software_sha256": execution.claim_kernel().software_sha256, "semantics": execution.CLAIM_SEMANTICS,
         "snapshots": {side: snap.id for side, snap in snaps.items()}, "drift_id": report["drift_id"],
         "contains_sample_data": report["contains_sample_data"], "redacted": comparison.private,
         "read_sets_sha256": receipts, "review_sha256": digest(files["review.tsv"]),
@@ -463,15 +495,9 @@ def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, re
         from . import claim_v3
         if require_v3 and rules.stat().st_size > claim_v3.MAX_BYTES:
             raise ValueError("claim graph exceeds 4 MiB")
-        raw = rules.read_bytes()
-        spec = _decode(raw)
-        if require_v3 or (isinstance(spec, dict) and spec.get("format") == claim_v3.FORMAT):
-            if len(raw) > claim_v3.MAX_BYTES:
-                raise ValueError("claim graph exceeds 4 MiB")
-            evaluator = claim_v3.evaluate
-        else:
-            _validated(spec)
-            evaluator = evaluate
+        spec = read_rules(rules.read_bytes())
+        if require_v3 and spec["format"] != claim_v3.FORMAT:
+            raise ValueError("expected a claim graph")
         if workspace:
             view = Workspace(workspace)
             report = view.verify(replay=True)
@@ -479,7 +505,7 @@ def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, re
         else:
             snaps = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
             report = drift.compare(**snaps)
-        result, files = evaluator(snaps, report, spec)
+        result, files = evaluate(snaps, report, spec)
         if expect is not None and result["evaluation_id"] != expect:
             raise ValueError("claim evaluation differs from expected digest")
         publish(files, out, verify)

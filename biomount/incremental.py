@@ -1,4 +1,4 @@
-"""Preview claim changes with a local Rust engine. Only Python replay can issue evidence proofs."""
+"""Preview flat rules with Rust or propagate graph changes locally. Only full replay issues evidence proofs."""
 
 import argparse
 from collections import Counter
@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import advisory_store, claims, drift, execution, policy
+from . import advisory_store, claim_fields, claim_v3, claims, drift, execution, policy
 from .projects import json_bytes
 from .recheck import _atomic, _safe_output
 from .snapshots import Snapshot, digest
@@ -132,8 +132,82 @@ def _check(spec, baseline, current, rules, patch, changed, initial, states):
     return summary["evaluation_id"]
 
 
+def _graph_preview(spec, args):
+    """Read every fresh input. Propagate only changed leaves through the shared graph."""
+    if args.engine:
+        raise ValueError("graph preview uses Python. Omit the flat-rule --engine")
+    plan = claim_v3._plan(spec)
+    baseline = Snapshot(args.baseline)
+    previous, values, results = {}, {}, []
+    private = False
+    for path in [None, *args.current]:
+        current = Snapshot(path) if path else baseline
+        snaps = {"baseline": baseline, "current": current}
+        comparison = drift.compare(**snaps)
+        reader = claim_fields.Comparison(snaps, comparison)
+        private |= reader.private
+        required = {s: {} for s in snaps}
+        changes, dirty = 0, set()
+        for key, (op, children) in plan.items():
+            if op == "predicate":
+                term = spec["nodes"][key]
+                fact = reader.observation(term, key)
+                gap = bool(fact.get("reason"))
+                if not gap:
+                    for side in snaps:
+                        required[side][key] = claim_v3._receipts(fact[side])
+                state = fact.get("reason") if gap else tuple(fact[s]["actual"] for s in snaps)
+                if previous.get(key) == state:
+                    continue
+                previous[key] = state
+                changes += 1
+                values[key] = ((None, None, True) if gap else
+                               (*[claim_fields.truth(term, v) for v in state], False))
+            else:
+                if dirty.isdisjoint(children):
+                    continue
+                values[key] = (claim_v3.kleene(op, [values[c][0] for c in children]),
+                               claim_v3.kleene(op, [values[c][1] for c in children]),
+                               any(values[c][2] for c in children))
+            dirty.add(key)
+        for side, reads in reader.reads.items():
+            reads.finish(required[side])
+        if not path:
+            continue
+        categories, affected = [], []
+        for ordinal, rule in enumerate(spec["claims"]):
+            before, after, gap = values[rule["root"]]
+            status = ("undetermined" if gap else "baseline_false" if not before else
+                      "still_holds" if after else "now_false")
+            categories.append(status)
+            if rule["root"] in dirty:
+                affected.append({"id": ordinal, "prediction": status})
+        counts = Counter(categories)
+        entry = {"snapshot": current.id, "changed_observations": changes, "rechecked": len(affected),
+                 "predictions": {k: counts[k] for k in claims.STATUSES}, "affected": affected}
+        if args.check_full:
+            summary, files = claims.evaluate(snaps, comparison, spec)
+            if [r["status"] for r in json.loads(files["claims.json"])["claims"]] != categories:
+                raise ValueError("graph preview differs from full replay")
+            entry["checked_evaluation_id"] = summary["evaluation_id"]
+        results.append(entry)
+    # The most restrictive input governs labels across the entire history.
+    for entry in results:
+        for item in entry["affected"]:
+            i = item["id"]
+            item["id"] = f"claim-{i+1}" if private else spec["claims"][i]["id"]
+    return {"format": FORMAT, "preview_only": True, "redacted": private, "baseline": baseline.id,
+            "rules_sha256": execution.digest(spec), "engine": "python-graph",
+            "engine_sha256": execution.claim_kernel().software_sha256, "rules": len(spec["claims"]),
+            "observations": len(previous), "batches": results}
+
+
 def _preview(args):
-    spec = claims.parse(args.rules.read_bytes())
+    spec = claims.read_rules(args.rules.read_bytes())
+    if spec["format"] == claim_v3.FORMAT:
+        return _graph_preview(spec, args)
+    if not args.engine:
+        raise ValueError("flat preview requires --engine")
     selectors, rules = _compile(spec)
     baseline = Snapshot(args.baseline)
     snaps = {"baseline": baseline, "current": baseline}
@@ -179,7 +253,7 @@ def command(argv):
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--current", type=Path, required=True, action="append", help="snapshot, repeat in order")
     parser.add_argument("--rules", type=Path, required=True)
-    parser.add_argument("--engine", type=Path, required=True, help="trusted local biomount-claim-engine binary")
+    parser.add_argument("--engine", type=Path, help="trusted local biomount-claim-engine binary for flat rules only")
     parser.add_argument("--check-full", action="store_true", help="compare every result with Python proof replay")
     parser.add_argument("--out", type=Path, help="new private directory for the preview")
     args = parser.parse_args(argv)

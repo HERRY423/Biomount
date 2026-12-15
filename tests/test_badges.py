@@ -231,3 +231,29 @@ def test_subscription_selects_latest_no_stale_fallback(tmp_path, case, capsys):
     (tmp_path / "old/badge.svg").write_bytes(b"changed")
     assert main([*args, "--out", str(tmp_path / "aborted")]) == 2
     assert not (tmp_path / "aborted").exists()
+
+
+def test_graph_badge_recomputes_anonymous_logic_without_disclosing_ids(tmp_path, case, capsys):
+    from biomount import claim_v3
+    issue, verify, evidence, _, _ = case
+    path = tmp_path / "rules.json"
+    graph = claim_v3.migrate(path.read_bytes())
+    first, last = [r["root"] for r in graph["claims"]]
+    graph["nodes"]["private-inverse"] = {"not": last}
+    graph["nodes"]["private-either"] = {"any": [first, "private-inverse"]}
+    graph["claims"][0]["root"] = "private-either"
+    path.write_bytes(json_bytes(graph))
+    assert main(issue("badge")) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "now_false"
+    assert main([*verify, *evidence()]) == 0
+    raw = (tmp_path / "badge/badge.json").read_bytes()
+    assert b"private-" not in raw and CLAIM.encode() not in raw and b"HBB" not in raw
+    doc = json.loads(raw)
+    doc.pop("subject_id")
+    doc.pop("svg_sha256")
+    assert doc["logic"][-1][0] == "any"
+    for step in (["any", 99], ["not", 0, 1], ["all", 0], ["any", True], ["any", 0, 0]):
+        with pytest.raises(ValueError):
+            badges._validate({**doc, "logic": doc["logic"][:-1] + [step]})
+    with pytest.raises(ValueError, match="status"):
+        badges._validate({**doc, "status": "baseline_false"})

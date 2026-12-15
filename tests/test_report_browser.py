@@ -173,3 +173,84 @@ def test_html5_pre_preserves_initial_line_breaks(tmp_path, sample, prefix):
     html = (tmp_path / "view.html").read_text()
     assert "<pre><code>" + prefix.replace("\r\n", "\n").replace("\r", "\n") + "Test &amp; &lt;note&gt;" in html
     assert files["report.txt"].startswith(prefix.encode())
+
+
+@pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="OpenSSH unavailable")
+@pytest.mark.parametrize("kind,stem", [("watch", "audit"), ("claim-v3", "claims")])
+def test_standalone_signature_binds_purpose_and_raw_bytes(tmp_path, sample, capsys, kind, stem):
+    from biomount import claim_v3
+
+    key, allowed = tmp_path / "key", tmp_path / "allowed"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", str(key), "-N", ""], check=True)
+    allowed.write_text("analyst " + key.with_suffix(".pub").read_text())
+    folder = tmp_path / "source"
+    if kind == "watch":
+        assert main(["watch", "--demo", "--out", str(folder)]) == 0
+    else:
+        compiler, _ = sample
+        _, files = claim_v3.evaluate(compiler.snapshots, compiler.comparison, claim_v3.migrate(RULES.read_bytes()))
+        claims.publish(files, folder, None)
+    capsys.readouterr()
+    page = tmp_path / "signed.html"
+    assert build(folder, page, "--identity", "analyst", "--key", str(key)) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["source"] == kind and result["signature"] == "created"
+    assert "PRIVATE KEY" not in page.read_text()
+    archive = json.loads(re.search('<div hidden id="archive">(.*?)</div>', page.read_text())[1])
+    sig = folder / (stem + ".sig")
+    assert not sig.exists()
+    sig.write_bytes(base64.b64decode(archive["files"][sig.name]))
+    trust = ["--identity", "analyst", "--allowed-signers", str(allowed)]
+    assert build(folder, tmp_path / "verified.html", *trust) == 0
+    assert json.loads(capsys.readouterr().out)["signature"] == "verified"
+    raw = (folder / (stem + ".json")).read_bytes()
+    for purpose, data in (("report", raw), (kind, raw + b" ")):
+        sig.write_bytes(claim_signing.sign(purpose, data, "analyst", key))
+        assert build(folder, tmp_path / "bad.html", *trust) == 2
+    assert build(folder, tmp_path / "replace.html", "--identity", "analyst", "--key", str(key)) == 2
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_complete_report_scope_and_changed_bindings(tmp_path, sample, nested):
+    from biomount import claim_v3
+
+    compiler, args = sample
+    if nested:
+        graph = tmp_path / "v3.json"
+        graph.write_bytes(json_bytes(claim_v3.migrate(RULES.read_bytes())))
+        args[1] = str(graph)
+        compiler = report.ReportCompiler(graph, baseline=args[3], current=args[5])
+    text = compiler.anchored_table() + "{{bio:app-review-and-frequency#1:clinvar.review_status:pmid:1671712}}"
+    info, files = compiler.render(text)
+    folder = tmp_path / "bundle"
+    claims.publish(files, folder, None)
+    assert build(folder, tmp_path / "auto.html", *args) == 0
+    assert build(folder, tmp_path / "offline.html") == 0
+    html = (tmp_path / "offline.html").read_text()
+    assert "Complete declared scope" in html and ("Operator · all" in html) == nested
+    for mutate in (lambda x: x["coverage"].clear(), lambda x: x["bindings"].pop(),
+                   lambda x: x["bindings"][0].update(rendered="invented"),
+                   lambda x: x["bindings"][1]["evidence"]["current"].clear(),
+                   lambda x: x["bindings"][-1]["association"].clear()):
+        edited = json.loads(files["proof.json"])
+        mutate(edited)
+        del edited["report_id"]
+        edited["report_id"] = execution.digest(edited)
+        (folder / "proof.json").write_bytes(json_bytes(edited))
+        assert build(folder, tmp_path / "bad.html") == 2
+
+
+def test_paged_review_bounds_the_initial_dom(tmp_path):
+    folder = tmp_path / "source"
+    assert main(["watch", "--demo", "--out", str(folder)]) == 0
+    path, page = folder / "audit.json", tmp_path / "many.html"
+    doc = json.loads(path.read_bytes())
+    doc.pop("audit_id")
+    doc["findings"] *= 1000
+    doc["summary"]["matches"] *= 1000
+    doc["audit_id"] = execution.digest(doc)
+    path.write_bytes(json_bytes(doc))
+    assert build(folder, page) == 0
+    html = page.read_text()
+    assert 'id="pager"' in html and "replaceChildren" in html
+    assert "<article" not in html and "innerHTML" not in html

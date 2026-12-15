@@ -32,4 +32,4 @@ packages = ["biomount", "biomount.local"]
 include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
-biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "data/citations/*.xml.gz", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]

@@ -13,13 +13,15 @@ import re
 import stat
 import sys
 
-from . import claim_signing, claims, execution, policy, readset, report
+from . import claim_signing, claim_v3, claims, execution, policy, readset, report
 from .projects import json_bytes
 from .recheck import _private_output
 from .workspace import SIDES, Workspace
 
-LIMIT = 16 << 20
-MAX_ITEMS = 2000
+LIMIT = 128 << 20
+MAX_ITEMS = 100_000
+INLINE = 200
+GRAPH = set(claims.GRAPH_FILES)
 CORE = {*claims.FILES, "template.txt", "report.txt", "report.html"}
 PAPERS = {s + ".papers.json" for s in SIDES}
 
@@ -71,15 +73,16 @@ def _load(folder):
             names.add(entry.name)
             _require(len(names) <= 16)
     if "audit.json" in names:
-        _require("proof.json" not in names)
-        return {"audit.json": _read(folder / "audit.json", LIMIT)}
-    if "proof.json" not in names:
-        _require(names == {"claims.json", "dependencies.json", "baseline.reads.json", "current.reads.json"})
+        _require(not names.intersection({"proof.json", "proof.sig", "claims.json", "claims.sig"}))
+        names &= {"audit.json", "audit.sig"}
+    elif "proof.json" not in names:
+        _require(GRAPH <= names <= GRAPH | {"claims.sig"})
     else:
-        _require(CORE | {"proof.json"} <= names <= CORE | PAPERS | {"proof.json", "proof.sig"})
+        core = CORE if "dependencies.json" not in names else (CORE - {"review.tsv"}) | GRAPH
+        _require(core | {"proof.json"} <= names <= core | PAPERS | {"proof.json", "proof.sig"})
     files, left = {}, LIMIT
     for name in sorted(names):
-        files[name] = _read(folder / name, min(left, 65536) if name == "proof.sig" else left)
+        files[name] = _read(folder / name, min(left, 65536) if name.endswith(".sig") else left)
         left -= len(files[name])
     return files
 
@@ -98,9 +101,7 @@ def _audit(doc):
     return rows
 
 
-def _check_claims(proof, files):
-    doc = _json(files["claims.json"])
-    _id(doc, "evaluation_id")
+def _check_claims(proof, files, doc):
     _require(doc["format"] == "biomount.claim-evaluation.v1" and doc["redacted"] is False
              and doc["contains_sample_data"] is False and doc["evaluation_id"] == proof["evaluation_id"]
              and doc["snapshots"] == proof["snapshots"] and doc["review_sha256"] == proof["files"]["review.tsv"])
@@ -126,6 +127,10 @@ def _check_claims(proof, files):
             for side in SIDES:
                 obs = term[side]
                 _require(claims.OPS[term["op"]](obs["actual"], term["value"]) is obs["pass"])
+                selection = receipts[side]["reads"][obs["receipt"]]["selection"]
+                raw = json_bytes(obs["actual"])
+                _require(selection["payload_sha256"] == sha256(raw).hexdigest()
+                         and selection["byte_range"] == [0, len(raw)] and selection["selection_size"] == len(raw))
                 for key in claims.receipt_keys(obs):
                     item = receipts[side]["reads"][key]
                     _require(key in receipts[side]["citations"][row["id"]] and 0 < item["delivered"] <= item["fetched"])
@@ -140,8 +145,8 @@ def _check_claims(proof, files):
     counts = Counter(r["status"] for r in rows)
     _require(doc["summary"] == {k: counts[k] for k in claims.STATUSES})
     bindings = proof["bindings"]
-    _require(0 < len(bindings) <= 512 and {b["claim"] for b in bindings if "claim" in b} == set(by_name))
-    return doc, receipts
+    _require(0 < len(bindings) <= 8192 and {b["claim"] for b in bindings if "claim" in b} == set(by_name))
+    return receipts
 
 
 def _bundle(args, files, proof):
@@ -158,37 +163,81 @@ def _bundle(args, files, proof):
         claim_signing.verify("report", files["proof.json"], args.identity, args.allowed_signers, files["proof.sig"])
     if args.rules:
         _read(args.rules, 4 << 20)
-        compiler = report.ReportCompiler(args.rules, baseline=args.baseline, current=args.current,
+        compiler = report.ReportCompiler(args.rules, baseline=args.baseline, current=args.current, citations=args.citations,
                                          workspace=Workspace(args.workspace) if args.workspace else None)
         text = (compiler.anchored_table() if v2 else compiler.table()) if args.table else (_read(args.template, report.LIMIT)
                                                    if args.template else files["template.txt"]).decode()
         _, regenerated = compiler.render(text, signer=proof["signer"], **({"anchored": True} if v2 else {}))
         _require(regenerated == {k: v for k, v in files.items() if k != "proof.sig"})
-    return _check_claims(proof, files)
+    doc = _json(files["claims.json"])
+    _id(doc, "evaluation_id")
+    _require(doc["evaluation_id"] == proof["evaluation_id"] and doc["snapshots"] == proof["snapshots"])
+    if "dependencies.json" in files:
+        _require(v2)
+        batches = claim_v3.verify(doc, {k: files[k] for k in GRAPH})
+        rows = claim_v3.presentation(doc)
+    else:
+        batches = _check_claims(proof, files, doc)
+        rows = doc["claims"]
+    if v2:
+        _strict(proof, files, doc, rows, batches)
+    else:
+        _require(0 < len(proof["bindings"]) <= 512)
+    return doc, batches
+
+
+def _strict(proof, files, doc, items, batches):
+    # Reconstruct selectors from evaluated facts, never from template bindings.
+    rows = {r["id"]: r for r in items}
+    rules = {name: {"id": name, "all": [{k: v for k, v in t.items() if k not in (*SIDES, "drift_item", "node")}
+              for t in row["premises"]]} for name, row in rows.items()}
+    if "dependencies.json" not in files:
+        spec = {"format": claims.FORMAT, "claims": list(rules.values())}
+        _require(execution.digest(spec) == doc["rules_sha256"])
+    _require(proof["rules_sha256"] == doc["rules_sha256"] and proof["coverage"] == report._coverage(rules, rows))
+    text, bindings = files["template.txt"].decode(), proof["bindings"]
+    _require(len(files["template.txt"]) <= report.LIMIT)
+    assembly = bindings[0]["assembly"]
+    tokens, prose = report._anchored_slots(text, rules, assembly)
+    _require(len(tokens) == len(bindings))
+    papers = {s: _json(files[s + ".papers.json"]) for s in SIDES if s + ".papers.json" in files}
+    for t, b in zip(tokens, bindings):
+        name, i = t["claim"], int(t["index"])
+        pred = rules[name]["all"][i-1]
+        premise = rows[name]["premises"][i-1]
+        _require(b["slot"] == t[0] and b["offset"] == t.start() and b["claim_id"] == b["claim"] == name
+                 and b["premise"] == i and b["field"] == pred["field"] and b["predicate"] == pred
+                 and b["predicate_sha256"] == execution.digest(pred) and b["assembly"] == assembly
+                 and b["status"] == rows[name]["status"] != "undetermined")
+        for side in SIDES:
+            keys = sorted(claim_v3._receipts(premise[side]))
+            _require(keys == b["receipts"][side] and b["evidence"][side] == report._evidence(
+                batches[side], name, keys, doc["snapshots"][side], t.start()))
+            _require(all(d.get("assembly", assembly) == assembly for d in b["evidence"][side]))
+        if t["pmid"]:
+            _require(b["paper"] == t["pmid"] and b["rendered"] == "PMID:" + t["pmid"])
+            for side in SIDES:
+                link = b["association"][side]
+                _require(link.get("pmid", link.get("paper")) == b["paper"])
+                receipt = b["paper_receipts"][side]
+                _require(sha256(json_bytes(papers[side]["reads"][receipt]["selection"])).hexdigest() == receipt)
+                _require(report._evidence(papers[side], name, [receipt], doc["snapshots"][side],
+                                          t.start()) == b["paper_evidence"][side])
+        else:
+            _require(b["rendered"] == report._value(premise, t["kind"] or t["part"], t["fmt"], t.start()))
+            if t["kind"]:
+                _require(b["kind"] == t["kind"] and b["values"] == {s: premise[s]["actual"] for s in SIDES})
+            else:
+                value = premise[t["part"]]
+                _require(b["side"] == t["part"] and b["passed"] is value["pass"] and
+                         b["actual"] == value["actual"] and b["format"] == (t["fmt"] or "raw"))
+    rendered = report._render_text(text, bindings, prose)
+    _require(rendered.encode() == files["report.txt"] and
+             report._page(rendered, bindings, rows, files, doc, report.ANCHORED_NOTICE) == files["report.html"])
 
 
 def _graph(args, files, doc):
-    from . import claim_v3, claim_fields
-
-    _require(not (args.table or args.template or args.identity) and doc["format"] == "biomount.claim-evaluation.v3"
-             and doc["redacted"] is False and doc["contains_sample_data"] is False
-             and doc["files_sha256"] == {k: sha256(v).hexdigest() for k, v in files.items() if k != "claims.json"})
-    nodes, rows = doc["proof_tree"], doc["claims"]
-    _require(len(rows) <= MAX_ITEMS)
-    # Reconstruct the published public predicates and require the same acyclic rules.
-    rules = {"format": claim_v3.FORMAT, "nodes": {},
-             "claims": [{"id": r["id"], "root": r["root"]} for r in rows]}
-    for k, node in nodes.items():
-        op, refs = node["operator"], node["children"]
-        _require(op in ("predicate", "all", "any", "not") and isinstance(refs, list))
-        if op == "predicate":
-            _require(not refs)
-            rules["nodes"][k] = node["selector"]
-        else:
-            _require(op != "not" or len(refs) == 1)
-            rules["nodes"][k] = {op: refs[0] if op == "not" else refs}
-    _require(execution.digest(rules) == doc["rules_sha256"])
-    plan = claim_v3._plan(rules)
+    _require(not (args.table or args.template or args.citations))
     if args.rules:
         spec = claim_v3.parse(_read(args.rules, claim_v3.MAX_BYTES))
         if args.workspace:
@@ -201,58 +250,7 @@ def _graph(args, files, doc):
         _, reproduced = claim_v3.evaluate(snaps, comparison, spec)
         _require(files == reproduced)
 
-    batches = {s: _json(files[s + ".reads.json"]) for s in SIDES}
-    witnesses = {s: {} for s in SIDES}
-    for side in SIDES:
-        batch = batches[side]
-        _require(batch["format"] == readset.FORMAT and batch["snapshot_id"] == doc["snapshots"][side]
-                 and batch["contains_sample_data"] is False)
-        _require(set(batch["citations"]) == {row["id"] for row in rows if row["machine_grounded"]})
-        for key, item in batch["reads"].items():
-            _require(sha256(json_bytes(item["selection"])).hexdigest() == key
-                     and type(item["delivered"]) is int and type(item["fetched"]) is int
-                     and 0 <= item["delivered"] <= item["fetched"])
-        for key, (op, refs) in plan.items():
-            node = nodes[key]
-            if op == "predicate":
-                if node.get("reason"):
-                    outcome = None
-                else:
-                    observation = node[side]
-                    receipt = batch["reads"][observation["receipt"]]
-                    selection = receipt["selection"]
-                    raw = json_bytes(observation["actual"])
-                    _require(receipt["delivered"] > 0 and selection["byte_range"] == [0, len(raw)]
-                             and selection["selection_size"] == len(raw)
-                             and selection["payload_sha256"] == sha256(raw).hexdigest())
-                    outcome = claim_fields.truth(node["selector"], observation["actual"])
-            else:
-                values = [nodes[r]["logical"][side] for r in refs]
-                outcome = claim_v3.kleene(op, values)
-                short = (op == "all" and outcome is False) or (op == "any" and outcome is True)
-                witnesses[side][key] = [refs[values.index(outcome)]] if short else refs
-            _require(node["logical"][side] is outcome)
-    expanded = 0
-    for row in rows:
-        root = row["root"]
-        leaves = claim_v3._closure(root, plan)
-        expanded += len(leaves)
-        _require(expanded <= MAX_ITEMS)
-        gaps = [k for k in leaves if nodes[k].get("reason")]
-        before, after = (nodes[root]["logical"][s] for s in SIDES)
-        status = "undetermined" if gaps else "baseline_false" if not before else "still_holds" if after else "now_false"
-        _require(row["status"] == status and row["unresolved"] == gaps and row["machine_grounded"] is (not gaps)
-                 and row["human_endorsed"] is False and row["logical"] == nodes[root]["logical"])
-        for side in SIDES:
-            _require(row["witness"][side] == claim_v3._closure(root, plan, witnesses[side]))
-            if not gaps:
-                keys = {v for k in leaves for v in claim_v3._receipts(nodes[k][side])}
-                batch = batches[side]
-                _require(sorted(keys) == batch["citations"][row["id"]] and
-                         all(batch["reads"][k]["delivered"] > 0 for k in keys))
-    counts = Counter(r["status"] for r in rows)
-    _require(doc["summary"] == {k: counts[k] for k in claims.STATUSES})
-    return batches
+    return claim_v3.verify(doc, files)
 
 
 class _Fragments(list):
@@ -367,9 +365,20 @@ def _view(info, doc, result, files, receipts):
                   "Review any interpretation separately.")
         refs = {**info["snapshots"], "Evaluation": doc["evaluation_id"], "Rules": doc["rules_sha256"],
                 "Scope": info["scope"], "Signer": info["signer"], **info["files"]}
-        rows = (_claim(r, receipts) for r in doc["claims"])
+        rows = ((_graph_row(r, doc["proof_tree"], receipts) if "proof_tree" in doc else _claim(r, receipts))
+                for r in doc["claims"])
+        if "coverage" in info:
+            refs["Complete declared scope"] = len(info["coverage"])
+        elif "omitted_rules" in info:
+            scope += f' Legacy template. Omitted rules: {info["omitted_rules"]}.'
+        if PAPERS & files.keys() and not result["replayed"]:
+            scope += " Paper links require source replay."
     headline = {"watch": "Advisory review", "claim-v3": "Claim graph", "report": "Evidence review"}[result["source"]]
     items, states, budget = [], Counter(), 0
+    paged = result["items"] > INLINE
+    if paged:
+        states.update(r["state"] if watch else r["status"] for r in doc["findings" if watch else "claims"])
+        rows = ()
     for i, (title, status, body) in enumerate(rows, 1):
         budget += len(body)
         _require(budget <= LIMIT)
@@ -387,14 +396,17 @@ def _view(info, doc, result, files, receipts):
                               ''.join(_fields(b) for b in info["bindings"]) + '</details>')
     pin = "External ID matched" if result["pinned"] else "No external ID supplied"
     signature = {"verified": "OpenSSH verified at build", "unchecked": "Signature supplied · unchecked",
-                 "unsigned": "No artifact signature"}[result["signature"]]
+                 "created": "Signed locally · check the public key", "unsigned": "No artifact signature"}[result["signature"]]
+    pager = ('<div id="pager"><button type="button" id="prev">Previous</button> '
+             '<button type="button" id="next">Next</button> '
+             '<small>Printing includes the displayed page only</small></div>') if paged else ''
     return f'''<h1>{headline}</h1><div class="metrics">{figures}</div>
 <p>{scope}</p><details><summary>Provenance · {pin} · {signature}</summary>
 {_fields({"Source ID": result["id"], **refs})}</details>{text}
 <nav><input id="query" type="search" aria-label="Search evidence" placeholder="Search fields, values or receipts">
 <select id="status" aria-label="Result filter"><option value="">All results</option>{options}</select>
 <button id="expand" type="button">Expand proofs</button></nav>
-<div id="matches" role="status"></div><div id="cards">{''.join(items)}</div>'''
+<div id="matches" role="status"></div>{pager}<div id="cards">{''.join(items)}</div>'''
 
 
 CSS = """
@@ -419,7 +431,7 @@ dl{display:grid;grid-template-columns:26% auto;gap:.4rem 1rem}dt{font-weight:bol
 nav,header,.trust{display:flex;align-items:center;gap:.85rem;flex-wrap:wrap}
 nav{margin:1.8rem 0 .5rem}input,select,button{min-width:0;max-width:100%;font:inherit;padding:.57rem .8rem;
 background:white;border:1px solid #a4beb8;border-radius:7px;color:inherit}
-input{flex:1 1 14rem}button{background:#174f4a;color:white;cursor:pointer}
+input{flex:1 1 14rem}button{background:#174f4a;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}#pager{margin-top:.6rem}
 article{background:#fff;border:1px solid #d4dfda;border-radius:12px;margin:1rem 0;padding:1.25rem}
 header{padding-bottom:.85rem;border-bottom:1px solid #dce6df}section{margin-top:1rem}
 .pair{grid-template-columns:1fr 1fr;gap:1rem;margin:.75rem 0}
@@ -440,12 +452,93 @@ JS = r"""
 const $ = id => document.getElementById(id);
 const encode = s => new TextEncoder().encode(s);
 const decode = b => new TextDecoder('utf-8',{fatal:true}).decode(b);
-const unpack = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function unpack(s){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s);
+  const raw=atob(s), out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+  return out;
+}
 const hash = async b => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),
                                    x=>x.toString(16).padStart(2,'0')).join('');
 function check(ok){if(!ok)throw Error('invalid evidence')}
 const cards = [...document.querySelectorAll('article')];
 const texts = cards.map(x=>x.textContent.toLowerCase());
+// Large lists are constructed from verified source data, in bounded windows.
+// No raw evidence is interpreted as markup.
+function el(kind,text,style){
+  const x=document.createElement(kind);
+  if(text!==undefined)x.textContent=text;
+  if(style)x.className=style;
+  return x;
+}
+function pages(sourceDoc){
+  const watch=!!sourceDoc.findings, report=!!sourceDoc.report_id || !!sourceDoc.bindings;
+  const doc=report?JSON.parse(decode(file('claims.json'))):sourceDoc;
+  const data=watch?doc.findings:doc.claims, batch={}, size=50;
+  if(!watch)for(const s of ['baseline','current'])batch[s]=JSON.parse(decode(file(s+'.reads.json'))).reads;
+  const states=data.map(r=>r.state || r.status), labels=data.map(r=>JSON.stringify(r).toLowerCase());
+  const details=(p,label,data)=>{
+    const d=el('details');
+    d.append(el('summary',label),el('pre',JSON.stringify(data,null,2)));
+    p.append(d);
+  };
+  function render(i){
+    const row=data[i], a=el('article'), h=el('header'), state=states[i];
+    h.append(el('small',i+1),el('h2',row.field || row.id),
+             el('b',state.replaceAll('_',' '),['still_holds','match'].includes(state)?'ok':'warn'));
+    a.append(h);
+    if(watch){
+      const pair=el('div',undefined,'pair');
+      for(const [field,label] of [['before','Old'],['after','New']]){
+        const side=el('div'),v=row[field];
+        side.append(el('small',label),el('strong',v==null?'Unavailable':typeof v==='string'?v:JSON.stringify(v)));
+        pair.append(side);
+      }
+      a.append(pair);
+      details(a,'Finding · '+row.reason,row);
+    }else{
+      details(a,'Claim and witnesses',row);
+      const seen=new Set(), stack=row.root?[row.root]:[], terms=row.premises?[...row.premises]:[];
+      while(stack.length){
+        const id=stack.pop();
+        if(seen.has(id))continue;
+        seen.add(id);
+        const node=doc.proof_tree[id];
+        stack.push(...node.children);
+        terms.push({id,...node});
+      }
+      for(const term of terms){
+        const receipts={};
+        for(const s of ['baseline','current']){
+          receipts[s]=Object.fromEntries(Object.entries(term[s]||{}).filter(([k])=>k==='receipt'||k.endsWith('_receipt'))
+            .map(([,ref])=>[ref,batch[s][ref].selection]));
+        }
+        details(a,term.field||term.selector?.field||term.operator,{term,receipts});
+      }
+    }
+    return a;
+  }
+  let matches=[],page=0;
+  function show(){
+    const start=page*size,end=Math.min(start+size,matches.length);
+    $('cards').replaceChildren(...matches.slice(start,end).map(render));
+    $('expand').textContent='Expand proofs';
+    $('matches').textContent=(end?start+1:0)+'–'+end+' of '+matches.length+' matching · '+data.length+' total';
+    $('prev').disabled=!start;
+    $('next').disabled=end===matches.length;
+  }
+  function find(){
+    const term=$('query').value.trim().toLowerCase(), status=$('status').value;
+    matches=[];
+    for(let i=0;i<data.length;i++)if((!status||states[i]===status)&&labels[i].includes(term))matches.push(i);
+    page=0;
+    show();
+  }
+  $('query').oninput=$('status').onchange=find;
+  $('prev').onclick=()=>{if(page){page--;show()}};
+  $('next').onclick=()=>{if((page+1)*size<matches.length){page++;show()}};
+  find();
+}
 function filter(){
   const term=$('query').value.trim().toLowerCase(), status=$('status').value;
   let n=0;
@@ -487,14 +580,14 @@ async function integrity(){
   return signed;
 }
 const verified=integrity();
-verified.then(()=>{
+verified.then(signed=>{
+  if($('pager'))pages(signed);else filter();
   $('check').textContent='Embedded hashes match';
   $('check').className='ok';
-  filter();
-},()=>{
+}).catch(()=>{
   $('check').textContent='Integrity check failed or unavailable';
   $('check').className='warn';
-  filter();
+  if(!$('pager'))filter();
 });
 """
 
@@ -515,12 +608,15 @@ $('verify').onclick=async()=>{
   const output=$('outcome');
   output.textContent='Checking…';
   try{
-    const meta=await verified, name='biomount-claim-report-v1';
+    const meta=await verified;
+    const watch=Object.hasOwn(source.files,'audit.json'), report=Object.hasOwn(source.files,'proof.json');
+    const purpose=watch?'watch':report?'report':'claim-v3', stem=watch?'audit':report?'proof':'claims';
+    const name='biomount-claim-'+purpose+'-v1';
     const identity=$('principal').value.trim();
-    check(identity===meta.signer && /^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$/.test(identity));
+    check((!report || identity===meta.signer) && /^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$/.test(identity));
     const [algorithm,encoded]=$('key').value.trim().split(/\s+/);
     check(algorithm==='ssh-ed25519');
-    const text=decode(file('proof.sig'));
+    const text=decode(file(stem+'.sig'));
     const block=/^-----BEGIN SSH SIGNATURE-----\n([A-Za-z0-9+/=\n]+)-----END SSH SIGNATURE-----\n$/.exec(text);
     const r=reader(unpack(block[1]));
     check(decode(r.take(6))==='SSHSIG' && r.number()===1);
@@ -532,12 +628,12 @@ $('verify').onclick=async()=>{
     const sig=reader(r.field());r.done();
     check(decode(sig.field())===algorithm);
     const signature=sig.field();sig.done();check(signature.length===64);
-    const subject=JSON.stringify({identity,namespace:name,sha256:await hash(file('proof.json'))},null,2)+'\n';
+    const subject=JSON.stringify({identity,namespace:name,sha256:await hash(file(stem+'.json'))},null,2)+'\n';
     const digest=await crypto.subtle.digest(algo==='sha512'?'SHA-512':'SHA-256',encode(subject));
     const payload=await new Blob([encode('SSHSIG'),...field(ns),...field(empty),...field(hashName),...field(new Uint8Array(digest))]).arrayBuffer();
     const key=await crypto.subtle.importKey('raw',raw,'Ed25519',false,['verify']);
     check(await crypto.subtle.verify('Ed25519',key,signature,payload));
-    output.textContent='Proof signature matches the supplied public key and identity.';
+    output.textContent='Source signature matches the supplied public key and identity. Verify the HTML file separately.';
     output.className='ok';
   }catch{
     output.textContent='Signature failed or Ed25519 unavailable. Check with OpenSSH.';
@@ -568,7 +664,7 @@ def _page(view, files, preimage, ident):
     archive = {"id": ident, "preimage": _b64(preimage), "files": {k: _b64(v) for k, v in files.items()},
                "view": sha256("".join(visible.data).encode()).hexdigest()}
     js, trust = JS, ""
-    if "proof.sig" in files:
+    if any(k.endswith(".sig") for k in files):
         js += SIGN_JS
         trust = """<details><summary>Check the Ed25519 signature locally</summary>
 <p>Supply the expected signer and their public key from a trusted source. Never paste a private key.</p>
@@ -590,28 +686,41 @@ The browser checks embedded hashes. Authorship requires a separate signature che
 
 
 def _build(args):
-    _require(bool(args.identity) == bool(args.allowed_signers) and bool(args.rules) == bool(args.workspace or args.baseline)
-             and bool(args.baseline) == bool(args.current) and (args.rules or not (args.table or args.template)))
+    _require(bool(args.identity) == bool(args.allowed_signers or args.key)
+             and bool(args.rules) == bool(args.workspace or args.baseline)
+             and bool(args.baseline) == bool(args.current)
+             and (args.rules or not (args.table or args.template or args.citations)))
     files = _load(args.directory)
     watch = "audit.json" in files
     graph = not watch and "proof.json" not in files
-    info = _json(files["audit.json" if watch else "claims.json" if graph else "proof.json"])
+    purpose, stem = ("watch", "audit") if watch else ("claim-v3", "claims") if graph else ("report", "proof")
+    body, sig = stem + ".json", stem + ".sig"
+    info = _json(files[body])
     key = "audit_id" if watch else "evaluation_id" if graph else "report_id"
     preimage = _id(info, key)
     _require(args.expect is None or args.expect == info[key])
     if watch:
-        _require(not args.rules and not args.identity)
+        _require(not args.rules)
         doc, receipts, rows = info, {}, _audit(info)
     elif graph:
-        doc, receipts, rows = info, _graph(args, files, info), info["claims"]
+        doc, receipts, rows = info, _graph(args, {k: files[k] for k in GRAPH}, info), info["claims"]
     else:
+        _require(not args.key)
         doc, receipts = _bundle(args, files, info)
         rows = doc["claims"]
-    result = {"format": "biomount.report-browser.v1", "source": "watch" if watch else "claim-v3" if graph else "report",
+    if (watch or graph) and args.allowed_signers:
+        _require(args.directory.resolve() not in args.allowed_signers.resolve().parents)
+        _read(args.allowed_signers, 1 << 20)
+        claim_signing.verify(purpose, files[body], args.identity, args.allowed_signers, files[sig])
+    if args.key:
+        _require(sig not in files and args.directory.resolve() not in args.key.resolve().parents)
+        files[sig] = claim_signing.sign(purpose, files[body], args.identity, args.key)
+    result = {"format": "biomount.report-browser.v1", "source": purpose,
               "id": info[key], "items": len(rows), "pinned": args.expect is not None, "replayed": bool(args.rules),
-              "signature": "verified" if args.allowed_signers else "unchecked" if "proof.sig" in files else "unsigned"}
+              "signature": "verified" if args.allowed_signers else "created" if args.key else
+                           "unchecked" if sig in files else "unsigned"}
     data = _page(_view(info, doc, result, files, receipts), files, preimage, info[key])
-    _require(len(data) <= 64 << 20)
+    _require(len(data) <= 384 << 20)
     out = args.out
     _require(out.suffix.lower() == ".html" and args.directory.resolve() not in out.resolve().parents)
     _private_output(out)
@@ -628,7 +737,10 @@ def command(argv):
     parser.add_argument("--out", required=True, type=Path, help="new private .html file")
     parser.add_argument("--expect", help="independently pinned report, evaluation or audit ID")
     parser.add_argument("--identity", help="expected OpenSSH signer")
-    parser.add_argument("--allowed-signers", type=Path, help="trusted file outside the report")
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument("--allowed-signers", type=Path, help="trusted file outside the report")
+    signing.add_argument("--key", type=Path, help="embed a signature for a watch audit or standalone graph")
+    parser.add_argument("--citations", type=Path, help="trusted versioned VCV archives for replay")
     parser.add_argument("--rules", type=Path, help="replay using trusted rules and frozen evidence")
     src = parser.add_mutually_exclusive_group()
     src.add_argument("--workspace", type=Path)

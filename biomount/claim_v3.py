@@ -114,6 +114,31 @@ def _closure(root, plan, selected=None):
     return leaves
 
 
+def presentation(doc):
+    """Expand shared leaves only for display. Preserve each evaluated root's truth and status."""
+    nodes = doc["proof_tree"]
+    plan = {k: (v["operator"], v["children"]) for k, v in nodes.items()}
+    result = []
+    count = 0
+    for row in doc["claims"]:
+        leaves = _closure(row["root"], plan)
+        count += len(leaves)
+        if count > 250000:
+            raise ValueError("too many expanded claim premises")
+        terms = []
+        for key in leaves:
+            item = nodes[key]
+            term = {**item["selector"], "node": key}
+            if "reason" in item:
+                term["reason"] = item["reason"]
+            for side in SIDES:
+                term[side] = ({**item[side], "pass": item["logical"][side]} if item[side] else None)
+            terms.append(term)
+        result.append({**row, "premises": terms, "unresolved_premises": [
+            i for i, key in enumerate(leaves, 1) if nodes[key].get("reason")]})
+    return result
+
+
 def _receipts(observation):
     return {v for k, v in observation.items() if k == "receipt" or k.endswith("_receipt")}
 
@@ -201,7 +226,7 @@ def evaluate(snaps, report, spec):
         files[f"{side}.reads.json"] = reads.finish(required[side])
     counts = Counter(r["status"] for r in rows)
     result = {"format": "biomount.claim-evaluation.v3", "rules_sha256": rules,
-              "software_sha256": execution.implementation().software_sha256,
+              "software_sha256": execution.claim_kernel().software_sha256, "semantics": execution.CLAIM_SEMANTICS,
               "snapshots": {s: snap.id for s, snap in snaps.items()}, "drift_id": report["drift_id"],
               "redacted": private, "contains_sample_data": report["contains_sample_data"],
               "files_sha256": {k: digest(v) for k, v in files.items()},
@@ -209,6 +234,100 @@ def evaluate(snaps, report, spec):
     result["evaluation_id"] = execution.digest(result)
     files["claims.json"] = json_bytes(result)
     return {k: result[k] for k in ("evaluation_id", "rules_sha256", "summary")}, files
+
+
+def verify(doc, files):
+    """Verify an unredacted graph, selections and witnesses without a snapshot replay."""
+    from . import readset
+
+    def _require(ok):
+        if not ok:
+            raise ValueError("inconsistent claim graph or receipt")
+
+    def _json(raw):
+        parsed = json.loads(raw)
+        _require(json_bytes(parsed) == raw)
+        return parsed
+
+    _require(set(files) == set(claims.GRAPH_FILES)
+             and files["claims.json"] == json_bytes(doc)
+             and execution.digest({k: v for k, v in doc.items() if k != "evaluation_id"}) == doc["evaluation_id"])
+    _require(doc["format"] == "biomount.claim-evaluation.v3"
+             and doc["redacted"] is False and doc["contains_sample_data"] is False
+             and doc["files_sha256"] == {k: digest(v) for k, v in files.items() if k != "claims.json"})
+    nodes, rows = doc["proof_tree"], doc["claims"]
+    _require(len(rows) <= 250000)
+    # Reconstruct the published public predicates and require the same acyclic rules.
+    rules = {"format": FORMAT, "nodes": {},
+             "claims": [{"id": r["id"], "root": r["root"]} for r in rows]}
+    for k, node in nodes.items():
+        op, refs = node["operator"], node["children"]
+        _require(op in ("predicate", "all", "any", "not") and isinstance(refs, list))
+        if op == "predicate":
+            _require(not refs)
+            rules["nodes"][k] = node["selector"]
+        else:
+            _require(op != "not" or len(refs) == 1)
+            rules["nodes"][k] = {op: refs[0] if op == "not" else refs}
+    _require(execution.digest(rules) == doc["rules_sha256"])
+    plan = _plan(rules)
+    batches = {s: _json(files[s + ".reads.json"]) for s in SIDES}
+    witnesses = {s: {} for s in SIDES}
+    for side in SIDES:
+        batch = batches[side]
+        _require(batch["format"] == readset.FORMAT and batch["snapshot_id"] == doc["snapshots"][side]
+                 and batch["contains_sample_data"] is False)
+        _require(set(batch["citations"]) == {row["id"] for row in rows if row["machine_grounded"]})
+        for key, item in batch["reads"].items():
+            _require(digest(json_bytes(item["selection"])) == key
+                     and type(item["delivered"]) is int and type(item["fetched"]) is int
+                     and 0 <= item["delivered"] <= item["fetched"])
+        for key, (op, refs) in plan.items():
+            node = nodes[key]
+            if op == "predicate":
+                if node.get("reason"):
+                    outcome = None
+                else:
+                    observation = node[side]
+                    receipt = batch["reads"][observation["receipt"]]
+                    selection = receipt["selection"]
+                    raw = json_bytes(observation["actual"])
+                    _require(receipt["delivered"] > 0 and selection["byte_range"] == [0, len(raw)]
+                             and selection["selection_size"] == len(raw)
+                             and selection["payload_sha256"] == digest(raw))
+                    outcome = claim_fields.truth(node["selector"], observation["actual"])
+            else:
+                values = [nodes[r]["logical"][side] for r in refs]
+                outcome = kleene(op, values)
+                short = (op == "all" and outcome is False) or (op == "any" and outcome is True)
+                witnesses[side][key] = [refs[values.index(outcome)]] if short else refs
+            _require(node["logical"][side] is outcome)
+    deps = _json(files["dependencies.json"])
+    _require(deps == claim_index.manifest(doc["snapshots"]["current"], doc["rules_sha256"],
+                                           [(d["id"], d["dependencies"]) for d in deps["claims"]]))
+    _require([d["id"] for d in deps["claims"]] == [row["id"] for row in rows])
+    expanded = 0
+    for row, dep in zip(rows, deps["claims"]):
+        root = row["root"]
+        leaves = _closure(root, plan)
+        _require({nodes[k]["selector"]["record"] for k in leaves} <= set(dep["dependencies"]))
+        expanded += len(leaves)
+        _require(expanded <= 250000)
+        gaps = [k for k in leaves if nodes[k].get("reason")]
+        before, after = (nodes[root]["logical"][s] for s in SIDES)
+        status = "undetermined" if gaps else "baseline_false" if not before else "still_holds" if after else "now_false"
+        _require(row["status"] == status and row["unresolved"] == gaps and row["machine_grounded"] is (not gaps)
+                 and row["human_endorsed"] is False and row["logical"] == nodes[root]["logical"])
+        for side in SIDES:
+            _require(row["witness"][side] == _closure(root, plan, witnesses[side]))
+            if not gaps:
+                keys = {v for k in leaves for v in _receipts(nodes[k][side])}
+                batch = batches[side]
+                _require(sorted(keys) == batch["citations"][row["id"]] and
+                         all(batch["reads"][k]["delivered"] > 0 for k in keys))
+    counts = Counter(r["status"] for r in rows)
+    _require(doc["summary"] == {k: counts[k] for k in claims.STATUSES})
+    return batches
 
 
 def command(argv):

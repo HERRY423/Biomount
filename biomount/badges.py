@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import action_cache, advisory_store, attest, claim_signing, claims, drift, execution, impact, policy, workflow
+from . import action_cache, advisory_store, attest, claim_signing, claim_v3, claims, drift, execution, impact, policy, workflow
 from .projects import json_bytes
 from .recheck import _safe_output
 from .snapshots import Snapshot, digest, safe_path
@@ -110,30 +110,77 @@ def _replay(args, observed, expires):
                 or snap.manifest.get("execution", {}).get("mode") == "private"):
             raise ValueError("public badges reject private, sample-derived and study snapshots")
         action_cache._check_studies(snap, spec)
-    spec = claims.parse(args.rules.read_bytes())
+    spec = claims.read_rules(args.rules.read_bytes())
     selected = [row for row in spec["claims"] if row["id"] == args.claim]
     if len(selected) != 1:
         raise ValueError("select one existing rule")
-    if any(t["record"].startswith("sha256:") for t in selected[0]["all"]):
+    graph = spec["format"] == claim_v3.FORMAT
+    if any(t["record"].startswith("sha256:") for t in claims.predicates(spec)[args.claim]):
         raise ValueError("public badges reject masked records")
     report = drift.compare_verified(**snaps)
-    summary, files = claims.evaluate(snaps, report, {"format": claims.FORMAT, "claims": selected})
+    subset = {"format": spec["format"], "claims": selected}
+    if graph:
+        plan = claim_v3._plan(spec)
+        reach = {selected[0]["root"]}
+        for key in reversed(plan):
+            if key in reach:
+                reach.update(plan[key][1])
+        subset["nodes"] = {key: spec["nodes"][key] for key in reach}
+    summary, files = claims.evaluate(snaps, report, subset)
     result = json.loads(files["claims.json"])
     if result["redacted"] or result["contains_sample_data"]:
         raise ValueError("cannot issue a public badge for restricted evidence")
-    row, = result["claims"]
+    row, = claim_v3.presentation(result) if graph else result["claims"]
     reads = {s: json.loads(files[f"{s}.reads.json"])["reads"] for s in SIDES}
     figure = _figure(args, snaps["baseline"], files["baseline.reads.json"], row["premises"])
+    logic = {}
+    if graph:
+        # Postorder ordinals give verifiers the operators without revealing identifiers.
+        program, positions = [], {}
+        leaves = {t["node"]: i for i, t in enumerate(row["premises"])}
+        for key, (op, children) in claim_v3._plan(subset).items():
+            positions[key] = len(program)
+            program.append([op, leaves[key]] if op == "predicate" else [op, *[positions[k] for k in children]])
+        logic["logic"] = program
     return _render({
-        "format": FORMAT, "snapshots": result["snapshots"], "rule_sha256": execution.digest(selected[0]),
+        "format": FORMAT, "snapshots": result["snapshots"], **logic,
+        "rule_sha256": execution.digest(subset if graph else selected[0]),
         "figure": figure, "evaluation_id": summary["evaluation_id"], "status": row["status"],
         "observed": observed.isoformat(), "expires": expires.isoformat(),
         "premises": [_project(term, reads) for term in row["premises"]],
     })
 
 
+def _graph_status(program, terms):
+    if not isinstance(program, list) or not 1 <= len(program) <= claim_v3.MAX_NODES:
+        raise ValueError("invalid badge graph")
+    used, leaves, values = set(), set(), []
+    for i, step in enumerate(program):
+        if (not isinstance(step, list) or len(step) < 2 or step[0] not in ("predicate", "any", "all", "not")
+                or any(type(n) is not int or n < 0 for n in step[1:])):
+            raise ValueError("invalid badge operation")
+        op, *refs = step
+        if op == "predicate":
+            if len(refs) != 1 or refs[0] >= len(terms) or refs[0] in leaves:
+                raise ValueError("invalid badge leaf")
+            leaves.update(refs)
+            term = terms[refs[0]]
+            values.append([term.get(s, {}).get("pass") for s in SIDES])
+        else:
+            if (op == "not" and len(refs) != 1) or max(refs) >= i or len(set(refs)) != len(refs):
+                raise ValueError("invalid badge branch")
+            used.update(refs)
+            values.append([claim_v3.kleene(op, [values[k][side] for k in refs]) for side in (0, 1)])
+    if used != set(range(len(program)-1)) or len(leaves) != len(terms):
+        raise ValueError("unreachable badge branch")
+    if any("reason" in term for term in terms):
+        return "undetermined"
+    before, after = values[-1]
+    return "baseline_false" if not before else "still_holds" if after else "now_false"
+
+
 def _validate(data):
-    if (not isinstance(data, dict) or set(data) != {"format", "snapshots", "rule_sha256", "figure",
+    if (not isinstance(data, dict) or set(data) - {"logic"} != {"format", "snapshots", "rule_sha256", "figure",
             "evaluation_id", "observed", "expires", "status", "premises"} or data["format"] != FORMAT
             or not isinstance(data["snapshots"], dict) or set(data["snapshots"]) != set(SIDES)
             or not isinstance(data["premises"], list) or not data["premises"]):
@@ -176,6 +223,8 @@ def _validate(data):
             hashes.extend(proof[key] for key in keys)
             if not proof["pass"] and status not in ("undetermined", "baseline_false"):
                 status = "baseline_false" if side == "baseline" else "now_false"
+    if "logic" in data:
+        status = _graph_status(data["logic"], data["premises"])
     if data["status"] != status or not all(isinstance(h, str) and HASH.fullmatch(h) for h in hashes):
         raise ValueError("badge status or digest disagrees with evidence")
 
@@ -245,7 +294,7 @@ def _summary(files, day):
     state = ("future" if day < _day(data["observed"]) else
              "expired" if day >= _day(data["expires"]) else data["status"])
     return {**{k: data[k] for k in ("subject_id", "observed", "expires", "status", "figure")},
-            "failed_premises": [i for i, p in enumerate(data["premises"], 1)
+            ("false_predicates" if "logic" in data else "failed_premises"): [i for i, p in enumerate(data["premises"], 1)
                                 if "current" in p and not p["current"]["pass"]],
             "unresolved_premises": [i for i, p in enumerate(data["premises"], 1) if "reason" in p],
             "badge_id": digest(files["badge.json"]), "state": state}

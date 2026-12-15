@@ -28,7 +28,7 @@ def task(path, spec, allowed, engine):
     hashes = {k: digest(raw) for k, raw in inputs.items()}
     if execution.digest(hashes) not in allowed[spec["id"]][1]:
         raise ValueError("RNA build inputs differ from the approved public controls")
-    impl = execution.implementation()
+    impl = execution.claim_kernel()
     action = {"format": "biomount.claim-action.v1", "operation": "rna.permutation.v1",
               "inputs": hashes, "parameters_sha256": params, "study": spec["id"],
               "engine": {**engine, "system": platform.system(), "machine": platform.machine(),

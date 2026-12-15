@@ -45,7 +45,7 @@ def _index(result, artifacts, runs, files):
         if "evaluation" in item:
             counts = item["evaluation"]["summary"]
             pending = sum(v for k, v in counts.items() if k != "still_holds")
-            lines.append(f'  - [另有 {pending} 条研究规则需复核](events/{path}/evaluation/review.tsv)')
+            lines.append(f'  - [另有 {pending} 条研究规则需复核](events/{path}/evaluation/claims.json)')
         if "tracking" in item:
             lines.append(f'  - [结论与产物索引](events/{path}/review/index.tsv) · '
                          f'[待解决项](events/{path}/review/unresolved.tsv)（{item["unresolved"]} 项）')

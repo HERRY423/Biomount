@@ -23,6 +23,15 @@ RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_
               "local/callability.py", "data/clinvar-review-stars.v1.tsv")
 
 
+# Evaluation IDs cover executable comparison and decision logic. Freeze
+# provenance separately records the complete installed implementation.
+CLAIM_SEMANTICS = "1.0"
+COMPARISON_FILES = ("drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py",
+                    "scientific.py", "observations.py", "row_evidence.py", "data/clinvar-review-stars.v1.tsv")
+CLAIM_FILES = ("claims.py", "claim_fields.py", "claim_v3.py", "claim_index.py", "readset.py",
+               "discovery.py", "snapshots.py", "projects.py", "clinvar_variants.py")
+
+
 class Implementation(NamedTuple):
     software_sha256: str
     rules_sha256: str
@@ -33,8 +42,7 @@ def digest(value):
     return hashlib.sha256(raw).hexdigest()
 
 
-@lru_cache(maxsize=1)
-def implementation():
+def _installed():
     root = resources.files("biomount")
     files = {}
     for directory in ("", "local", "data"):
@@ -43,7 +51,23 @@ def implementation():
             if item.is_file() and item.name.endswith((".py", ".R", ".pl", ".tsv", ".html")):
                 name = f"{directory}/{item.name}" if directory else item.name
                 files[name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    return files
+
+
+@lru_cache(maxsize=1)
+def implementation():
+    files = _installed()
     return Implementation(digest(files), digest({name: files[name] for name in RULE_FILES}))
+
+
+def _kernel(files, names):
+    return digest({"semantics": CLAIM_SEMANTICS, "sources": {name: files[name] for name in names}})
+
+
+@lru_cache(maxsize=1)
+def claim_kernel():
+    files = _installed()
+    return Implementation(_kernel(files, COMPARISON_FILES + CLAIM_FILES), _kernel(files, COMPARISON_FILES))
 
 
 def options_digest(spec):

@@ -66,7 +66,8 @@ class ImpactView(workspace.Workspace):
         if "tracking" in report["summary"]:
             required.update(impact_views.FIXED)
         if "evaluation" in report["summary"]:
-            required.update("evaluation/" + name for name in claims.FILES)
+            names = claims.GRAPH_FILES if "evaluation/dependencies.json" in self.views else claims.FILES
+            required.update("evaluation/" + name for name in names)
         if not required <= self.views.keys() or any(not impact_views.PAGES.fullmatch(p)
                                                     for p in self.views.keys() - required - {"plan.json"}):
             raise ValueError("unexpected impact files")
@@ -266,7 +267,7 @@ def register(name, *, project=None, snapshot=None, dependencies=None, read_set=N
                         "readset_sha256": reads,
                         "start": head["event_id"] if head else None, "contains_sample_data": baseline.contains_sample_data}
         if rules:
-            registration["claim_rules"] = claims.parse(Path(rules).read_bytes())
+            registration["claim_rules"] = claims.read_rules(Path(rules).read_bytes())
         if graph:
             view = workspace.Workspace(tmp / "check", workspace.build(baseline.root, baseline.root, tmp / "check"))
             plan = _plan(view, stage, registration)
@@ -289,17 +290,18 @@ def _files(root, reg, view, previous, steps, event, observed):
     summary, rows, files = impact_report.derive(view, previous, steps, plan, reg["bindings"], observed, event, delta,
                                                has_rules="claim_rules" in reg)
     if "claim_rules" in reg:
-        spec = claims.parse(json_bytes(reg["claim_rules"]))
+        spec = claims.read_rules(json_bytes(reg["claim_rules"]))
         report = json.loads(view.read("diff/drift.json")[1])
         evaluation, proofs = claims.evaluate(view.snapshots, report, spec)
         summary["evaluation"] = evaluation
         files.update({"evaluation/" + name: data for name, data in proofs.items()})
         counts = evaluation["summary"]
+        detail = "dependencies.json" if "dependencies.json" in proofs else "review.tsv"
         files["README.md"] += (
             f"\n## 登记的研究规则\n\n仍成立 {counts['still_holds']} 条，出现反例 {counts['now_false']} 条，"
             f"无法判定 {counts['undetermined']} 条，基线已不满足 {counts['baseline_false']} 条。"
             "规则结果仅用于研究复核，不替代临床判读或工作流的重算计划。\n\n"
-            "[逐项核对](evaluation/review.tsv) · [规则和读取凭据索引](evaluation/claims.json)\n"
+            f"[逐项核对](evaluation/{detail}) · [规则和读取凭据索引](evaluation/claims.json)\n"
         ).encode()
     files["event-drift.json"] = json_bytes(delta)
     if plan:

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from biomount import advisory, claims, impact, impact_bundle, local, policy, snapshots, workspace
+from biomount import advisory, claim_v3, claims, impact, impact_bundle, local, policy, snapshots, workspace
 from biomount.__main__ import main
 from biomount.config import CONFIG
 from biomount.projects import Project, json_bytes
@@ -177,10 +177,12 @@ def test_frequency_boundary_and_no_implied_absence(tmp_path):
         assert row["status"] == expected
 
 
-def test_registered_rules_follow_activation_and_handoff(tmp_path):
+@pytest.mark.parametrize("nested", [False, True])
+def test_registered_rules_follow_activation_and_handoff(tmp_path, nested):
     a = capture(tmp_path, "one", private=True)
     path = tmp_path / "rules.json"
-    path.write_bytes(rules((SECRET, [STARS, CLASS])))
+    raw = rules((SECRET, [STARS, CLASS]))
+    path.write_bytes(json_bytes(claim_v3.migrate(raw)) if nested else raw)
     assert main(["impact", "register", "--snapshot", str(a.root), "--name", "test", "--rules", str(path)]) == 0
     path.write_bytes(b"{}")  # cannot silently change the rules of an existing registration
     capture(tmp_path, "two", shifted=True)
@@ -192,7 +194,8 @@ def test_registered_rules_follow_activation_and_handoff(tmp_path):
     assert SECRET not in json.dumps(event) and SECRET not in (dest / "README.md").read_text()
     view = workspace.open_view(dest)
     assert view.read("evaluation/claims.json")[1] == (dest / "evaluation/claims.json").read_bytes()
-    path.write_bytes(rules((SECRET, [STARS, CLASS])))
+    raw = rules((SECRET, [STARS, CLASS]))
+    path.write_bytes(json_bytes(claim_v3.migrate(raw)) if nested else raw)
     assert main(["audit", "claims", "--workspace", str(dest / "workspace"), "--rules", str(path),
                  "--verify", str(dest / "evaluation"), "--expect", event["evaluation"]["evaluation_id"]]) == 0
     bundle = tmp_path / "bundle"
@@ -233,13 +236,20 @@ def test_pinned_app_multisource_control(tmp_path):
     assert frequency["current"]["actual"] == 2 / 1461620
 
 
-def test_audit_joins_registered_predicates_by_field_and_identity(tmp_path):
+@pytest.mark.parametrize("nested", [False, True])
+def test_audit_joins_registered_predicates_by_field_and_identity(tmp_path, nested):
     from biomount.advisory_audit import Index
 
     baseline = capture(tmp_path, "one")
     path = tmp_path / "rules.json"
     path.write_bytes(rules((SECRET, [STARS]), ("different", [{**STARS, "variation_id": 99}]),
                            ("class", [CLASS]), ("frequency", [AF])))
+    if nested:
+        spec = claim_v3.migrate(path.read_bytes())
+        root = spec["claims"][0]["root"]
+        spec["nodes"]["neg"] = {"not": root}
+        spec["claims"][0]["root"] = "neg"
+        path.write_bytes(json_bytes(spec))
     impact.register("study", snapshot=baseline.root, rules=path)
     current = capture(tmp_path, "two", shifted=True)
     index = Index(advisory.build(baseline, current, "clinvar", "2026-12-12", public=True))
