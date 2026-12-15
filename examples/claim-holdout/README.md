@@ -11,7 +11,7 @@ work=$(mktemp -d)
 python examples/claim-holdout/build.py replay --sample "$SAMPLE" --out "$work/run"
 ```
 
-脚本按固定样本 ID 校验两份切片和行摘要，从基线单独生成 `rules.json`，为两侧分别运行离线 `data install` 与 `freeze`，再调用 `bm claim adjudicate prepare`。临时数据目录相互隔离。两份小表不声明完整发布。记录中没有真实 VCV 修订号，程序不会生成 `VCV` 列。项目与规则、`sample/`、两份 `snapshots/`、`blind/` 及本次运行的 `manifest.json` 一并保存在新目录。软件变化可能改变快照和面板 ID，请按本次面板 ID 归档表格。
+脚本按固定样本 ID 校验两份切片和行摘要，从基线单独生成 `rules.json`，为两侧分别运行离线 `data install` 与 `freeze`，再调用 `bm exp adjudicate prepare`。临时数据目录相互隔离。两份小表不声明完整发布。记录中没有真实 VCV 修订号，程序不会生成 `VCV` 列。项目与规则、`sample/`、两份 `snapshots/`、`blind/` 及本次运行的 `manifest.json` 一并保存在新目录。软件变化可能改变快照和面板 ID，请按本次面板 ID 归档表格。
 
 交给每位复核者的材料包括[说明](review.md)、`blind/source.tsv`、`blind/sources.json`、`blind/cases.json` 和对应的一份空表。两份原始切片可用于复核定位。按所在机构的授权及快照来源条款管理分发，保留 ClinVar 和 MyGene.info 来源说明。请勿把程序判定或另一位复核者的回答混入材料。
 

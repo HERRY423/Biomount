@@ -26,7 +26,7 @@ cat "$work/proof/review.tsv"
 
 在 `claims.json` 中，`claims[0].proof_tree` 是这条合取的证明树。第二个子节点标记为 `counterexample`，其 RFC 6901 指针 `/claims/0/premises/1` 定位到前提。沿 `baseline.receipt` 和 `current.receipt` 可分别找到两份读集中的记录、位置和交付摘要。缺失、身份不一致或不可比的节点标为 `unresolved`，此时整条规则为 `undetermined`，不会签发该规则的完整引用。
 
-编译结果也适用于 `bm claim incremental` 和 `biomount impact register --rules`。复核时保留文本、编译结果、两份快照和证明目录。用 `bm claim` 的 `--verify` 与独立保存的 `--expect` 重放。编译器只写入新文件。文本和编译结果都可能包含原始研究标识，即使后续求值报告已脱敏也应妥善保护。
+编译结果也适用于 `bm exp incremental` 和 `biomount impact register --rules`。复核时保留文本、编译结果、两份快照和证明目录。用 `bm claim` 的 `--verify` 与独立保存的 `--expect` 重放。编译器只写入新文件。文本和编译结果都可能包含原始研究标识，即使后续求值报告已脱敏也应妥善保护。
 
 ## 语法与标识
 

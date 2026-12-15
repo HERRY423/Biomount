@@ -47,7 +47,7 @@ cat "$case_dir/followup/review/validation.json"
 
 ### 双人盲评与统计口径
 
-演练已生成 `blind/`，请按[独立复核说明](../examples/claim-cycle/review.md)将归档原文、案例和一份空表分别交给两位复核者。在收表前隔离机器答案、本报告和总数。通用命令 `bm claim adjudicate prepare` 可为其他公开快照生成案例和空表。此次演练额外提供与固定档案相对应的 `source.tsv`。敏感项目不得导出到该流程。
+演练已生成 `blind/`，请按[独立复核说明](../examples/claim-cycle/review.md)将归档原文、案例和一份空表分别交给两位复核者。在收表前隔离机器答案、本报告和总数。通用命令 `bm exp adjudicate prepare` 可为其他公开快照生成案例和空表。此次演练额外提供与固定档案相对应的 `source.tsv`。敏感项目不得导出到该流程。
 
 以下命令供组织者在取得两份独立表单后运行。`FIRST`、`SECOND` 分别指向已填写的表单，使用上面的 `case_dir`。每次计分必须指定新目录。
 

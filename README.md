@@ -24,6 +24,8 @@ Open `review.html` locally. ClinVar review status changed from one star to two w
 
 ## Check your own research
 
+Use `bm watch`, `bm claim`, `bm report`, `bm serve` and `bm data`. The [command migration guide](docs/maintenance.md#command-migration) lists experimental tools and changes since the development builds.
+
 - Compare a VCF with an installed, trusted feed using `bm watch study.vcf.gz --assembly GRCh38 --stream NAME --text`. Local normalization needs a matching reference and ClinVar index. Identifier hits are leads for review.
 - Evaluate declared conditions with `bm claim`. [Build and replay a report](docs/grounded-reports.md) or [inspect proofs offline](docs/report-browser.md). The compiler checks specific fields. Interpretation requires independent review.
 - Run `python examples/public-drift/demo.py --decisions --work decision-study` to see why a changed field affects one decision and leaves another intact. Missing evidence leaves both undecided.
@@ -86,7 +88,7 @@ fusermount3 -u -- "$work/bio"
 
 To run an MCP client without a mount, use `python -m biomount --mode offline serve --snapshot "$snap"` as the server command. Use `python -m biomount tools` to inspect the available live tools. Frozen mounts remain offline.
 
-The [Linux mcpfs guide](docs/mcpfs-architecture.md) covers a persistent Unix tool socket, offline template lookups, per-handle read coverage, authenticated Parquet ranges and the experimental `bm sandbox` runner. The socket works without FUSE. Read coverage alone cannot establish a citation. KVM guest isolation still needs validation on a capable host.
+The [Linux mcpfs guide](docs/mcpfs-architecture.md) covers a persistent Unix tool socket, offline template lookups, per-handle read coverage, authenticated Parquet ranges and the experimental `bm exp sandbox` runner. The socket works without FUSE. Read coverage alone cannot establish a citation. KVM guest isolation still needs validation on a capable host.
 
 ## Scope and privacy
 

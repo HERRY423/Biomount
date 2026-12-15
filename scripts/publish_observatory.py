@@ -82,7 +82,7 @@ def download(artifact_id, release_id, target):
         command("gh", "api", f"repos/{REPO}{path}/zip", stdout=archive)
         unpack(archive, target)
     # Full semantic validation is shared with recipients. Do this before keyless signing.
-    command(sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "admin", "observatory",
+    command(sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "data", "observatory",
             "verify", target, "--expect", release_id, "--require-full", stdout=None)
     manifest = json.loads((target / "manifest.json").read_bytes())
     if manifest["scope"] != "full" or set(manifest["sources"]) != {"clinvar", "mane", "hgnc", "retractions"}:

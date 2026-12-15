@@ -315,9 +315,9 @@ def command(argv):
     rna = bool(argv and argv[0] == "rna")
     if rna:
         argv = argv[1:]
-    parser = argparse.ArgumentParser(prog="bm claim cache" + (" rna" if rna else ""),
+    parser = argparse.ArgumentParser(prog="bm exp cache" + (" rna" if rna else ""),
                                      description=__doc__, allow_abbrev=False,
-                                     epilog="Use bm claim cache rna --help for bundled synthetic RNA calculations.")
+                                     epilog="Use bm exp cache rna --help for bundled synthetic RNA calculations.")
     parser.set_defaults(rna=rna)
     actions = parser.add_subparsers(dest="operation", required=True)
     for operation in ("key", "build", "use", "stats"):

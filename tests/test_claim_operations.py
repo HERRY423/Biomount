@@ -18,7 +18,7 @@ def test_dispatch_keeps_offline_policy(monkeypatch):
         return 1
 
     monkeypatch.setattr(adjudication, "command", verb)
-    assert brief_cli.main(["--mode", "open", "claim", "adjudicate", "score"]) == 1
+    assert brief_cli.main(["--mode", "open", "exp", "adjudicate", "score"]) == 1
     assert called == [("offline", ["score"])]
 
 
@@ -108,7 +108,7 @@ def test_panel_no_machine_labels_and_no_export_of_private_inputs(tmp_path, monke
             source = snapshots.freeze(tmp_path / "snap", project=project)["directory"]
             folder = tmp_path / ("private" if sample else "public")
             common = ["--baseline", source, "--current", source, "--rules", str(rules)]
-            result = brief_cli.main(["claim", "adjudicate", "prepare", *common, "--out", str(folder)])
+            result = brief_cli.main(["exp", "adjudicate", "prepare", *common, "--out", str(folder)])
             if sample:
                 assert result == 2 and not folder.exists()
                 continue
@@ -118,7 +118,7 @@ def test_panel_no_machine_labels_and_no_export_of_private_inputs(tmp_path, monke
             panel_id = json.loads(text)["panel_id"]
             a = form(tmp_path, "One", [("x", "still_holds")], ident=panel_id)
             b = form(tmp_path, "Two", [("x", "still_holds")], ident=panel_id)
-            check = ["claim", "adjudicate", "score", *common, "--out", str(tmp_path / "scored"),
+            check = ["exp", "adjudicate", "score", *common, "--out", str(tmp_path / "scored"),
                      "--first", str(a), "--second", str(b)]
             assert brief_cli.main(check) == 0
             assert json.loads((tmp_path / "scored" / "score.json").read_text())["agreement"] == 1.0

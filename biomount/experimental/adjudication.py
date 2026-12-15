@@ -204,7 +204,7 @@ def _publish(out, files):
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="bm claim adjudicate", allow_abbrev=False, description=__doc__)
+    parser = argparse.ArgumentParser(prog="bm exp adjudicate", allow_abbrev=False, description=__doc__)
     sub = parser.add_subparsers(dest="verb", required=True)
     prepare = sub.add_parser("prepare", allow_abbrev=False, help="write cases and two unlabelled forms")
     sign = sub.add_parser("sign", allow_abbrev=False, help="sign a completed form for one panel and role")

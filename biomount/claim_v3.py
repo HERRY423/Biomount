@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
-from . import claim_fields, claim_index, claims, execution
+from . import claim_fields, claims, execution, readset
 from .projects import json_bytes
 from .readset import claim_id
 from .snapshots import digest
@@ -220,7 +220,7 @@ def evaluate(snaps, report, spec):
         dependencies.append((name, {"sha256:" + digest(p.encode()) if private else p for p in paths}))
 
     rules = execution.digest(spec)
-    manifest = claim_index.manifest(snaps["current"].id, rules, dependencies)
+    manifest = readset.dependency_manifest(snaps["current"].id, rules, dependencies)
     files = {"dependencies.json": json_bytes(manifest)}
     for side, reads in comparison.reads.items():
         files[f"{side}.reads.json"] = reads.finish(required[side])
@@ -303,7 +303,7 @@ def verify(doc, files):
                 witnesses[side][key] = [refs[values.index(outcome)]] if short else refs
             _require(node["logical"][side] is outcome)
     deps = _json(files["dependencies.json"])
-    _require(deps == claim_index.manifest(doc["snapshots"]["current"], doc["rules_sha256"],
+    _require(deps == readset.dependency_manifest(doc["snapshots"]["current"], doc["rules_sha256"],
                                            [(d["id"], d["dependencies"]) for d in deps["claims"]]))
     _require([d["id"] for d in deps["claims"]] == [row["id"] for row in rows])
     expanded = 0

@@ -1,6 +1,6 @@
 # 证据脆弱性与复核顺序
 
-`bm claim fragility` 用同一套 `biomount.claim.v2` 规则重放本地项目的月度快照。它回答一个有限的问题。**在本月仍成立的条件中，同类条件过去有多大比例到下月不再成立？** 这里的翻转指规则求值从真变成假。它不说明某个变异的致病性，也不提供诊疗建议。
+`bm exp fragility` 用同一套 `biomount.claim.v2` 规则重放本地项目的月度快照。它回答一个有限的问题。**在本月仍成立的条件中，同类条件过去有多大比例到下月不再成立？** 这里的翻转指规则求值从真变成假。它不说明某个变异的致病性，也不提供诊疗建议。
 
 ## 用合成数据复现
 
@@ -25,10 +25,10 @@ python -m biomount.brief_cli claim fragility --history "$case_dir/history" \
 准备同一项目与组装的[双时态历史库](temporal.md)。使用已核对的有效起止日期和独立保存的快照 ID，逐期导入。示例假定这期证据从 1 月 1 日生效，2 月 1 日失效。若只知道单日观察值，请保留真实时间范围，不能用延长有效期的方式补足空档。
 
 ```bash
-bm claim timeline ingest --store ./history --source snapshot \
+bm exp timeline ingest --store ./history --source snapshot \
   --input "$SNAPSHOT" --sha256 "$SNAPSHOT_ID" \
   --effective 2025-01-01 --until 2025-02-01
-bm claim fragility --history ./history --rules rules.json \
+bm exp fragility --history ./history --rules rules.json \
   --dependencies dependencies.json --out ./review
 ```
 

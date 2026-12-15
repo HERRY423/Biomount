@@ -49,6 +49,8 @@ def metrics(files):
     cmds = commands(code["biomount/__main__.py"])
     routes = assignment(code["biomount/brief_cli.py"], "ROUTES")
     operations = assignment(code["biomount/claim_operations.py"], "OPERATIONS")
+    if set(routes) != {"watch", "claim", "report", "serve", "data"} or len(operations) > 5:
+        raise SystemExit("Use only the five public bm routes and keep experiments opt-in")
     patches = [p for p in files if p.startswith("scripts/mcpfs-patches/") and p.endswith(".patch")]
     digest = hashlib.sha256()
     for name, data in sorted((Path(p).name, code[p]) for p in runtime if p in code and FROZEN.fullmatch(Path(p).name)):
@@ -57,7 +59,7 @@ def metrics(files):
         raise SystemExit("Frozen experimental sources changed: " + digest.hexdigest())
     if any(b"pyo3" in (ROOT / p).read_bytes().lower() for p in runtime if p.endswith(("Cargo.toml", ".rs"))):
         raise SystemExit("PyO3 is frozen")
-    if len(formats) > 76 or len(modules) > 105 or len(cmds) > 34:
+    if len(formats) > 76 or len(modules) > 25 or len(cmds) > 34:
         raise SystemExit(f"Freeze exceeded ({len(formats)} formats, {len(modules)} modules, {len(cmds)} commands)")
     if len((ROOT / "README.md").read_bytes().splitlines()) >= 150:
         raise SystemExit("Keep README.md under 150 lines")
@@ -107,7 +109,15 @@ def compare(base, files):
     parser = re.compile(r"biomount/(?:[^/]+/)*(?:watch_vcf|advisory_audit|clinvar_variants|capture|workflow\w*|"
                         r"variants|reference|domain_evidence|omics\w*|rna|pathways|tenx|sites|spatial\w*|"
                         r"observatory_sources|clinvar_\w*|vcv_\w*|mane|hgnc|gnomad|vep)\.py$")
-    if any(parser.fullmatch(p) for p in changed):
+    # A byte-identical move has no parser change. A renamed AND edited
+    # adapter still requires a test against pinned upstream bytes.
+    def changed_parser(p):
+        if p not in files or not parser.fullmatch(p):
+            return False
+        old = [f for f in original if f.startswith("biomount/") and Path(f).name == Path(p).name]
+        return len(old) != 1 or git("show", f"{base}:{old[0]}").replace(b"\r\n", b"\n") != (
+            ROOT / p).read_bytes().replace(b"\r\n", b"\n")
+    if any(changed_parser(p) for p in changed):
         if not any(p.startswith("tests/") and p.endswith(".py") and p in files
                    and any(upstream_tests(ROOT / p)) for p in changed):
             raise SystemExit("Exercise a pinned, unedited upstream sample in a changed test")

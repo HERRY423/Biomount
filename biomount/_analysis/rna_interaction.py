@@ -103,7 +103,7 @@ def _fit(key, names, groups, features, design):
 
 
 def _code():
-    root = resources.files("biomount")
+    root = resources.files("biomount").joinpath("_analysis")
     return [_sha(root.joinpath(k).read_text(encoding="utf-8")) for k in ("rna_stats.py", "rna_interaction.py")]
 
 
@@ -145,7 +145,7 @@ def pathways(record, tables, allowed, gene_sets, reuse):
         row = _typed(r)
         row["delta_log2_cpm"] = row["delta_delta_log2_cpm"]
         estimates[r["comparison"]].append(row)
-    implementation = _sha(resources.files("biomount").joinpath("rna_gsea.py").read_text(encoding="utf-8"))
+    implementation = _sha(resources.files("biomount").joinpath("_analysis").joinpath("rna_gsea.py").read_text(encoding="utf-8"))
     members = execution.digest({k: sorted(v) for k, v in gene_sets.items()})
     for key, (left, right) in sorted(record["interactions"]["pairs"].items()):
         inputs = record["interactions"]["groups"][key]["inputs_sha256"]

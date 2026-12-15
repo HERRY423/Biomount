@@ -57,7 +57,7 @@ def setup(tmp_path, monkeypatch):
         {"id": "category", "all": [CLASS]},
         {"id": "before", "all": [{**STARS, "op": ">="}]},
     ]}))
-    return ["admin", "incremental", "--baseline", a, "--current", b, "--current", b,
+    return ["exp", "incremental", "--baseline", a, "--current", b, "--current", b,
             "--current", gap, "--current", a, "--rules", str(rules)]
 
 

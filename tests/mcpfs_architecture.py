@@ -42,7 +42,7 @@ def run(probe, parquet, sparse):
         env = {"HOME": tmp, "PATH": os.environ["PATH"], "BIOMOUNT_MODE": "offline",
                "BIOMOUNT_GENES": "HBB", "BIOMOUNT_DATA_DIR": str(root / "data")}
         subprocess.run([sys.executable, __file__, "--install"], cwd=ROOT, env=env, timeout=15, check=True)
-        prefix = [sys.executable, "-m", "biomount.brief_cli", "admin", "backing"]
+        prefix = [sys.executable, "-m", "biomount.brief_cli", "exp", "backing"]
         broker = subprocess.Popen([*prefix, panel, "--expect", pin, "--socket", endpoint],
                                   cwd=ROOT, env=env, stdout=subprocess.PIPE)
         try:

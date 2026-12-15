@@ -293,14 +293,14 @@ def replay(sample, out, expect):
             use = []
             if rows[side]:
                 tag = f"holdout-{source['released_day']}-{source['slice_sha256'][:12]}"
-                cli(private, "admin", "data", "install", "clinvar-variants", "--input", raw / (side + ".tsv"),
+                cli(private, "data", "install", "clinvar-variants", "--input", raw / (side + ".tsv"),
                     "--release", tag, "--sha256", source["slice_sha256"], "--source-url", source["url"])
                 use = ["--use", "clinvar-variants=" + tag]
-            frozen = cli(private, "admin", "freeze", "--project", stage / "project.json",
+            frozen = cli(private, "data", "freeze", "--project", stage / "project.json",
                          "--store", stage / "snapshots", *use)
             snapshots[side] = frozen["snapshot_id"]
         blind = stage / "blind"
-        check = cli(Path(tmp), "claim", "adjudicate", "prepare",
+        check = cli(Path(tmp), "exp", "adjudicate", "prepare",
                     "--baseline", stage / "snapshots" / snapshots["baseline"],
                     "--current", stage / "snapshots" / snapshots["current"],
                     "--rules", stage / "rules.json", "--out", blind)

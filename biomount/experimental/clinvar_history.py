@@ -152,7 +152,7 @@ def command(argv):
     import argparse
     from . import temporal
 
-    parser = argparse.ArgumentParser(prog="bm claim timeline project", description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(prog="bm exp timeline project", description=__doc__, allow_abbrev=False)
     parser.add_argument("--input", type=Path, required=True, help="local variant_summary_YYYY-MM.txt.gz")
     parser.add_argument("--month", required=True)
     parser.add_argument("--catalog", type=Path, required=True, help="independently pinned release catalog")

@@ -8,7 +8,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import NamedTuple
 
-from . import __version__, policy
+from . import _SOURCE_DIRS, __version__, policy
 from .config import CONFIG
 from .drift_schema import PROJECT_FIELDS, VERSION
 
@@ -28,7 +28,7 @@ RULE_FILES = ("drift_schema.py", "drift_compare.py", "drift_capture.py", "drift_
 CLAIM_SEMANTICS = "1.0"
 COMPARISON_FILES = ("drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py",
                     "scientific.py", "observations.py", "row_evidence.py", "data/clinvar-review-stars.v1.tsv")
-CLAIM_FILES = ("claims.py", "claim_fields.py", "claim_v3.py", "claim_index.py", "readset.py",
+CLAIM_FILES = ("claims.py", "claim_fields.py", "claim_v3.py", "readset.py",
                "discovery.py", "snapshots.py", "projects.py", "clinvar_variants.py")
 
 
@@ -45,11 +45,15 @@ def digest(value):
 def _installed():
     root = resources.files("biomount")
     files = {}
-    for directory in ("", "local", "data"):
+    for directory in ("", "local", "data", *_SOURCE_DIRS):
         base = root / directory if directory else root
         for item in base.iterdir():
             if item.is_file() and item.name.endswith((".py", ".R", ".pl", ".tsv", ".html")):
-                name = f"{directory}/{item.name}" if directory else item.name
+                # Logical source names keep proof identities stable across package moves.
+                nested = directory in ("data", "local") or (directory and item.name == "__init__.py")
+                name = f"{directory}/{item.name}" if nested else item.name
+                if name in files:
+                    raise ValueError(f"duplicate runtime source {name}")
                 files[name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     return files
 

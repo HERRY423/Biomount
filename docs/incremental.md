@@ -27,7 +27,7 @@ python examples/public-drift/claims.py --work "$case_dir"
 report="$case_dir/evaluation/claims.json"
 baseline="$case_dir/frozen/$(jq -er .snapshots.baseline "$report")"
 current="$case_dir/drift/snapshots/$(jq -er .snapshots.current "$report")"
-python -m biomount.brief_cli admin incremental \
+python -m biomount.brief_cli exp incremental \
   --baseline "$baseline" --rules "$case_dir/rules.json" --engine "$engine" \
   --current "$current" --current "$current" --current "$baseline" \
   --check-full --out "$work/preview"

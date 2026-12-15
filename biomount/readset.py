@@ -23,6 +23,40 @@ def claim_id(value):
     return value
 
 
+DEPENDENCIES = "biomount.claim.dependencies.v1"
+
+
+def _pin(value):
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
+        raise ValueError("expected a lowercase SHA-256 digest")
+    return value
+
+
+def _key(value):
+    if (not isinstance(value, str) or not value.strip() or len(value.encode()) > 8192
+            or any(ord(c) < 32 for c in value)):
+        raise ValueError("invalid dependency key")
+    return value
+
+
+def dependency_manifest(snapshot_id, rules_sha256, rows):
+    """Build a graph in original claim order. Include dependencies of *every* branch."""
+    claims, names = [], set()
+    for name, keys in rows:
+        name = claim_id(name)
+        if name in names or isinstance(keys, (str, bytes, dict)):
+            raise ValueError("expected distinct claims and dependency collections")
+        names.add(name)
+        deps = sorted({_key(key) for key in keys})
+        if not deps:
+            raise ValueError("claim without dependencies")
+        claims.append({"id": name, "dependencies": deps})
+    if not claims:
+        raise ValueError("empty dependency graph")
+    return {"format": DEPENDENCIES, "snapshot_id": _pin(snapshot_id), "rules_sha256": _pin(rules_sha256),
+            "claims": claims}
+
+
 def selection(snapshot, path, pointer=None, start=0, end=None, *, private=False, selector=None):
     path = snapshot.evidence_path(path)
     if path is None:

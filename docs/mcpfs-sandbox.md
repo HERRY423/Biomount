@@ -1,6 +1,6 @@
 # 通过 mcpfs 在 KVM 客体中只读检查冻结证据
 
-`bm sandbox` 是可选的 Linux x86_64 实验入口。它只接受一个已核验的本地快照和镜像中预装的作业名。宿主启动离线 stdio 服务，`mcpfs-virtiofs` 将资源通过私有 Unix 套接字提供给 QEMU。客体没有虚拟网卡，没有可写的宿主目录，临时结果只放在客体内存中。宿主只接收完成状态。
+`bm exp sandbox` 是可选的 Linux x86_64 实验入口。它只接受一个已核验的本地快照和镜像中预装的作业名。宿主启动离线 stdio 服务，`mcpfs-virtiofs` 将资源通过私有 Unix 套接字提供给 QEMU。客体没有虚拟网卡，没有可写的宿主目录，临时结果只放在客体内存中。宿主只接收完成状态。
 
 **验证边界**　本轮已用真实 `mcpfs-virtiofs` 和离线 HBB 快照完成 vhost-user 特性协商。开发机缺少 `/dev/kvm` 和 QEMU，客体引导、挂载和隔离仍需在具备 KVM 的宿主上验收。仓库没有预制内核或根镜像。所有记录都标明 `attested=false`。
 
@@ -10,13 +10,13 @@
 
 ```sh
 backend="$PWD/third_party/mcpfs/target/release/mcpfs-virtiofs"
-bm sandbox doctor --backend "$backend"
+bm exp sandbox doctor --backend "$backend"
 ```
 
 2. 单独检查后端。在无 KVM 的 Linux x86_64 主机也可运行这一步。先从受信的交付记录取得快照目录 `SNAPSHOT_DIR` 和完整快照 ID `SNAPSHOT_ID`。后者应由独立可信记录固定。根据待核验目录现算的摘要无法鉴别替换。
 
 ```sh
-bm sandbox probe --backend "$backend" \
+bm exp sandbox probe --backend "$backend" \
   --snapshot "$SNAPSHOT_DIR" --expect "$SNAPSHOT_ID" --timeout 30
 ```
 
@@ -28,13 +28,13 @@ bm sandbox probe --backend "$backend" \
 set -- --backend "$backend" --snapshot "$SNAPSHOT_DIR" --expect "$SNAPSHOT_ID" \
   --kernel "$KERNEL" --kernel-sha256 "$KERNEL_SHA256" \
   --rootfs "$ROOTFS" --rootfs-sha256 "$ROOTFS_SHA256" --job check --timeout 120
-bm sandbox plan "$@"
+bm exp sandbox plan "$@"
 ```
 
 4. 在满足全部条件的宿主上用同一组参数执行。
 
 ```sh
-bm sandbox run "$@"
+bm exp sandbox run "$@"
 ```
 
 `run` 会再次验证输入。它一边计算摘要一边将镜像复制到两个 memfd，核对后禁止写入、扩缩和进一步修改密封状态。QEMU 只通过继承的描述符读取这两份复制件，根盘以 raw、只读模式加载。宿主需为镜像复制件、1 GiB 客体内存和进程开销预留空间。启动预算为 1 至 3600 秒，从启动后端前开始计时，不含快照和镜像校验。超时退出时向子进程组发送终止信号，必要时强制结束并短暂等待回收。

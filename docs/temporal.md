@@ -19,20 +19,20 @@ work=$(mktemp -d)
 store="$work/history"
 raw=examples/hybrid-discovery/local
 
-bm claim timeline ingest --store "$store" --source clinvar \
+bm exp timeline ingest --store "$store" --source clinvar \
   --input "$raw/clinvar-2.xml.gz" --effective 2021-05-10
-bm claim timeline ingest --store "$store" --source clinvar \
+bm exp timeline ingest --store "$store" --source clinvar \
   --input "$raw/clinvar-62.xml.gz" --effective 2026-12-07
 
-bm claim timeline view --store "$store" --source clinvar --key VCV000018088 \
+bm exp timeline view --store "$store" --source clinvar --key VCV000018088 \
   --at 2021-05-10 --at 2026-12-07 --out "$work/views"
 cat "$work/views/@2021-05-10/clinvar/VCV000018088/record.json"
 cat "$work/views/@known:2021-05-10/clinvar/VCV000018088/record.json"
 cat "$work/views/.diff/@2021-05-10..@2026-12-07/clinvar/VCV000018088/record.json"
 
-bm claim timeline read --store "$store" --source clinvar --key VCV000018088 \
+bm exp timeline read --store "$store" --source clinvar --key VCV000018088 \
   --at 2026-12-07 --receipt "$work/delivery.json"
-bm claim timeline verify --store "$store" --view "$work/views" --receipt "$work/delivery.json"
+bm exp timeline verify --store "$store" --view "$work/views" --receipt "$work/delivery.json"
 ~~~
 
 `@日期` 使用目前收录的档案回看有效日。两次修订的 `fields.review_stars` 分别为 1 和 2。`@known:日期` 同时要求该版本在有效日当天 UTC 结束前已经收录。今天才导入旧档案时，早年的本地视图会显示 `not_known`。文件视图写入新目录，可直接用 `cat`、`grep` 或 `diff`，需要支持路径名中冒号的文件系统。读取这些普通文件不会自动登记送达。

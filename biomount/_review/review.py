@@ -456,7 +456,7 @@ def _readme(report, snapshots, specs, queue, coverage, affected, groups, record)
             if len(group) > 3:
                 changes += msg(" ({} total)", len(group))
             entities = dict.fromkeys(f"[{_md(r['entity'])}](by-entity/{r['entity_id']}.md)" for r in group)
-            lines.append(f"| {_md(first['task'])} | {msg(" · ").join(entities)} | {changes} | {first['status']} |")
+            lines.append(f"| {_md(first['task'])} | {msg(' · ').join(entities)} | {changes} | {first['status']} |")
         if len(tasks) > 10:
             lines += ["", msg("Showing the first 10 tasks. See the remaining {} in the [full queue](queue.tsv).", len(tasks)-10)]
     else:

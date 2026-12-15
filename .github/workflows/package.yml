@@ -84,7 +84,7 @@ jobs:
           cd "$out"
           python -m pip install --no-index --no-deps dist/*.whl
           python -m pip check
-          for entry in watch claim verify serve; do bm "$entry" --help; done
+          for entry in watch claim report serve data; do bm "$entry" --help; done
           python - <<'PY'
           import json, pathlib, subprocess
           package, = json.loads(pathlib.Path("server.json").read_bytes())["packages"]
@@ -141,6 +141,9 @@ jobs:
           path: dist/
       - name: Install uv for the isolated offline smoke test
         run: python -m pip install uv==0.9.18
+      - name: Prepare the oldest supported interpreter
+        if: runner.os == 'Linux'
+        run: uv python install 3.9.25
       - name: Install the same wheel and run the local exercise outside a checkout
         shell: python
         env:
@@ -153,12 +156,16 @@ jobs:
               result = json.loads(subprocess.check_output(["uvx", "biomount", "watch", "--demo"],
                                                            env=env, cwd=isolated, timeout=60))
               assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
+              if sys.platform == "linux":
+                  oldest = json.loads(subprocess.check_output(["uvx", "--python", "3.9.25", "biomount", "watch", "--demo"],
+                                                              env=env, cwd=isolated, timeout=60))
+                  assert oldest["summary"] == result["summary"]
           wheel, = pathlib.Path("dist").glob("*.whl")
           subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)], check=True)
           for cli in ("bm", "biomount"):
               result = json.loads(subprocess.check_output([cli, "watch", "--demo"], timeout=60))
               assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
-              subprocess.run([cli, "verify", "report", "--help"], check=True, timeout=30)
+              subprocess.run([cli, "report", "verify", "--help"], check=True, timeout=30)
 
   publish:
     needs: [build, installed-wheel]

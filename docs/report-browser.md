@@ -27,7 +27,7 @@ Supply `--expect "$TRUSTED_ID"` when you have an independent ID. Use `--template
 | Directory from | Pin with `--expect` | Checks without replay |
 | --- | --- | --- |
 | `bm watch … --out DIR` | `audit_id` | Single audit digest, result states and match/review counts. The audit alone is embedded. Sidecar text and tables are ignored. |
-| `bm verify report … --out DIR` | `report_id` | Report v1 or v2 file manifest, evaluation ID, predicate comparisons, proof branches, counts and read receipt links. Expand the rendered text to inspect slot bindings. |
+| `bm report verify … --out DIR` | `report_id` | Report v1 or v2 file manifest, evaluation ID, predicate comparisons, proof branches, counts and read receipt links. Expand the rendered text to inspect slot bindings. |
 | `bm claim … --out DIR` with v3 rules | `evaluation_id` | Evaluation and file digests, reconstructed rule graph, three-valued decisions, unresolved leaves, witnesses and cited selections. |
 
 For a claim graph, use the evaluation directory directly. Pass its v3 rules and trusted comparison inputs for a replay. Each rule identifies a root, operator edges and shared leaves. A decisive child can establish a logical value while another branch lacks evidence. In that case the review status stays **undetermined**. The witness follows the declared child order.

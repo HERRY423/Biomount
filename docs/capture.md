@@ -55,7 +55,7 @@ bm claim draft --snapshot "$RNA_SNAPSHOT" --expect "$RNA_ID" \
 
 ~~~bash
 mnt="$work/mounted"
-bm admin mount "$mnt" --snapshot "$snap" --observe --background
+bm exp mount "$mnt" --snapshot "$snap" --observe --background
 trap 'fusermount3 -u "$mnt"' EXIT
 cat "$mnt/resources/bio/snapshot/$id/$field"
 cat "$mnt/.session/readset.json" > "$work/observed.json"

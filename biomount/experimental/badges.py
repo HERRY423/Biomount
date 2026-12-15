@@ -335,7 +335,7 @@ def _subscribe(args, day):
 
 
 def command(argv):
-    parser = argparse.ArgumentParser(prog="bm claim badge", description=__doc__)
+    parser = argparse.ArgumentParser(prog="bm exp badge", description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     build = sub.add_parser("build", allow_abbrev=False)
     build.add_argument("--public", action="store_true", required=True,

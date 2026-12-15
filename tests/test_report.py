@@ -46,7 +46,7 @@ def test_render_replay_and_tampering(frozen, tmp_path, capsys):
     template = tmp_path / "input"
     template.write_text(TEXT, encoding="utf-8")
     out = tmp_path / "report"
-    prefix = ["verify", "report", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen)]
+    prefix = ["report", "verify", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen)]
     build = [*prefix, "--template", str(template), "--out", str(out)]
     assert main(build) == 0
     summary = json.loads(capsys.readouterr().out)
@@ -96,7 +96,7 @@ def test_input_diagnostics_and_content_safety(frozen, tmp_path, capsys):
     assert b"<script>" not in files["report.html"] and b"&lt;script&gt;" in files["report.html"]
     template = tmp_path / "input"
     template.write_text("PRIVATE_ID 87654321 " + TEXT)
-    assert main(["verify", "report", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen),
+    assert main(["report", "verify", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen),
                  "--template", str(template), "--out", str(tmp_path / "bad")]) == 2
     log = capsys.readouterr().err
     assert "87654321" not in log and "PRIVATE" not in log
@@ -113,7 +113,7 @@ def test_trusted_replay_and_no_signature_downgrade(frozen, tmp_path):
     out = tmp_path / "out"
     template = tmp_path / "input"
     template.write_text(TEXT)
-    prefix = ["verify", "report", "--baseline", str(frozen), "--current", str(frozen), "--rules", str(RULES)]
+    prefix = ["report", "verify", "--baseline", str(frozen), "--current", str(frozen), "--rules", str(RULES)]
     assert main([*prefix, "--template", str(template), "--out", str(out), *name, "--key", str(key)]) == 0
     replay = [*prefix, "--verify", str(out)]
     trusted = [*replay, *name, "--allowed-signers", str(allowed)]
@@ -230,7 +230,7 @@ def test_changed_frozen_paper_state(frozen, tmp_path, flag, reason):
 
 
 def test_fixed_table_regenerated_on_replay(frozen, tmp_path):
-    prefix = ["verify", "report", "--baseline", str(frozen), "--current", str(frozen), "--rules", str(RULES)]
+    prefix = ["report", "verify", "--baseline", str(frozen), "--current", str(frozen), "--rules", str(RULES)]
     out = tmp_path / "table"
     assert main([*prefix, "--table", "--out", str(out)]) == 0
     assert main([*prefix, "--table", "--verify", str(out)]) == 0

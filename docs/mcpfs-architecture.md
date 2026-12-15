@@ -10,7 +10,7 @@
 | 追查程序打开和读取的内容 | [挂载时加 `--observe`](mcpfs-observed.md) | VFS 的文件句柄、实际返回区间和工具摘要。真实 vhost-user 测试跨过 virtqueue，核对了 `READ` 和 `ioctl RUN`。没有作出引用或人工理解的判断 |
 | 随机读取大投影 | [一次性文件描述符交接](mcpfs-paged.md) | 已接入单份本机 v2 Parquet，按 64 KiB 块核对至固定根。只读文件描述符留在宿主。其他二进制格式仍需各自验证 |
 | 用标识符直接读取资源 | [挂载时加 `--dynamic`](mcpfs-dynamic.md) | 四种 URI 模板，覆盖基因 JSON、摘要、ClinVar 和 GRCh38 短区间。协议撤回、引用回收和容量上限有测试。内核行为待验证 |
-| 将冻结材料交给隔离作业 | [`bm sandbox doctor / probe / plan / run`](mcpfs-sandbox.md) | 宿主校验镜像、密封输入，已验证只读快照服务和真实后端协商。没有在本机启动 KVM 客体，禁止自动降低隔离级别 |
+| 将冻结材料交给隔离作业 | [`bm exp sandbox doctor / probe / plan / run`](mcpfs-sandbox.md) | 宿主校验镜像、密封输入，已验证只读快照服务和真实后端协商。没有在本机启动 KVM 客体，禁止自动降低隔离级别 |
 
 ## 数据与权限如何流动
 

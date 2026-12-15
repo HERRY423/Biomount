@@ -1,8 +1,8 @@
 # 在两台机器之间复用公开的结论求值
 
-`bm claim cache` 对两份冻结快照和一份规则计算唯一的 `action_key`。研究者可在另一台机器上用相同输入定位结果、验证发布者并检查每项引用。命中后直接得到与 [`bm claim`](claims.md) 相同的四个文件。整个过程在本地完成。
+`bm exp cache` 对两份冻结快照和一份规则计算唯一的 `action_key`。研究者可在另一台机器上用相同输入定位结果、验证发布者并检查每项引用。命中后直接得到与 [`bm claim`](claims.md) 相同的四个文件。整个过程在本地完成。
 
-普通模式复用冻结证据的差异比较和规则求值。已有的 ClinVar 修订、APP 多源面板以及随仓库分发的合成 RNA 表均可演练。`bm claim cache rna` 另可从合成计数输入构建并复用两张统计结果表。当前没有全局公共服务，也没有发布 20 个数据集和 3 个引擎的计算结果。
+普通模式复用冻结证据的差异比较和规则求值。已有的 ClinVar 修订、APP 多源面板以及随仓库分发的合成 RNA 表均可演练。`bm exp cache rna` 另可从合成计数输入构建并复用两张统计结果表。当前没有全局公共服务，也没有发布 20 个数据集和 3 个引擎的计算结果。
 
 ## 签发、接收与抽验
 
@@ -18,17 +18,17 @@ base=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["snapshots
 now=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["snapshots"]["current"])' "$results")
 set -- --public --baseline "$work/panel/frozen/$base" --current "$work/panel/drift/snapshots/$now" \
        --rules "$work/panel/rules.json"
-bm claim cache key "$@" > "$work/key.json"
+bm exp cache key "$@" > "$work/key.json"
 ssh-keygen -q -t ed25519 -N '' -f "$work/demo"
 printf 'lab namespaces="biomount-claim-cache-v1" %s\n' "$(cat "$work/demo.pub")" > "$work/allowed"
-bm claim cache build "$@" --oci-layout "$work/sender" --identity lab --key "$work/demo" > "$work/built.json"
+bm exp cache build "$@" --oci-layout "$work/sender" --identity lab --key "$work/demo" > "$work/built.json"
 cp -R "$work/sender" "$work/receiver"
 pin=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["receipt_id"])' "$work/built.json")
-bm claim cache use "$@" --oci-layout "$work/receiver" --identity lab --allowed-signers "$work/allowed" \
+bm exp cache use "$@" --oci-layout "$work/receiver" --identity lab --allowed-signers "$work/allowed" \
   --expect "$pin" --out "$work/hit"
-bm claim cache use "$@" --oci-layout "$work/receiver" --identity lab --allowed-signers "$work/allowed" \
+bm exp cache use "$@" --oci-layout "$work/receiver" --identity lab --allowed-signers "$work/allowed" \
   --expect "$pin" --replay --out "$work/replayed"
-bm claim cache stats --oci-layout "$work/receiver"
+bm exp cache stats --oci-layout "$work/receiver"
 ~~~
 
 - `key` 先逐文件验证两份快照并解析规则。摘要覆盖有序的两个快照 ID、规则和项目设置摘要、漂移规则版本、软件实现、Python 版本与可执行文件摘要。运行于固定镜像时，两端都应提供 `--container-sha256` 和 64 位小写十六进制摘要。此值由调用者声明，工具无法从进程内证明实际镜像。省略时写入空值，带镜像摘要的请求不会命中它。
@@ -46,8 +46,8 @@ bm claim compile --input examples/claim-cycle/rna.claim --out "$work/rna-rules.j
 pair="$work/rna/workspace/snapshots"
 set -- --public --baseline "$pair/baseline" --current "$pair/current" --rules "$work/rna-rules.json" \
        --store "$work/rna-store" --identity lab
-bm claim cache build "$@" --key "$work/demo"
-bm claim cache use "$@" --allowed-signers "$work/allowed" --out "$work/rna-hit" --replay
+bm exp cache build "$@" --key "$work/demo"
+bm exp cache use "$@" --allowed-signers "$work/allowed" --out "$work/rna-hit" --replay
 ~~~
 
 ## 从合成计数输入复用两张统计表
@@ -56,10 +56,10 @@ bm claim cache use "$@" --allowed-signers "$work/allowed" --out "$work/rna-hit" 
 
 ~~~bash
 set -- --public --input examples/rna/cells.json --oci-layout "$work/tables" --identity lab
-bm claim cache rna build "$@" --key "$work/demo"
-bm claim cache rna use "$@" --allowed-signers "$work/allowed" --out "$work/first-tables"
-bm claim cache rna use "$@" --allowed-signers "$work/allowed" --out "$work/checked-tables" --replay
-bm claim cache stats --oci-layout "$work/tables"
+bm exp cache rna build "$@" --key "$work/demo"
+bm exp cache rna use "$@" --allowed-signers "$work/allowed" --out "$work/first-tables"
+bm exp cache rna use "$@" --allowed-signers "$work/allowed" --out "$work/checked-tables" --replay
+bm exp cache stats --oci-layout "$work/tables"
 ~~~
 
 此入口限定为仓库 `examples/rna/` 中的 `bulk.json`、`cells.json`、`cells-current.json` 和对应的固定输入。它核验描述文件和各原始文件的摘要，在临时目录用同一批字节运行内置引擎。动作键还记录参数、解释器、平台、架构、libc、软件与规则版本。未知描述、改动后的原始计数、真实样本或外部执行器均不在许可范围。普通命中时的表头和行结构检查不能替代重算。

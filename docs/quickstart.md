@@ -14,7 +14,7 @@ python -m biomount watch --demo --text
 
 ## 对照本地 VCF 或文稿
 
-先按[公告指南](advisories.md)将取得的公开包安装到本地，安装时必须验证可信签名或用独立取得的摘要固定版本。可用 `bm admin advisory list` 检查安装记录。未安装时命令会停止，只有一个流时可省略 `--stream`，多个流需明确选择。检查会复核已安装的公告内容与登记摘要，如需锁定特定版本还可传入 `--revision FEED_ID --expect FEED_ID`。请保护本地登记目录。
+先按[公告指南](advisories.md)将取得的公开包安装到本地，安装时必须验证可信签名或用独立取得的摘要固定版本。可用 `bm data advisory list` 检查安装记录。未安装时命令会停止，只有一个流时可省略 `--stream`，多个流需明确选择。检查会复核已安装的公告内容与登记摘要，如需锁定特定版本还可传入 `--revision FEED_ID --expect FEED_ID`。请保护本地登记目录。
 
 ```bash
 bm watch cohort.vcf.gz --assembly GRCh38 --stream clinvar --text
@@ -96,9 +96,9 @@ cat "$work/result/claims.json"
 | --- | --- | --- |
 | 对照已安装的公告 | `bm watch --stream clinvar --name study` | `biomount audit advisories` |
 | 比较两个快照中的规则结果 | `bm claim --baseline OLD --current NEW --rules rules.json --out result` | `biomount impact evaluate` |
-| 核验冻结快照 | `bm verify DIR --expect SHA256` | `biomount verify` |
+| 核验冻结快照 | `bm data verify-snapshot DIR --expect SHA256` | `biomount verify` |
 | 通过标准输入输出提供快照 | `bm --mode offline serve --snapshot DIR` | `biomount --mode offline serve` |
-| 查看本地已安装的公告 | `bm admin advisory list` | `biomount advisory list` |
+| 查看本地已安装的公告 | `bm data advisory list` | `biomount advisory list` |
 
 将 `--mode` 或兼容选项 `--private` 放在命令前，例如 `bm --mode offline admin check`。运行 `bm watch --help` 等命令可查看原入口的完整参数。只使用 `bm` 时显示帮助，启动 MCP 请用 `bm serve`。
 

@@ -60,12 +60,12 @@ def case(tmp_path, monkeypatch):
         return ["--claim", claim, "--baseline", before, "--current", current, "--rules", str(rules)]
 
     def issue(name, current=after, observed="2026-01-10", claim=CLAIM):
-        return ["claim", "badge", "build", "--public", "--out", str(tmp_path / name), "--identity", IDENTITY,
+        return ["exp", "badge", "build", "--public", "--out", str(tmp_path / name), "--identity", IDENTITY,
                 "--key", str(key), "--observed", observed, *evidence(current, claim)]
 
     trust = ["--identity", IDENTITY, "--allowed-signers", str(signers)]
-    verify = ["claim", "badge", "verify", str(tmp_path / "badge"), *trust]
-    return issue, verify, evidence, snapshot, ["claim", "badge", "subscribe", *trust]
+    verify = ["exp", "badge", "verify", str(tmp_path / "badge"), *trust]
+    return issue, verify, evidence, snapshot, ["exp", "badge", "subscribe", *trust]
 
 
 def test_issue_replay_and_tamper(tmp_path, case, capsys):

@@ -376,7 +376,7 @@ def _inputs(p, required):
 
 
 def command(argv):
-    p = argparse.ArgumentParser(prog="bm claim contribute", description=__doc__, allow_abbrev=False)
+    p = argparse.ArgumentParser(prog="bm exp contribute", description=__doc__, allow_abbrev=False)
     actions = p.add_subparsers(dest="action", required=True)
     for name in ("draft", "verify", "approve"):
         sub = actions.add_parser(name, allow_abbrev=False)

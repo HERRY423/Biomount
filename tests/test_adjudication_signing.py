@@ -12,7 +12,7 @@ from biomount.config import CONFIG
 from biomount.execution import digest
 from biomount.projects import json_bytes
 
-CLI = ["claim", "adjudicate"]
+CLI = ["exp", "adjudicate"]
 ROLES = ("first", "second", "arbitration")
 NAMES = {"first": "key-a", "second": "key-b", "arbitration": "key-c"}
 ONE = [("s1", "still_holds"), ("s2", "now_false"), ("s3", "now_false")]

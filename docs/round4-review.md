@@ -68,7 +68,7 @@
 
 ### 2.5 降低首次使用和维护成本
 
-`bm watch` 检查一次已安装公告，`bm claim` 比较规则，`bm verify` 验证快照，`bm serve` 提供 MCP 服务。高级功能可用 `bm admin` 或原命令。[发行流程](../.github/workflows/package.yml) 在源码目录外安装 wheel 并重跑示例。发布需受保护的正式版本标签、对应版本和 PyPI 信任配置。
+`bm watch` 检查一次已安装公告，`bm claim` 比较规则，`bm data verify-snapshot` 验证快照，`bm serve` 提供 MCP 服务。实验功能用 `bm exp`，管理功能用 `bm data` 或原命令。[发行流程](../.github/workflows/package.yml) 在源码目录外安装 wheel 并重跑示例。发布需受保护的正式版本标签、对应版本和 PyPI 信任配置。
 
 本机安装演练只证明这一套环境可用。建议在独立环境记录首次安装成功率、首次审计耗时、求助次数以及一周内复用情况，再判断“3 分钟首次审计”和外部采用目标。
 

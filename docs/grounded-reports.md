@@ -28,7 +28,7 @@ cat "$work/note/report.txt"
 python -m biomount verify report "${inputs[@]}" --template "$work/note.txt" --verify "$work/note"
 ~~~
 
-The rendered note reads “VCV000598618 review stars 1 → 2. Rule result now_false.” The original rule required fewer than two stars. Both the record and the condition must be inspected to interpret the result. Use `bm verify report` after installation. A replayable comparison `--workspace DIR` can replace the two snapshot arguments.
+The rendered note reads “VCV000598618 review stars 1 → 2. Rule result now_false.” The original rule required fewer than two stars. Both the record and the condition must be inspected to interpret the result. Use `bm report verify` after installation. A replayable comparison `--workspace DIR` can replace the two snapshot arguments.
 
 ## What a slot means
 
@@ -55,8 +55,8 @@ The directory contains the template, text, an escaped script-free HTML view, cla
 Use a trusted copy of the rules and inputs. Without `--template` or `--table`, replay reads the supplied directory's template. Pin `--expect REPORT_ID` from an independent channel or require a known publisher. A self-consistent unsigned replacement cannot prove authorship. With OpenSSH, the operator can sign locally and a reviewer can verify against an independently maintained allowed-signers file outside the report.
 
 ~~~bash
-bm verify report "${inputs[@]}" --table --out "$work/signed" --identity "$PRINCIPAL" --key "$KEY"
-bm verify report "${inputs[@]}" --table --verify "$work/signed" --identity "$PRINCIPAL" --allowed-signers "$TRUST"
+bm report verify "${inputs[@]}" --table --out "$work/signed" --identity "$PRINCIPAL" --key "$KEY"
+bm report verify "${inputs[@]}" --table --verify "$work/signed" --identity "$PRINCIPAL" --allowed-signers "$TRUST"
 ~~~
 
 A signature attributes the packaged bytes to a key. It makes no claim about clinical review. Exit 0 means successful rendering or replay even when a research condition fails. For a policy gate use `bm claim --fail-on any`. Invalid reports return 2. Template errors include a code and a zero-based Unicode code point offset on stderr without echoing text.
