@@ -12,6 +12,7 @@ def isolated(tmp_path, monkeypatch):
     for key in ("BIOMOUNT_PROJECT", "BIOMOUNT_SNAPSHOT", "BIOMOUNT_DEADLINE", "MCPFS_REQUEST_MAX_MS", "MCPFS_REQUEST_IDLE_MS"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MCPFS_FUSEFS", "/test/mcpfs")
+    monkeypatch.setattr(mount, "_require_runtime", lambda binary, options: None)
     monkeypatch.setattr(CONFIG, "data_dir", tmp_path)
     monkeypatch.setattr(mount.os, "execvpe", Mock(side_effect=SystemExit(0)))
 

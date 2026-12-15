@@ -120,6 +120,31 @@ def _network_namespace():
     return None
 
 
+_RUNTIME_PIN = "48b359f59fb58b7d679594d42dadaa205fd2e62c"
+_BASE = {"catalog_limits", "deadlines", "initialize_first", "read_only_cache"}
+
+
+def _require_runtime(binary, options):
+    """Fail before creating a mountpoint or passing any selectors or credentials."""
+    required = _BASE | {feature for feature, enabled in (
+        ("dynamic", options.dynamic), ("observation", options.observe),
+        ("verified_backing", options.backing_socket), ("control", options.ctl_sock)) if enabled}
+    try:
+        result = subprocess.run([binary, "--capabilities-json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10, env={"PATH": os.defpath, "LANG": "C"})
+        if result.returncode or len(result.stdout) > 16384:
+            raise ValueError()
+        doc = json.loads(result.stdout)
+        if (not isinstance(doc, dict) or doc.get("binary") != "mcpfs-fusefs" or type(doc.get("protocol")) is not int
+                or doc["protocol"] != 1 or doc.get("upstream") != _RUNTIME_PIN
+                or not isinstance(doc.get("features"), list)
+                or not all(isinstance(v, str) for v in doc["features"])
+                or not required.issubset(doc["features"])):
+            raise ValueError()
+    except (OSError, ValueError, subprocess.TimeoutExpired, RecursionError):
+        raise ValueError("incompatible mcpfs capabilities, rebuild with scripts/install_mcpfs.sh") from None
+
+
 def run(argv, prefix):
     parser = argparse.ArgumentParser(prog="biomount mount", description=__doc__, allow_abbrev=False)
     parser.add_argument("mountpoint", type=Path, nargs="?", default=Path.home() / "bio")
@@ -194,7 +219,7 @@ def run(argv, prefix):
     needs_ns = any(peer.command and (mode == "offline" or peer.managed) for peer in peers)
     netns = _network_namespace() if needs_ns else None
     root = Path(__file__).resolve().parent.parent
-    local = root / "third_party/mcpfs/target/release/mcpfs-fusefs"
+    local = root / "rust/mcpfs/target/release/mcpfs-fusefs"
     binary = os.environ.get("MCPFS_FUSEFS") or (str(local) if local.is_file() else shutil.which("mcpfs-fusefs"))
     if not binary:
         raise ValueError("install mcpfs-fusefs with scripts/install_mcpfs.sh or set MCPFS_FUSEFS")
@@ -255,6 +280,7 @@ def run(argv, prefix):
             cmd.extend(peer.arguments(mode, netns, env))
     else:
         cmd = [binary, "mount", *limits, "stdio://", str(mountpoint), *extra, "--", *core]
+    _require_runtime(binary, opts)
     mountpoint.mkdir(parents=True, exist_ok=True)
     print(f"For hosts running updatedb, include {mountpoint} in PRUNEPATHS in /etc/updatedb.conf.", file=sys.stderr)
     if not opts.background:

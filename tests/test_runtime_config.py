@@ -333,6 +333,7 @@ def test_mount_uses_explicit_settings_without_leaking_to_peer(tmp_path, monkeypa
     monkeypatch.setenv("BIOMOUNT_PROJECT", "/wrong/project")
     monkeypatch.setenv("BIOMOUNT_GENES_FILE", "/wrong/panel")
     monkeypatch.setenv("MCPFS_FUSEFS", "/test/mcpfs")
+    monkeypatch.setattr(mount, "_require_runtime", lambda binary, options: None)
     cfg = settings(tmp_path, genes=("APP",), ledger_key="local-abc", ncbi_api_key="local-def",
                    workers=7, deadline_s=2.5)
     with runtime(cfg), patch.object(mount.os, "execvpe", side_effect=SystemExit) as launch:

@@ -287,6 +287,7 @@ def test_explicit_public_mount_binds_profile_to_command_and_project(tmp_path, mo
     with pytest.raises(ValueError, match="live project"):
         mount.run(args + ["--mode", "offline"], [])
     monkeypatch.setenv("MCPFS_FUSEFS", "/mock/mcpfs")
+    monkeypatch.setattr(mount, "_require_runtime", lambda binary, options: None)
     monkeypatch.setattr(mount, "_network_namespace", lambda: "/mock/unshare")
     created = []
 

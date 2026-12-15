@@ -123,7 +123,7 @@ def smoke():
     if sys.platform != "linux" or not Path("/dev/fuse").is_char_device() or not unmount:
         print("Requires Linux, /dev/fuse and fusermount3.", file=sys.stderr)
         return 77
-    binary = Path(os.environ.get("MCPFS_FUSEFS", ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")).resolve()
+    binary = Path(os.environ.get("MCPFS_FUSEFS", ROOT / "rust/mcpfs/target/release/mcpfs-fusefs")).resolve()
     helper = binary.with_name("mcpfs")
     for exe in (binary, helper):
         if not exe.is_file() or not os.access(exe, os.X_OK):

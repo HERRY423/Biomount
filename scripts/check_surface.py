@@ -52,6 +52,8 @@ def metrics(files):
     if set(routes) != {"watch", "claim", "report", "serve", "data"} or len(operations) > 5:
         raise SystemExit("Use only the five public bm routes and keep experiments opt-in")
     patches = [p for p in files if p.startswith("scripts/mcpfs-patches/") and p.endswith(".patch")]
+    if patches:
+        raise SystemExit("Review runtime changes in the Cargo workspace")
     digest = hashlib.sha256()
     for name, data in sorted((Path(p).name, code[p]) for p in runtime if p in code and FROZEN.fullmatch(Path(p).name)):
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())

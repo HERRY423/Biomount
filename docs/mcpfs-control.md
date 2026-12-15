@@ -4,12 +4,12 @@
 
 ## 无挂载调用
 
-从仓库根目录运行。需要安装好 Biomount、固定提交的 `third_party/mcpfs` 及已缓存的 Rust 依赖。只构建工具助手时用以下命令。完整安装可用 `scripts/install_mcpfs.sh`。
+从仓库根目录运行。需要安装好 Biomount、固定提交的 `rust/mcpfs` 及已缓存的 Rust 依赖。只构建工具助手时用以下命令。完整安装可用 `scripts/install_mcpfs.sh`。
 
 ~~~bash
-bash scripts/with_mcpfs_patches.sh cargo build --offline --locked --release \
-  --manifest-path third_party/mcpfs/Cargo.toml -p mcpfs
-bin="${CARGO_TARGET_DIR:-third_party/mcpfs/target}/release/mcpfs"
+cargo build --offline --locked --release \
+  --manifest-path rust/mcpfs/Cargo.toml -p mcpfs
+bin="${CARGO_TARGET_DIR:-rust/mcpfs/target}/release/mcpfs"
 ~~~
 
 下面的子 shell 在私有临时目录下开一个服务，查询两次本地 HBB 记录，然后关闭服务。已准备好服务后，客户端工具名取自 VFS 的 `tools/` 文件名，例如 `gene_lookup`。工具成功时返回 JSON 或原始文本，失败时退出码非零。工具返回的结构化错误仍会写入标准输出。

@@ -82,7 +82,7 @@ def run():
     if not path:
         raise ValueError("run data build-catalog in BIOMOUNT_DATA_DIR first")
     genes = catalog.entries(path)
-    binary = Path(os.environ.get("MCPFS_FUSEFS", ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")).resolve()
+    binary = Path(os.environ.get("MCPFS_FUSEFS", ROOT / "rust/mcpfs/target/release/mcpfs-fusefs")).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         mount, counter = work / "mount", work / "internet-sockets"

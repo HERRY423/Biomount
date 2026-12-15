@@ -30,10 +30,10 @@
 
 ~~~bash
 bash scripts/install_mcpfs.sh
-bin=third_party/mcpfs/target/release
-bash scripts/with_mcpfs_patches.sh cargo test --workspace --locked \
-  --manifest-path third_party/mcpfs/Cargo.toml
-bash scripts/with_mcpfs_patches.sh cargo build --locked --release \
+bin=rust/mcpfs/target/release
+cargo test --workspace --locked \
+  --manifest-path rust/mcpfs/Cargo.toml
+cargo build --locked --release \
   --manifest-path tests/vfs_probe/Cargo.toml --examples
 probes=tests/vfs_probe/target/release/examples
 python tests/mcpfs_deadlines.py "$probes/deadlines"
@@ -65,4 +65,4 @@ python tests/mcpfs_architecture.py "$probes/architecture" --sparse-gib 10
 
 ## 补丁维护
 
-[构建包装脚本](../scripts/with_mcpfs_patches.sh)在固定提交上临时应用七份补丁。新增的 [VFS 补丁](../scripts/mcpfs-patches/biomount-vfs.patch)集中处理资源、元数据、观察和两个适配器的回收。[工具桥补丁](../scripts/mcpfs-patches/control-bridge.patch)负责命令行与控制协议。脚本用独立索引识别已经应用的补丁，只撤销本次添加的部分。已验证空白、旧系列、新系列以及部分暂存的检出状态。自行选择其他上游提交时不应用这套补丁。
+The [in-tree workspace](../rust/mcpfs/UPSTREAM.md) is built directly. The mount checks the executable with `--capabilities-json` before creating the mountpoint. It rejects mismatched revisions, unsupported protocol versions and missing capabilities.

@@ -78,7 +78,7 @@ Open `demo/handoff/README.md` under the temporary directory. The first change al
 
 ## Optional Linux mount
 
-Build the pinned mcpfs revision with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. This build downloads dependencies. From the same shell as the walkthrough, run the following after the build.
+Build the [in-tree mcpfs workspace](rust/mcpfs/UPSTREAM.md) with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. Cargo uses the checked-in lockfile. The mount requires a compatible capability handshake. From the same shell as the walkthrough, run the following after the build.
 
 ~~~sh
 python -m biomount mount "$work/bio" --snapshot "$snap" --background

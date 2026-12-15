@@ -2,7 +2,7 @@
 
 固定版本 [mcpfs 的请求实现](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) 给 `resources/read` 和 `tools/call` 各留五秒。这个限制对本地文件读取、远端查询和工具调用同样生效。目录发现、订阅和连接另有超时。Biomount 还为上游请求单独计时，默认等四秒，届时可能返回 `BIOMOUNT_PENDING`。
 
-[补丁](../scripts/mcpfs-patches/request-deadlines.patch) 复用锁定的 rmcp 3.6.0 的请求机制。旧二进制需要重新构建。安装脚本和 VFS 探针在固定提交上使用同一组补丁。自行选择其他 mcpfs 提交时，这组补丁不会应用。
+[请求实现](../rust/mcpfs/vfs/src/mcp.rs) 复用锁定的 rmcp 3.6.0 的请求机制。旧二进制需要重新构建。安装脚本和 VFS 探针在固定提交上使用同一组补丁。自行选择其他 mcpfs 提交时，这组补丁不会应用。
 
 ## 本轮默认值
 
@@ -40,9 +40,9 @@ MCPFS_REQUEST_IDLE_MS=5000 MCPFS_REQUEST_MAX_MS=30000 BIOMOUNT_DEADLINE=25 \
 需要本地固定的 mcpfs 源码和缓存好的 Rust 依赖。以下命令从仓库根目录运行，不需要内核挂载。构建包装脚本会在退出时撤销本次临时应用的补丁，并保留用户原有的补丁和暂存变更。
 
 ~~~bash
-bash scripts/with_mcpfs_patches.sh cargo test --offline --locked \
-  --manifest-path third_party/mcpfs/Cargo.toml -p mcpfs-vfs
-bash scripts/with_mcpfs_patches.sh cargo build --offline --locked \
+cargo test --offline --locked \
+  --manifest-path rust/mcpfs/Cargo.toml -p mcpfs-vfs
+cargo build --offline --locked \
   --manifest-path tests/vfs_probe/Cargo.toml --example deadlines
 python tests/mcpfs_deadlines.py tests/vfs_probe/target/debug/examples/deadlines
 python -m pytest -q tests/test_mcpfs_deadline_patch.py

@@ -234,7 +234,7 @@ def check_rna(mount, env):
 
 
 def smoke(literature=False, federation=False, workspace_view=False, release_mode=None, spatial=False, rna=False, impact=False):
-    binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
+    binary = os.environ.get("MCPFS_FUSEFS") or str(ROOT / "rust/mcpfs/target/release/mcpfs-fusefs")
     unmount = shutil.which("fusermount3")
     if sys.platform != "linux" or not Path("/dev/fuse").exists() or not unmount or not os.access(binary, os.X_OK):
         print("Requires Linux with /dev/fuse, fusermount3 and a built mcpfs-fusefs.", file=sys.stderr)

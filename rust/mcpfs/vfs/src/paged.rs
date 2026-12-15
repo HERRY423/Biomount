@@ -1,0 +1,395 @@
+//! One opt-in host-local file, authorized by a digest supplied by the operator.
+//! No path, descriptor or Merkle metadata comes from the MCP server or guest.
+
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::FsError;
+
+const BLOCK: u64 = 64 * 1024;
+const PAGE: u64 = 4096;
+const HASH: u64 = 32;
+const FANOUT: u64 = PAGE / HASH;
+const MAX_READ: u32 = 1024 * 1024;
+
+pub(crate) struct Paged {
+    data: File,
+    proof: File,
+    size: u64,
+    levels: Vec<(u64, u64)>,
+    root: [u8; 32],
+    pub(crate) projection_id: String,
+    pub(crate) merkle_root: String,
+    pub(crate) sha256: String,
+    pub(crate) assembly: String,
+    pub(crate) release: String,
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+impl Paged {
+    pub(crate) fn connect() -> Result<Option<Self>> {
+        let path = std::env::var_os("MCPFS_BACKING_SOCKET");
+        let pin = std::env::var_os("MCPFS_BACKING_EXPECT");
+        if path.is_none() && pin.is_none() {
+            return Ok(None);
+        }
+        #[cfg(not(target_os = "linux"))]
+        anyhow::bail!("local fd backing requires Linux");
+        #[cfg(target_os = "linux")]
+        {
+            let path = path.context("missing MCPFS_BACKING_SOCKET")?;
+            let pin = pin
+                .as_deref()
+                .and_then(|s| s.to_str())
+                .context("missing MCPFS_BACKING_EXPECT")?;
+            ensure!(is_hash(pin), "invalid MCPFS_BACKING_EXPECT");
+            let (bytes, [data, proof]) = receive(std::path::Path::new(&path), pin)?;
+            Ok(Some(Self::from_files(&bytes, pin, data, proof)?))
+        }
+    }
+
+    fn from_files(bytes: &[u8], pin: &str, data: File, proof: File) -> Result<Self> {
+        // The packet contains the exact canonical preimage of the projection ID.
+        ensure!(
+            format!("{:x}", Sha256::digest(bytes)) == pin,
+            "projection ID mismatch"
+        );
+        let meta: Value = serde_json::from_slice(bytes)?;
+        ensure!(
+            meta["format"] == "biomount.columnar.v2",
+            "expected v2 projection"
+        );
+        let table = &meta["table"];
+        let size = table["bytes"].as_u64().context("missing byte count")?;
+        ensure!(size > 0 && size <= i64::MAX as u64, "invalid table size");
+        let merkle_root = table["merkle_root"]
+            .as_str()
+            .context("missing Merkle root")?;
+        let sha256 = table["sha256"].as_str().context("missing file digest")?;
+        ensure!(
+            is_hash(merkle_root) && is_hash(sha256),
+            "invalid projection hashes"
+        );
+        let release = meta["source"]["release"]
+            .as_str()
+            .context("missing release")?;
+        let assembly = meta["assembly"].as_str().context("missing assembly")?;
+        ensure!(
+            matches!(assembly, "GRCh37" | "GRCh38")
+                && !release.is_empty()
+                && release.len() <= 1024
+                && !release.chars().any(char::is_control),
+            "invalid release metadata"
+        );
+        let mut root = [0; 32];
+        for (i, byte) in root.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&merkle_root[2 * i..2 * i + 2], 16)?;
+        }
+        let mut levels = Vec::new();
+        let mut count = size.div_ceil(BLOCK);
+        let mut offset = 0;
+        loop {
+            levels.push((offset, count * HASH));
+            offset += count * HASH;
+            if count <= FANOUT {
+                break;
+            }
+            count = count.div_ceil(FANOUT);
+        }
+        for (file, len) in [(&data, size), (&proof, offset)] {
+            let info = file.metadata()?;
+            ensure!(
+                info.is_file() && info.len() == len,
+                "invalid backing file type or size"
+            );
+        }
+        Ok(Self {
+            data,
+            proof,
+            size,
+            levels,
+            root,
+            projection_id: pin.to_owned(),
+            merkle_root: merkle_root.to_owned(),
+            sha256: sha256.to_owned(),
+            assembly: assembly.to_owned(),
+            release: release.to_owned(),
+        })
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.size
+    }
+
+    // v2: packed leaf hashes first, then hashes of each 4 KiB proof page.
+    // Check the exact bytes in our buffer before copying any slice to the reply.
+    fn checked_block(&self, mut number: u64, buf: &mut [u8]) -> Result<(), FsError> {
+        self.data
+            .read_exact_at(buf, number * BLOCK)
+            .map_err(|_| FsError::Io)?;
+        let mut expected = Sha256::new().chain_update([0]).chain_update(buf).finalize();
+        let mut page = [0u8; PAGE as usize];
+        for &(offset, length) in &self.levels {
+            let slot = ((number % FANOUT) * HASH) as usize;
+            number /= FANOUT;
+            let start = number * PAGE;
+            let content = &mut page[..(length - start).min(PAGE) as usize];
+            self.proof
+                .read_exact_at(content, offset + start)
+                .map_err(|_| FsError::Io)?;
+            if content[slot..slot + 32] != expected[..] {
+                return Err(FsError::Io);
+            }
+            expected = Sha256::new()
+                .chain_update([1])
+                .chain_update(content)
+                .finalize();
+        }
+        if expected[..] != self.root {
+            return Err(FsError::Io);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read(&self, offset: u64, size: u32) -> Result<Vec<u8>, FsError> {
+        if offset >= self.size || size == 0 {
+            return Ok(Vec::new());
+        }
+        if size > MAX_READ {
+            return Err(FsError::Io);
+        }
+        let end = (offset + size as u64).min(self.size);
+        let mut output = Vec::with_capacity((end - offset) as usize);
+        let mut block = vec![0; BLOCK as usize];
+        for n in offset / BLOCK..end.div_ceil(BLOCK) {
+            let start = n * BLOCK;
+            let buf = &mut block[..(self.size - start).min(BLOCK) as usize];
+            self.checked_block(n, buf)?;
+            output.extend_from_slice(
+                &buf[offset.saturating_sub(start) as usize..(end - start).min(BLOCK) as usize],
+            );
+        }
+        Ok(output)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn receive(path: &std::path::Path, pin: &str) -> Result<(Vec<u8>, [File; 2])> {
+    use std::io;
+    use std::mem::{size_of, zeroed};
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    fn checked(n: i32) -> io::Result<i32> {
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n)
+        }
+    }
+
+    ensure!(
+        path.is_absolute() && path.canonicalize()? == path,
+        "invalid backing socket path"
+    );
+    let directory = path
+        .parent()
+        .context("missing backing directory")?
+        .symlink_metadata()?;
+    let node = path.symlink_metadata()?;
+    // SAFETY: geteuid has no arguments, no pointers and no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    ensure!(
+        directory.is_dir()
+            && directory.uid() == uid
+            && directory.mode() & 0o7777 == 0o700
+            && node.file_type().is_socket()
+            && node.uid() == uid
+            && node.mode() & 0o777 == 0o600,
+        "expected an owned 0600 backing socket in an owned 0700 directory"
+    );
+
+    // SAFETY: zero is a valid initialization for all C structures here. All
+    // pointers address live typed values or bounded buffers of the supplied size.
+    // Linux SOCK_SEQPACKET is message-oriented; never reassemble ancillary data.
+    unsafe {
+        let mut addr: libc::sockaddr_un = zeroed();
+        addr.sun_family = libc::AF_UNIX as _;
+        let name = path.as_os_str().as_bytes();
+        ensure!(name.len() < addr.sun_path.len(), "backing path too long");
+        for (dest, &src) in addr.sun_path.iter_mut().zip(name) {
+            *dest = src as _;
+        }
+        let fd = checked(libc::socket(
+            libc::AF_UNIX,
+            libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            0,
+        ))?;
+        let _socket = File::from_raw_fd(fd);
+        checked(libc::connect(
+            fd,
+            (&addr as *const libc::sockaddr_un).cast(),
+            size_of::<libc::sockaddr_un>() as _,
+        ))?;
+        let mut creds: libc::ucred = zeroed();
+        let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+        checked(libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut creds as *mut libc::ucred).cast(),
+            &mut len,
+        ))?;
+        ensure!(
+            len as usize == size_of::<libc::ucred>() && creds.uid == uid,
+            "backing peer UID mismatch"
+        );
+        ensure!(
+            libc::send(fd, pin.as_ptr().cast(), pin.len(), libc::MSG_NOSIGNAL) == 64,
+            "backing request failed"
+        );
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        ensure!(
+            checked(libc::poll(&mut pfd, 1, 3000))? > 0,
+            "backing response timed out"
+        );
+
+        let mut bytes = vec![0u8; 65536];
+        let mut iov = libc::iovec {
+            iov_base: bytes.as_mut_ptr().cast(),
+            iov_len: bytes.len(),
+        };
+        let mut control = [0usize; 8];
+        let mut msg: libc::msghdr = zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = size_of_val(&control);
+        let n = libc::recvmsg(fd, &mut msg, libc::MSG_CMSG_CLOEXEC);
+        ensure!(n >= 0, "backing response failed");
+        // Take ownership of *all* received descriptors before validating the
+        // packet. Rejected packets, including truncated ones, must not leak fds.
+        let mut files = Vec::new();
+        let mut unexpected = false;
+        let mut header = libc::CMSG_FIRSTHDR(&msg);
+        while !header.is_null() {
+            if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
+                let count = ((*header).cmsg_len - libc::CMSG_LEN(0) as usize) / size_of::<i32>();
+                let fds = libc::CMSG_DATA(header).cast::<i32>();
+                for i in 0..count {
+                    files.push(File::from_raw_fd(*fds.add(i)));
+                }
+            } else {
+                unexpected = true;
+            }
+            header = libc::CMSG_NXTHDR(&msg, header);
+        }
+        ensure!(
+            !unexpected && n > 0 && msg.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) == 0,
+            "invalid or incomplete backing response"
+        );
+        let files: [File; 2] = files
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("expected two backing fds"))?;
+        for file in &files {
+            let flags = checked(libc::fcntl(file.as_raw_fd(), libc::F_GETFL))?;
+            ensure!(
+                flags & (libc::O_ACCMODE | libc::O_PATH) == libc::O_RDONLY,
+                "expected read-only backing fds"
+            );
+        }
+        bytes.truncate(n as usize);
+        Ok((bytes, files))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::fd::FromRawFd;
+
+    fn file(bytes: &[u8]) -> File {
+        // SAFETY: a valid static C string and exclusive ownership of the new descriptor.
+        let fd = unsafe { libc::memfd_create(c"paged-test".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(fd >= 0);
+        let f = unsafe { File::from_raw_fd(fd) };
+        f.write_all_at(bytes, 0).unwrap();
+        f
+    }
+
+    fn hash(tag: u8, bytes: &[u8]) -> [u8; 32] {
+        Sha256::new()
+            .chain_update([tag])
+            .chain_update(bytes)
+            .finalize()
+            .into()
+    }
+
+    #[test]
+    fn authenticated_boundary_reads_and_denials() {
+        let split = BLOCK * FANOUT;
+        let mut payload = vec![7u8; split as usize];
+        payload.extend_from_slice(b"end");
+        let mut proof: Vec<_> = payload
+            .chunks(BLOCK as usize)
+            .flat_map(|part| hash(0, part))
+            .collect();
+        let parents: Vec<_> = proof
+            .chunks(PAGE as usize)
+            .flat_map(|page| hash(1, page))
+            .collect();
+        let root = hash(1, &parents);
+        proof.extend(parents);
+        let json = serde_json::json!({
+            "format":"biomount.columnar.v2", "assembly":"GRCh38", "source":{"release":"synthetic"},
+            "table":{"bytes": payload.len(), "sha256": format!("{:x}",Sha256::digest(&payload)),
+                     "merkle_root": root.iter().map(|b|format!("{b:02x}")).collect::<String>()}
+        })
+        .to_string();
+        let meta = json.as_bytes();
+        let pin = format!("{:x}", Sha256::digest(meta));
+        let data = file(&payload);
+        let index = file(&proof);
+        let open = |id: &str| {
+            Paged::from_files(
+                meta,
+                id,
+                data.try_clone().unwrap(),
+                index.try_clone().unwrap(),
+            )
+        };
+        assert!(open(&"0".repeat(64)).is_err());
+        let p = open(&pin).unwrap();
+        assert_eq!(p.read(split - 1, 16).unwrap(), b"\x07end");
+        assert!(p.read(u64::MAX, 1).unwrap().is_empty());
+        assert!(p.read(0, MAX_READ + 1).is_err());
+        data.write_all_at(b"x", split + 2).unwrap();
+        assert!(p.read(split, 1).is_err());
+        assert!(p.read(split - 1, 2).is_err());
+        assert_eq!(p.read(0, 2).unwrap(), [7, 7]);
+        data.write_all_at(b"d", split + 2).unwrap();
+        let last = proof.len() - 1;
+        index.write_all_at(&[proof[last] ^ 1], last as u64).unwrap();
+        assert!(p.read(0, 2).is_err());
+        index.write_all_at(&[proof[last]], last as u64).unwrap();
+        assert_eq!(p.read(split, 1).unwrap(), b"e");
+        data.set_len(split).unwrap();
+        assert!(p.read(split, 1).is_err());
+        assert!(open(&pin).is_err());
+    }
+}

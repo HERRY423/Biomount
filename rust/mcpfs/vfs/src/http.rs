@@ -1,0 +1,473 @@
+use std::collections::HashMap;
+use std::future::ready;
+use std::io;
+use std::sync::Arc;
+
+use futures::StreamExt;
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderName, HeaderValue, WWW_AUTHENTICATE};
+use reqwest::{Response, StatusCode};
+use rmcp::model::{ClientJsonRpcMessage, ClientRequest, ErrorData, ServerJsonRpcMessage};
+use rmcp::transport::common::client_side_sse::BoxedSseResponse;
+use rmcp::transport::common::http_header::{
+    EVENT_STREAM_MIME_TYPE, HEADER_SESSION_ID, JSON_MIME_TYPE,
+};
+use rmcp::transport::streamable_http_client::{
+    AuthRequiredError, InsufficientScopeError, StreamableHttpClient, StreamableHttpError,
+    StreamableHttpPostResponse,
+};
+use sse_stream::SseStream;
+
+use crate::catalog_result::{CatalogRequests, RawMessage};
+
+// Match the SDK's stdio frame and SSE event limits.
+const MAX_BODY: usize = 16 * 1024 * 1024;
+
+type HttpError = StreamableHttpError<reqwest::Error>;
+type PostResponse = StreamableHttpPostResponse;
+
+/// The SDK's reqwest backend buffers entire non-SSE POST responses before decoding.
+/// Keep the SDK transport worker and its GET/DELETE implementations and bound POST reads here.
+#[derive(Clone)]
+pub(crate) struct BoundedHttpClient {
+    client: reqwest::Client,
+    catalog: Arc<CatalogRequests>,
+}
+
+impl BoundedHttpClient {
+    pub(crate) fn new() -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            client: reqwest::Client::builder()
+                // Match the SDK's defaults. Redirects can disclose caller-supplied headers.
+                .pool_max_idle_per_host(0)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            catalog: Arc::default(),
+        })
+    }
+
+    fn decode(&self, body: &[u8]) -> serde_json::Result<ServerJsonRpcMessage> {
+        if self.catalog.pending() {
+            self.catalog.decode(serde_json::from_slice(body)?)
+        } else {
+            serde_json::from_slice(body)
+        }
+    }
+
+    fn preserve_catalog(&self, stream: BoxedSseResponse) -> BoxedSseResponse {
+        let catalog = self.catalog.clone();
+        stream
+            .map(move |event| {
+                event.map(|mut event| {
+                    if matches!(event.event.as_deref(), None | Some("") | Some("message"))
+                        && catalog.pending()
+                        && let Some(data) = &mut event.data
+                        && let Ok(mut message) = serde_json::from_str::<RawMessage>(data)
+                        && catalog.preserve(&mut message)
+                    {
+                        *data = serde_json::to_string(&message).expect("serializing a JSON result");
+                    }
+                    event
+                })
+            })
+            .boxed()
+    }
+}
+
+impl StreamableHttpClient for BoundedHttpClient {
+    type Error = reqwest::Error;
+
+    async fn get_stream(
+        &self,
+        uri: Arc<str>,
+        session_id: Option<Arc<str>>,
+        last_event_id: Option<String>,
+        auth_token: Option<String>,
+        headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<BoxedSseResponse, HttpError> {
+        self.get_stream_with_max_sse_event_size(
+            uri,
+            session_id,
+            last_event_id,
+            auth_token,
+            headers,
+            MAX_BODY,
+        )
+        .await
+    }
+
+    async fn get_stream_with_max_sse_event_size(
+        &self,
+        uri: Arc<str>,
+        session_id: Option<Arc<str>>,
+        last_event_id: Option<String>,
+        auth_token: Option<String>,
+        headers: HashMap<HeaderName, HeaderValue>,
+        max_event_size: usize,
+    ) -> Result<BoxedSseResponse, HttpError> {
+        let stream = self
+            .client
+            .get_stream_with_max_sse_event_size(
+                uri,
+                session_id,
+                last_event_id,
+                auth_token,
+                headers,
+                max_event_size,
+            )
+            .await?;
+        Ok(self.preserve_catalog(stream))
+    }
+
+    async fn delete_session(
+        &self,
+        uri: Arc<str>,
+        session_id: Arc<str>,
+        auth_token: Option<String>,
+        headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<(), HttpError> {
+        self.client
+            .delete_session(uri, session_id, auth_token, headers)
+            .await
+    }
+
+    async fn post_message(
+        &self,
+        uri: Arc<str>,
+        message: ClientJsonRpcMessage,
+        session_id: Option<Arc<str>>,
+        auth_token: Option<String>,
+        headers: HashMap<HeaderName, HeaderValue>,
+    ) -> Result<PostResponse, HttpError> {
+        self.post_message_with_max_sse_event_size(
+            uri, message, session_id, auth_token, headers, MAX_BODY,
+        )
+        .await
+    }
+
+    async fn post_message_with_max_sse_event_size(
+        &self,
+        uri: Arc<str>,
+        message: ClientJsonRpcMessage,
+        session_id: Option<Arc<str>>,
+        auth_token: Option<String>,
+        headers: HashMap<HeaderName, HeaderValue>,
+        max_event_size: usize,
+    ) -> Result<PostResponse, HttpError> {
+        let mut request = self
+            .client
+            .post(uri.as_ref())
+            .header(ACCEPT, [EVENT_STREAM_MIME_TYPE, JSON_MIME_TYPE].join(", "));
+        if let Some(token) = auth_token {
+            request = request.bearer_auth(token);
+        }
+        for (name, value) in headers {
+            if matches!(name.as_str(), "accept" | "mcp-session-id" | "last-event-id") {
+                return Err(HttpError::ReservedHeaderConflict(name.to_string()));
+            }
+            request = request.header(name, value);
+        }
+        if let Some(session_id) = &session_id {
+            request = request.header(HEADER_SESSION_ID, session_id.as_ref());
+        }
+        self.catalog.sent(&message);
+        let response = request.json(&message).send().await?;
+        let status = response.status();
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && let Some(challenge) = response.headers().get(WWW_AUTHENTICATE)
+        {
+            let challenge = challenge.to_str().map_err(|_| {
+                HttpError::UnexpectedServerResponse("invalid www-authenticate header value".into())
+            })?;
+            return Err(if status == StatusCode::UNAUTHORIZED {
+                HttpError::AuthRequired(AuthRequiredError::new(challenge.to_owned()))
+            } else {
+                HttpError::InsufficientScope(InsufficientScopeError::new(
+                    challenge.to_owned(),
+                    required_scope(challenge),
+                ))
+            });
+        }
+
+        let expects_reply = matches!(message, ClientJsonRpcMessage::Request(_));
+        if matches!(status, StatusCode::ACCEPTED | StatusCode::NO_CONTENT)
+            || (status.is_success() && !expects_reply && response.content_length() == Some(0))
+        {
+            return Ok(PostResponse::Accepted);
+        }
+        if status == StatusCode::NOT_FOUND && session_id.is_some() {
+            return Err(HttpError::SessionExpired);
+        }
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .map(|header| String::from_utf8_lossy(header.as_bytes()).into_owned());
+        let response_session = response
+            .headers()
+            .get(HEADER_SESSION_ID)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let is_json = content_type
+            .as_deref()
+            .is_some_and(|ty| ty.starts_with(JSON_MIME_TYPE));
+
+        if !status.is_success() {
+            // Sessionless discovery can be rejected by a legacy server or by middleware.
+            // Attach its error to the discovery request ID so the SDK can choose its fallback.
+            let discovery_id = if session_id.is_none()
+                && status.is_client_error()
+                && !matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+                && let ClientJsonRpcMessage::Request(request) = &message
+                && matches!(request.request, ClientRequest::DiscoverRequest(_))
+            {
+                Some(&request.id)
+            } else {
+                None
+            };
+            if discovery_id.is_none() && !is_json {
+                return Err(HttpError::UnexpectedServerResponse(
+                    format!("HTTP {status}").into(),
+                ));
+            }
+            let body = bounded_body(response, MAX_BODY).await.map_err(|error| {
+                HttpError::UnexpectedServerResponse(format!("HTTP {status}: {error}").into())
+            })?;
+            let parsed = self.decode(&body);
+            if let Some(id) = discovery_id {
+                let error = match parsed {
+                    Ok(ServerJsonRpcMessage::Error(error)) => error.error,
+                    _ => ErrorData::invalid_request(
+                        format!(
+                            "server/discover rejected with HTTP {status}: {}",
+                            preview(&body)
+                        ),
+                        None,
+                    ),
+                };
+                return Ok(PostResponse::Json(
+                    ServerJsonRpcMessage::error(error, Some(id.clone())),
+                    None,
+                ));
+            }
+            if let Ok(error @ ServerJsonRpcMessage::Error(_)) = parsed {
+                return Ok(PostResponse::Json(error, response_session));
+            }
+            return Err(HttpError::UnexpectedServerResponse(
+                format!("HTTP {status}: {}", preview(&body)).into(),
+            ));
+        }
+
+        if is_json {
+            let body = bounded_body(response, MAX_BODY).await?;
+            return match self.decode(&body) {
+                Ok(message) => Ok(PostResponse::Json(message, response_session)),
+                Err(_) if !expects_reply => Ok(PostResponse::Accepted),
+                Err(error) => Err(HttpError::UnexpectedServerResponse(
+                    format!("invalid JSON-RPC response: {error}: {}", preview(&body)).into(),
+                )),
+            };
+        }
+        if content_type
+            .as_deref()
+            .is_some_and(|ty| ty.starts_with(EVENT_STREAM_MIME_TYPE))
+        {
+            return Ok(PostResponse::Sse(
+                self.preserve_catalog(bounded_sse(response, max_event_size)),
+                response_session,
+            ));
+        }
+        Err(HttpError::UnexpectedContentType(content_type))
+    }
+}
+
+fn required_scope(challenge: &str) -> Option<String> {
+    let start = challenge.to_ascii_lowercase().find("scope=")? + "scope=".len();
+    let scope = &challenge[start..];
+    if let Some(quoted) = scope.strip_prefix('"') {
+        return quoted.split_once('"').map(|(value, _)| value.to_owned());
+    }
+    let value = scope
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .next()?;
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn preview(body: &[u8]) -> std::borrow::Cow<'_, str> {
+    if body.is_empty() {
+        return "<empty>".into();
+    }
+    String::from_utf8_lossy(&body[..body.len().min(256)])
+}
+
+async fn bounded_body(mut response: Response, limit: usize) -> Result<Vec<u8>, HttpError> {
+    let too_large = || {
+        HttpError::UnexpectedServerResponse(
+            format!("HTTP response body exceeds {limit} bytes").into(),
+        )
+    };
+    if response
+        .content_length()
+        .is_some_and(|len| len > limit as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::<u8>::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > limit - body.len() {
+            return Err(too_large());
+        }
+        let needed = body.len() + chunk.len();
+        if needed > body.capacity() {
+            let capacity = needed.max(body.capacity().saturating_mul(2)).min(limit);
+            body.reserve_exact(capacity - body.len());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+#[derive(Default)]
+struct EventBytes {
+    completed_lines: usize,
+    current_line: usize,
+    comment: bool,
+    previous_cr: bool,
+}
+
+impl EventBytes {
+    fn observe(&mut self, chunk: &[u8], limit: usize) -> io::Result<()> {
+        for &byte in chunk {
+            if std::mem::take(&mut self.previous_cr) && byte == b'\n' {
+                continue;
+            }
+            match byte {
+                b'\r' | b'\n' => {
+                    self.previous_cr = byte == b'\r';
+                    if self.current_line == 0 {
+                        self.completed_lines = 0;
+                    } else if !self.comment {
+                        self.completed_lines =
+                            self.completed_lines.saturating_add(self.current_line + 1);
+                    }
+                    self.current_line = 0;
+                }
+                _ => {
+                    if self.current_line == 0 {
+                        self.comment = byte == b':';
+                    }
+                    self.current_line += 1;
+                }
+            }
+            if self.completed_lines.saturating_add(self.current_line) > limit {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("SSE event exceeds {limit} bytes"),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn bounded_sse(response: Response, limit: usize) -> BoxedSseResponse {
+    // Check bytes before handing them to the SSE parser. Bound unfinished lines, including
+    // comments, and reset the accumulated count at each blank line.
+    let stream = response
+        .bytes_stream()
+        .scan(Some(EventBytes::default()), move |state, chunk| {
+            let Some(mut bytes) = state.take() else {
+                return ready(None);
+            };
+            let bounded = chunk.map_err(io::Error::other).and_then(|chunk| {
+                bytes.observe(&chunk, limit)?;
+                *state = Some(bytes);
+                Ok(chunk)
+            });
+            ready(Some(bounded))
+        });
+    SseStream::from_bytes_stream(stream).boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rmcp::model::{PingRequest, RequestId};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_advertised_and_streamed_oversize_before_eof() {
+        let client = BoundedHttpClient::new().unwrap();
+        for status in [StatusCode::OK, StatusCode::BAD_REQUEST] {
+            for chunked in [false, true] {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let url = format!("http://{}", listener.local_addr().unwrap()).into();
+                let serve = async {
+                    let (socket, _) = listener.accept().await.unwrap();
+                    let mut socket = BufReader::new(socket);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        assert_ne!(socket.read_line(&mut line).await.unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    let framing = if chunked {
+                        "Transfer-Encoding: chunked".to_owned()
+                    } else {
+                        format!("Content-Length: {}", MAX_BODY + 1)
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{framing}\r\n\r\n"
+                    );
+                    socket.write_all(head.as_bytes()).await.unwrap();
+                    if chunked {
+                        let chunk = vec![b' '; MAX_BODY / 4];
+                        let chunk_start = format!("{:x}\r\n", chunk.len());
+                        for _ in 0..4 {
+                            socket.write_all(chunk_start.as_bytes()).await.unwrap();
+                            socket.write_all(&chunk).await.unwrap();
+                            socket.write_all(b"\r\n").await.unwrap();
+                        }
+                        socket.write_all(b"1\r\n \r\n").await.unwrap();
+                    }
+                    // Keep the connection open so the client cannot rely on EOF to reject it.
+                    std::future::pending::<()>().await;
+                };
+                let request = async {
+                    let message = ClientJsonRpcMessage::request(
+                        ClientRequest::PingRequest(PingRequest::default()),
+                        RequestId::Number(1),
+                    );
+                    client
+                        .post_message(url, message, None, None, HashMap::new())
+                        .await
+                        .unwrap_err()
+                };
+                let err = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::select! {
+                        error = request => error,
+                        _ = serve => unreachable!(),
+                    }
+                })
+                .await
+                .expect("server is still holding the response open");
+                assert!(err.to_string().contains("body exceeds"), "{err}");
+                if !status.is_success() {
+                    assert!(err.to_string().contains(status.as_str()), "{err}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sse_limit_spans_chunks_and_resets_at_blank_lines() {
+        let mut bytes = EventBytes::default();
+        bytes.observe(b"data: 1\r", 8).unwrap();
+        bytes.observe(b"\n\r\ndata: 2\n", 8).unwrap();
+        assert!(bytes.observe(b"x", 8).is_err());
+    }
+}

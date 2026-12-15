@@ -131,7 +131,7 @@ class Mount(Directory):
         if platform.system() != "Linux":
             raise Unavailable("mcpfs FUSE requires Linux; this runner is " + platform.system())
         binary = os.environ.get("MCPFS_FUSEFS") or shutil.which("mcpfs-fusefs") or str(
-            ROOT / "third_party/mcpfs/target/release/mcpfs-fusefs")
+            ROOT / "rust/mcpfs/target/release/mcpfs-fusefs")
         self.unmount = shutil.which("fusermount3") or shutil.which("fusermount")
         if not (os.access(binary, os.X_OK) and Path("/dev/fuse").exists() and self.unmount):
             raise Unavailable("requires executable mcpfs-fusefs, /dev/fuse and fusermount3")

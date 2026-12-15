@@ -6,16 +6,16 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 563 |
-| Runtime source lines | 33,782 |
-| All source lines | 60,822 |
+| Repository files | 597 |
+| Runtime source lines | 45,366 |
+| All source lines | 72,309 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
 | Long CLI commands | 34 |
 | Public bm routes | 5 |
 | Claim operations | 5 |
-| mcpfs patches | 7 |
-| mcpfs patch lines | 3,509 |
+| mcpfs patches | 0 |
+| mcpfs patch lines | 0 |
 
 <!-- /inventory -->
 

@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end test through mcpfs's real VFS crate without mounting (works in containers
-# and CI where /dev/fuse or fusermount3 is unavailable). Requires install_mcpfs.sh.
+# Exercise the same workspace used for kernel mounts.
 set -euo pipefail
-ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
-MCPFS="$ROOT/third_party/mcpfs"
-[[ -d $MCPFS/vfs ]] || { echo "run scripts/install_mcpfs.sh first" >&2; exit 1; }
-cp -n "$MCPFS/Cargo.lock" "$ROOT/tests/vfs_probe/Cargo.lock" 2>/dev/null || true
-bash "$ROOT/scripts/with_mcpfs_patches.sh" cargo build --release --manifest-path "$ROOT/tests/vfs_probe/Cargo.toml"
-exec "$ROOT/tests/vfs_probe/target/release/vfs_probe" "$MCPFS/target/release/mcpfs" \
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+target=${CARGO_TARGET_DIR:-"$root/rust/mcpfs/target"}
+cargo build --locked --release --manifest-path "$root/tests/vfs_probe/Cargo.toml" --target-dir "$target"
+exec "$target/release/vfs_probe" "$target/release/mcpfs" \
   --resource bio://gene/GATA1/summary.md -- \
-  env PYTHONPATH="$ROOT" "${BIOMOUNT_PYTHON:-python3}" -m biomount serve
+  env PYTHONPATH="$root" "${BIOMOUNT_PYTHON:-python3}" -m biomount serve
