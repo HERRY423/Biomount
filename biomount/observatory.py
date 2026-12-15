@@ -90,6 +90,10 @@ def inspect_inputs(directory, scope="full"):
 def _changes(db, source, counts):
     left = db.execute("SELECT k,v FROM baseline ORDER BY k")
     right = db.execute("SELECT k,v FROM current ORDER BY k")
+    yield from _diff_rows(left, right, source, counts)
+
+
+def _diff_rows(left, right, source, counts):
     for old, new in _pairs(left, right):
         if old == new:
             counts["unchanged"] += 1
@@ -134,6 +138,10 @@ def _write_objects(directory, rows):
 
 
 def build(baseline, current, observed, out, scope="sample"):
+    return _build(baseline, current, observed, out, scope, _comparison)
+
+
+def _build(baseline, current, observed, out, scope, comparison):
     _date(observed)
     columnar._arrow()
     dest = out.resolve()
@@ -149,7 +157,7 @@ def build(baseline, current, observed, out, scope="sample"):
         objects = stage / "objects"
         objects.mkdir(parents=True, mode=0o700)
         for source in INPUTS:
-            with _comparison(source, baseline, current, scope) as (info, rows):
+            with comparison(source, baseline, current, scope) as (info, rows):
                 info["objects"] = list(_write_objects(objects, rows))
                 manifest["sources"][source] = info
         manifest["release_id"] = digest(manifest)
@@ -236,7 +244,7 @@ def _read_object(path, obj):
         yield from batch.to_pylist()
 
 
-def _verified_rows(root, source, info):
+def _verified_rows(root, source, info, *, decode=False):
     previous = ""
     counts = dict.fromkeys(KINDS, 0)
     for obj in info["objects"]:
@@ -246,15 +254,98 @@ def _verified_rows(root, source, info):
             previous = key
             kind = "current_only" if a is None else "baseline_only" if b is None else "changed"
             _check(kind == row["change"], "wrong change type")
-            for raw in (a, b):
+            for side, raw in (("before", a), ("after", b)):
                 if raw is not None:
                     fields = json.loads(raw)
                     _check(isinstance(fields, dict) and raw == _compact(fields), "noncanonical observation")
                     observatory_sources.validate_record(source, key, fields)
+                    if decode:
+                        row[side] = fields
             counts[kind] += 1
             yield row
     counts["unchanged"] = info["counts"]["unchanged"]
     _check(counts == info["counts"], "delta counts do not match Parquet")
+
+
+def _aliases(row):
+    source, key = row["source"], row["key"]
+    if source != "retractions":
+        yield key
+    for item in (row["before"], row["after"]):
+        if item is None:
+            continue
+        if source == "hgnc":
+            gene = item["ensembl_gene_id"]
+            if gene and gene.startswith("ENSG"):
+                yield gene.partition(".")[0]
+        elif source == "mane":
+            gene = item["hgnc_id"]
+            if gene and gene.startswith("HGNC:"):
+                yield gene
+            yield item["ensembl_nuc"].partition(".")[0]
+        elif source == "retractions":
+            # Associate only the original work. A notice can describe a
+            # correction or reinstatement and need not retract the cited work.
+            pmid, doi = item["original_pmid"], item["original_doi"]
+            if pmid and pmid.isascii() and pmid.isdecimal():
+                yield "PMID:" + pmid
+            if doi and doi.startswith("10."):
+                yield "doi:" + doi.lower()
+
+
+class _Leads:
+    """A disposable index of verified public deltas. No private identifiers go into it."""
+
+    def __init__(self, db, info):
+        self.db, self.info = db, info
+
+    def get(self, key, default=()):
+        if key.startswith("ga4gh:"):
+            return default
+        query = "SELECT source, record, kind, old, new FROM leads WHERE alias=? ORDER BY source, record"
+        return [self._lead(*r) for r in self.db.execute(query, (key,))]
+
+    def _lead(self, source, record, kind, old, new):
+        before, after = json.loads(old), json.loads(new)
+        field = {"clinvar": "clinvar.vcv", "mane": "mane.transcript", "hgnc": "gene.record",
+                 "retractions": "literature.event"}[source]
+        token = digest([self.info["release_id"], source, record])
+        old_id, new_id = (item.get("vcv") if item else None for item in (before, after))
+        return {"field": field, "keys": [record], "scope": {"stratum": kind},
+                "before": before, "after": after, "severity": "review",
+                "versions": {"from": {"release": old_id or "baseline"},
+                             "to": {"release": new_id or "current"}}}, token
+
+
+@contextmanager
+def watch_index(root, *, expect=None, require_full=True, trusted_root=None, sigstore_bundle=None,
+                signature=None, identity=None, allowed_signers=None, max_age_days=None):
+    """Authenticate before decoding Parquet. Verify every shard before scanning a private input."""
+    from . import claim_signing
+    from datetime import datetime, timezone
+
+    ssh = (signature, identity, allowed_signers)
+    if any(x is not None for x in ssh):
+        _check(all(ssh), "supply --signature, --identity and --allowed-signers together")
+    _check(expect or trusted_root or signature, "pin --expect or provide a trusted observatory signature")
+    manifest, info = _open_release(root, expect, require_full, trusted_root, sigstore_bundle)
+    if signature:
+        with signature.open("rb") as stream:
+            proof = stream.read(65537)
+        claim_signing.verify("observatory", json_bytes(manifest), identity, allowed_signers, proof)
+        info["openssh_sha256"] = hashlib.sha256(proof).hexdigest()
+    if max_age_days is not None:
+        age = datetime.now(timezone.utc).date() - date.fromisoformat(info["observed"])
+        _check(0 <= age.days <= max_age_days, "stale or future observatory release")
+    info["pinned"] = expect is not None
+    with _index() as db:
+        db.execute("CREATE TABLE leads(alias TEXT, source TEXT, record TEXT, kind TEXT, old TEXT, new TEXT, "
+                   "PRIMARY KEY(alias,source,record)) WITHOUT ROWID")
+        for source, index in manifest["sources"].items():
+            for row in _verified_rows(root, source, index, decode=True):
+                entry = source, row["key"], row["change"], _compact(row["before"]), _compact(row["after"])
+                db.executemany("INSERT INTO leads VALUES (?,?,?,?,?,?)", ((k, *entry) for k in set(_aliases(row))))
+        yield _Leads(db, info)
 
 
 def _dependencies(path):

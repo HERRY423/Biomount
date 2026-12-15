@@ -2,12 +2,18 @@
 
 import argparse
 import base64
+from contextlib import closing, contextmanager
+import gzip
 from datetime import date
 from email.utils import parsedate_to_datetime
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
+import stat
+import subprocess
+import zipfile
 import tempfile
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -184,9 +190,153 @@ def promote(root, run):
     ready.replace(root / "active.json")
 
 
+# Internal checkpoint of the already validated public projection. Never import
+# a SQLite database or unpickle an upstream artifact on a subsequent runner.
+REPO = "HERRY423/Biomount"
+CHECKPOINT = {"capture.json", *(f"{src}.tsv.gz" for src in FILES)}
+MAX_CHECKPOINT = 1024**3
+
+
+def _save_projection(cursor, path):
+    from biomount import local
+    with path.open("xb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=1) as f:
+        for k, v in cursor:
+            f.write((k + "\t" + v + "\n").encode())
+    return local._hash(path)
+
+
+def checkpoint(root, run):
+    from biomount import observatory as obs
+    directory = root / _run(run)
+    info = json.loads((directory / "capture.json").read_bytes())
+    target = root / "checkpoint"
+    target.mkdir(mode=0o700)
+    for source in FILES:
+        with obs._index() as db:
+            meta = obs._load(db, "current", source, directory, "full")
+            raw = info["sources"][source]
+            if any(meta[k] != raw[k] for k in ("bytes", "sha256")):
+                raise ValueError("captured bytes changed before checkpoint")
+            cursor = db.execute("SELECT k, v FROM current ORDER BY k")
+            raw["rows"] = meta["rows"]
+            raw["compressed_sha256"] = _save_projection(cursor, target / f"{source}.tsv.gz")
+    (target / "capture.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    if sum(p.stat().st_size for p in target.iterdir()) > MAX_CHECKPOINT:
+        raise ValueError("checkpoint exceeds the size budget")
+    return info
+
+
+def _projection(directory, name, meta):
+    from biomount import local, observatory as obs
+    path = directory / f"{name}.tsv.gz"
+    obs._regular(path)
+    stamp = local._stamp(path)
+    if local._hash(path) != meta["compressed_sha256"]:
+        raise ValueError("corrupt weekly checkpoint")
+    previous = ""
+    total = count = 0
+    with gzip.open(path, "rb") as f:
+        while raw := f.readline(1024**2):
+            total += len(raw)
+            count += 1
+            if count > meta["rows"] or total > 16 * 1024**3 or not raw.endswith(b"\n"):
+                raise ValueError("oversized projection")
+            key, value = raw[:-1].decode().split("\t")
+            if key <= previous:
+                raise ValueError("unordered projection")
+            previous = key
+            # Both streams derive from closed canonical projections. Recheck
+            # each changed object during candidate verification.
+            yield key, value
+    if count != meta["rows"] or local._stamp(path) != stamp:
+        raise ValueError("weekly checkpoint changed or truncated")
+
+
+@contextmanager
+def _compare_projected(source, baseline, current, scope):
+    from biomount import observatory as obs
+    info = {"counts": dict.fromkeys(obs.KINDS, 0)}
+    streams = []
+    for name, directory in (("baseline", baseline), ("current", current)):
+        raw = json.loads((directory / "capture.json").read_bytes())["sources"][source]
+        obs._coverage(source, scope, raw["rows"])
+        info[name] = {k: raw[k] for k in ("sha256", "bytes", "rows")}
+        streams.append(_projection(directory, source, raw))
+    with closing(streams[0]), closing(streams[1]):
+        yield info, obs._diff_rows(*streams, source, info["counts"])
+
+
+def prepare(root, run, candidate):
+    from biomount import observatory as obs
+    head = _head(root)
+    pending = checkpoint(root, run)
+    if pending["run"] != run or pending["previous"] != (head["run"] if head else ""):
+        raise ValueError("baseline changed before comparison")
+    if not head:
+        return {"initial_baseline": True, "rows": {k: v["rows"] for k, v in pending["sources"].items()}}
+    result = obs._build(root / head["run"], root / "checkpoint", pending["observed"], candidate,
+                        "full", _compare_projected)
+    validate(root, run, candidate)
+    return result
+
+
+def _unpack(root, archive, run, expected):
+    # Artifact API digest binds the ZIP. The receipt also binds every gzip.
+    if archive.stat().st_size > MAX_CHECKPOINT or not re.fullmatch(r"sha256:[a-f0-9]{64}", expected):
+        raise ValueError("invalid checkpoint ZIP metadata")
+    from biomount import local
+    if local._hash(archive) != expected:
+        raise ValueError("unexpected checkpoint ZIP digest")
+    target = root / _run(run)
+    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory(dir=root) as stage:
+        if (len(z.namelist()) != len(CHECKPOINT) or set(z.namelist()) != CHECKPOINT or
+                sum(i.file_size for i in z.infolist()) > MAX_CHECKPOINT):
+            raise ValueError("invalid checkpoint files")
+        for item in z.infolist():
+            if (stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG) or
+                    (item.filename == "capture.json" and item.file_size > 65536)):
+                raise ValueError("invalid checkpoint entry")
+            with z.open(item) as src, (Path(stage) / item.filename).open("xb") as dest:
+                shutil.copyfileobj(src, dest)
+        raw = (Path(stage) / "capture.json").read_bytes()
+        record = json.loads(raw)
+        if record["run"] != run or set(record["sources"]) != set(FILES):
+            raise ValueError("checkpoint for a different run")
+        Path(stage).rename(target)
+    with (root / "active.json").open("xb") as active:
+        active.write(raw)
+
+
+def restore(root):
+    """Only consider successful runs of this workflow on the official main branch."""
+    def api(path):
+        return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/actions/{path}"]))
+
+    data = api("workflows/observatory.yml/runs?branch=main&status=success&per_page=1")
+    if data["total_count"] == 0:
+        return
+    prior, = data["workflow_runs"]
+    if (prior["path"] != ".github/workflows/observatory.yml" or prior["event"] not in ("schedule", "workflow_dispatch")
+            or prior["head_repository"]["full_name"] != REPO or prior["head_branch"] != "main"
+            or prior["status"] != "completed" or prior["conclusion"] != "success"):
+        raise ValueError("unexpected observatory run origin")
+    run = _run(f'{prior["id"]}-{prior["run_attempt"]}')
+    meta, = [item for item in api(f'runs/{prior["id"]}/artifacts')["artifacts"]
+             if item["name"] == "checkpoint-" + run]
+    if (meta["expired"] or not 0 < meta["size_in_bytes"] <= MAX_CHECKPOINT
+            or meta["workflow_run"]["head_sha"] != prior["head_sha"] or meta["workflow_run"]["id"] != prior["id"]):
+        raise ValueError("missing or untrusted prior checkpoint")
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        archive = Path(tmp) / "checkpoint.zip"
+        with archive.open("xb") as dest:
+            subprocess.run(["gh", "api", f'repos/{REPO}/actions/artifacts/{int(meta["id"])}/zip'],
+                           check=True, stdout=dest)
+        _unpack(root, archive, run, meta["digest"])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["capture", "validate", "promote"])
+    parser.add_argument("action", choices=["capture", "validate", "promote", "restore", "prepare"])
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--run", required=True)
     parser.add_argument("--observed", type=date.fromisoformat)
@@ -194,7 +344,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.root.is_absolute() or not args.root.is_dir():
         parser.error("select an existing absolute directory dedicated to public observations")
-    if args.action == "capture" and args.observed:
+    if args.action == "restore":
+        restore(args.root)
+    elif args.action == "prepare" and args.candidate:
+        print(json.dumps(prepare(args.root, args.run, args.candidate), indent=2))
+    elif args.action == "capture" and args.observed:
         print(capture(args.root, args.run, args.observed))
     elif args.action == "validate" and args.candidate:
         validate(args.root, args.run, args.candidate)

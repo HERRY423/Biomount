@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 import gzip
 import hashlib
 import re
+from urllib.parse import unquote
 
 from . import advisory, claims, drift_compare, execution, impact, impact_report, workflow
 from .drift_records import Side
@@ -18,7 +19,51 @@ MENTION = re.compile(
 )
 
 
-def _references(path, vcf, checksum, resolver=None):
+_TRANSCRIPT = re.compile(r"(?<![\w.])(?:N[MR]_\d{1,15}|ENST\d{1,15})(?:\.\d{1,8})?(?!\w|\.\d)")
+_DOI = re.compile(r"(?<![\w.])(?:doi:\s*|https://doi.org/)(10\.\d{4,9}/[-._;()/:a-z0-9+]{1,240})(?!\w)", re.I)
+
+_BUILD = re.compile(
+    r"(?<![a-z0-9])(?:grch(?:37|38)(?:\.p[0-9]+)?|hg19|hg38|b37|b38|hs37d5|hs38dh|"
+    r"human_g1k_v37|assembly37|assembly38)(?![a-z0-9])", re.I)
+_CONTIG = re.compile(r'(?:^|,)\s*([\w.]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^,]*)')
+
+
+def _vcf_build(line, selected, explicit):
+    """Read declarations as text only. Never open paths or echo sample metadata."""
+    from .reference import CONTIGS
+    key, _, value = line.partition("=")
+    builds = set()
+    if key == "##contig":
+        fields = {}
+        if not (value.startswith("<") and value.endswith(">")):
+            raise ValueError("invalid VCF contig declaration")
+        for name, field in _CONTIG.findall(value[1:-1]):
+            name = name.lower()
+            if name in fields:
+                raise ValueError("duplicate VCF contig assembly or attribute")
+            fields[name] = field.strip().strip('"')
+        chrom = fields.get("id", "").upper().removeprefix("CHR")
+        # Truncated chromosomes in public test panels do not identify a build.
+        if chrom.isdecimal() or chrom in ("X", "Y"):
+            for build in ("GRCh37", "GRCh38"):
+                contig = CONTIGS.get((build, chrom))
+                if contig and fields.get("length") == str(contig.length):
+                    builds.add(build)
+        value = fields.get("assembly")
+    if value is not None:
+        tokens = _BUILD.findall(unquote(value).partition("?")[0].partition("#")[0])
+        if not tokens and explicit:
+            raise ValueError("unrecognized VCF assembly declaration")
+        for token in tokens:
+            builds.add("GRCh37" if token.lower() == "hg19" or "37" in token.split(".")[0] else "GRCh38")
+    if selected:
+        builds.add(selected)
+    if len(builds) > 1:
+        raise ValueError("VCF reference and contig declarations must agree with --assembly")
+    return next(iter(builds), None)
+
+
+def _references(path, vcf, checksum, resolver=None, *, public_delta=False):
     """Only explicit identifiers unless a local reference assembly was selected."""
     header = clinvar = False
     assembly = resolver.assembly if resolver else None
@@ -32,24 +77,16 @@ def _references(path, vcf, checksum, resolver=None):
                     if header:
                         raise ValueError("unexpected metadata after the VCF header")
                     clinvar |= line.lower() == "##source=clinvar"
-                    if resolver:
-                        if line.startswith(("##reference=", "##assembly=")):
-                            declared = line.partition("=")[2]
-                            if declared != resolver.assembly:
-                                raise ValueError("VCF reference must agree with --assembly")
-                        if line.startswith("##contig=<") and any(
-                            name.strip('"') != resolver.assembly
-                            for name in re.findall(r"[,<]assembly=([^,>]+)", line)
-                        ):
-                            raise ValueError("VCF contig declaration must agree with --assembly")
-                    if line in ("##reference=GRCh37", "##reference=GRCh38"):
-                        assembly = line.split("=")[1]
+                    if line.startswith(("##reference=", "##assembly=", "##contig=")):
+                        assembly = _vcf_build(line, assembly, resolver is not None)
                     continue
                 columns = line.split("\t", 8)
                 if line.startswith("#CHROM\t"):
                     if header:
                         raise ValueError("repeated VCF header")
-                    header = columns[:8] == "#CHROM POS ID REF ALT QUAL FILTER INFO".split()
+                    if columns[:8] != "#CHROM POS ID REF ALT QUAL FILTER INFO".split():
+                        raise ValueError("invalid VCF header")
+                    header = True
                     continue
                 if header and resolver and len(columns) < 8:
                     yield number, assembly, resolver.resolve(columns, [])
@@ -59,14 +96,20 @@ def _references(path, vcf, checksum, resolver=None):
                 refs = columns[2].split(";")
                 if clinvar:
                     refs = [f"VCV{int(k):09d}" if re.fullmatch("[0-9]{1,12}", k) else k for k in refs]
-                for part in columns[7].split(";"):
+                info = columns[7]
+                parts = info.split(";") if ("VCV=" in info or "VRS_ID=" in info or "VariationID=" in info) else ()
+                for part in parts:
                     key, _, data = part.partition("=")
                     if key in ("VCV", "VRS_ID"):
                         refs.extend(data.split(","))
                     if key == "VariationID":
                         refs.extend(f"VCV{int(k):09d}" for k in data.split(",") if re.fullmatch("[0-9]{1,12}", k))
                 line = " ".join(refs)
-            refs = sorted(set(k.replace(" ", "") for k in MENTION.findall(line)))
+            found = {"".join(k.split()) for k in MENTION.findall(line)}
+            if public_delta and not vcf:
+                found.update(_TRANSCRIPT.findall(line))
+                found.update("doi:" + k.lower().rstrip(".;") for k in _DOI.findall(line))
+            refs = sorted(found)
             if vcf and resolver:
                 refs = resolver.resolve(columns[:8], refs)
             if vcf or refs:
@@ -124,8 +167,12 @@ def _material(record, change):
 class Index:
     """One lookup per stable key. Never infer release ordering from a label or a number in it."""
 
-    def __init__(self, feed):
+    def __init__(self, feed, *, observations=None):
         self.feed = feed
+        self.observations = observations
+        if observations is not None:
+            self.sources = {"clinvar", "mane", "hgnc", "literature"}
+            return
         self.rows = {}
         self.sources = set()
         for row in feed["coverage"]:
@@ -258,19 +305,24 @@ class Index:
 
     def mentions(self, path, *, vcf=False, labels=False, resolver=None, bindings=None):
         """A manuscript mention is a review lead. It cannot prove a claim's dependence or polarity."""
-        index = defaultdict(list)
-        for (key, _, _), (change, ident) in self.rows.items():
-            index[key].append((change, ident))
+        index = self.observations
+        if index is None:
+            index = defaultdict(list)
+            for (key, _, _), (change, ident) in self.rows.items():
+                index[key].append((change, ident))
         checksum, counts, findings = hashlib.sha256(), Counter(), []
-        for number, assembly, refs in _references(path, vcf, checksum, resolver):
+        for number, assembly, refs in _references(path, vcf, checksum, resolver, public_delta=self.observations is not None):
+            if refs is None:  # verified single substitution outside the placement index
+                counts["uncovered"] += 1
+                continue
             seen = {}
             if not refs:
                 counts["unassessed_records"] += 1
             for ref in refs:
                 linked = bindings.on_reference(number, ref) if bindings else ()
-                key = ref.partition(".")[0] if ref.startswith(("ENSG", "VCV")) else ref
+                key = ref.partition(".")[0] if ref.startswith(("ENSG", "VCV", "NM_", "NR_", "ENST")) else ref
                 candidates = [
-                    (c, i) for c, i in index[key] if not assembly or c["scope"].get("assembly") == assembly
+                    (c, i) for c, i in index.get(key, ()) if not assembly or c["scope"].get("assembly", assembly) == assembly
                 ]
                 if not candidates:
                     counts["uncovered"] += 1
@@ -278,7 +330,8 @@ class Index:
                     token = ident or execution.digest(row)
                     # One line can mention both an old and an already-current
                     # revision. Only the former belongs to this review lead.
-                    if ident and ref == advisory.version_token(row["versions"]["to"]):
+                    if (ident and ref.startswith("VCV") and ref == row["versions"]["to"]["release"] and
+                            (self.observations is None or ref != row["versions"]["from"]["release"])):
                         counts["current"] += 1
                         continue
                     if token in seen:
@@ -341,6 +394,8 @@ class Index:
             },
             "findings": findings,
         }
+        if self.observations is not None:
+            result["observatory"] = self.observations.info
         if normalization is not None:
             result["normalization"] = normalization
         return {**result, "audit_id": execution.digest(result)}

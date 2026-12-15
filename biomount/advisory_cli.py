@@ -90,7 +90,7 @@ def _write(out, result, *, draft_stream=None):
                 + " |"
             )
             rows.extend({"baseline": report["baseline"], **f} for f in report["findings"])
-        if "demo" in result or "normalization" in result:
+        if "demo" in result or "normalization" in result or "observatory" in result:
             _atomic(staged / "SUMMARY.txt", (_brief(result) + "\n").encode())
         selected = [r for r in rows if r["claims"] or r["steps"]]
         if selected:
@@ -151,7 +151,7 @@ def _summary(result):
             "subscriptions": len(result["reports"]),
             "matches": sum(r["summary"]["matches"] for r in result["reports"] if "summary" in r),
         }
-    return {k: result[k] for k in ("audit_id", "feed_id", "summary", "demo", "normalization") if k in result}
+    return {k: result[k] for k in ("audit_id", "feed_id", "summary", "demo", "normalization", "observatory") if k in result}
 
 
 def _brief(result):
@@ -162,6 +162,9 @@ def _brief(result):
                   msg(result["demo"]["coverage"])]
         for item in result["findings"]:
             lines.append(f"{' -> '.join(item['versions'])}  {item['field']}  {item['before']} -> {item['after']}")
+    if "observatory" in result:
+        info = result["observatory"]
+        lines.append(f"Observatory | {info['scope']} | {info['observed']} | changes only")
     if result.get("input_kind") in ("vcf", "manuscript"):
         lines.append(msg("Identifier leads require review. They do not establish a change to your study."))
     if result.get("input_kind") == "manuscript" and result.get("dependencies_sha256"):
@@ -173,8 +176,11 @@ def _brief(result):
         if info["clinvar_index_missing"] or info["clinvar_unmapped"]:
             lines.append(f"ClinVar lookup gaps | {info['clinvar_index_missing']} without local index | "
                          f"{info['clinvar_unmapped']} without a local mapping")
+        if info["multiallelic_records"]:
+            lines.append(f"{info['alleles']} ALT entries | {info['multiallelic_records']} multiallelic rows | "
+                         f"{info['partial_records']} partially assessed rows")
         if info["failures"]:
-            lines.append("Unresolved rows | " + " | ".join(f"{k} {n}" for k, n in sorted(info["failures"].items())))
+            lines.append("Unresolved alleles or malformed rows | " + " | ".join(f"{k} {n}" for k, n in sorted(info["failures"].items())))
     reports = result.get("reports", [result])
     if "failed" in result:
         lines.append(f"Subscriptions checked: {len(reports)} | verification failures: {result['failed']}")
@@ -190,6 +196,16 @@ def _run_audit(args):
     from . import watch_demo
     if args.demo:
         return watch_demo.run()
+    if args.observatory:
+        from . import observatory
+        with observatory.watch_index(
+            args.observatory, expect=args.expect, require_full=not args.allow_sample,
+            trusted_root=args.trusted_root, sigstore_bundle=args.sigstore_bundle,
+            signature=args.signature, identity=args.identity, allowed_signers=args.allowed_signers,
+            max_age_days=args.max_age_days,
+        ) as observations:
+            index = Index({"feed_id": observations.info["release_id"]}, observations=observations)
+            return _audit_input(args, index)
     if args.stream is None:
         streams = store.catalog()["streams"]
         if not streams:
@@ -211,7 +227,10 @@ def _run_audit(args):
     feed = store.load(args.stream, entry["feed_id"], args.expect)
     if feed["feed_id"] == watch_demo.FEED:
         raise ValueError("the bundled watch exercise cannot be used to audit local inputs")
-    index = Index(feed)
+    return _audit_input(args, Index(feed))
+
+
+def _audit_input(args, index):
     if args.show_local_labels and not args.out:
         raise ValueError("--show-local-labels requires --out for private local files")
     if args.manuscript or args.vcf:
@@ -228,8 +247,7 @@ def _run_audit(args):
             if args.assembly:
                 from . import local
                 from .watch_vcf import LocalAlleles
-                with local.pin_releases({}):
-                    resolver = LocalAlleles(args.assembly, index.sources)
+                with local.pin_releases({}), LocalAlleles(args.assembly, index.sources) as resolver:
                     return index.mentions(args.vcf, vcf=True, labels=args.show_local_labels, resolver=resolver)
             return index.mentions(args.vcf, vcf=True, labels=args.show_local_labels)
         except (OSError, UnicodeError, EOFError, zlib.error, sqlite3.Error) as exc:
@@ -254,7 +272,16 @@ def audit(argv):
         allow_abbrev=False,
         description="Check local evidence offline. Try bm watch --demo --text without installing any streams.",
     )
+    from . import feed_signature
     p.add_argument("--stream", help="installed stream, required when several are installed")
+    auth = p.add_argument_group("local observatory delta")
+    auth.add_argument("--observatory", type=Path, help="directory with a verified four-source Parquet delta")
+    auth.add_argument("--allow-sample", action="store_true", help="allow a non-production subset")
+    auth.add_argument("--signature", type=Path, help="detached OpenSSH observatory signature")
+    auth.add_argument("--identity", help="independently trusted OpenSSH identity")
+    auth.add_argument("--allowed-signers", type=Path, help="independently provisioned SSH trust file")
+    auth.add_argument("--max-age-days", type=int, help="reject future or older observation dates")
+    feed_signature.options(auth)
     p.add_argument("--revision", help="latest (default), ISO week or installed feed digest")
     p.add_argument("--expect", help="independent pin of the selected feed digest")
     target = p.add_mutually_exclusive_group(required=True)
@@ -290,6 +317,12 @@ def audit(argv):
             args.project = path
         else:
             p.error("expected a snapshot, project JSON, VCF or manuscript")
+    if args.observatory:
+        if not (args.manuscript or args.vcf) or args.stream is not None or args.revision is not None or args.draft:
+            p.error("--observatory requires a VCF or manuscript and excludes --stream, --revision and --draft")
+    elif args.allow_sample or any(x is not None for x in (args.signature, args.identity, args.allowed_signers,
+                                                         args.max_age_days, args.trusted_root, args.sigstore_bundle)):
+        p.error("observatory verification options require --observatory")
     if args.claims and not args.manuscript:
         p.error("--claims requires a manuscript")
     if args.expect_lock and not args.claims:
@@ -317,7 +350,7 @@ def audit(argv):
             return 1
         # A mixed-source feed may cover a VRS while the corresponding ClinVar
         # lookup is still unresolved. Preserve that gap in the exit status.
-        if any(result.get("normalization", {}).get(k) for k in ("clinvar_unmapped", "clinvar_index_missing")):
+        if any(result.get("normalization", {}).get(k) for k in ("clinvar_unmapped", "clinvar_index_missing", "partial_records")):
             return 1
     incomplete = ("uncovered", "unassessed_records", "unresolved_dependencies")
     checks = {"incomplete": incomplete, "any": ("matches", "review", *incomplete)}.get(

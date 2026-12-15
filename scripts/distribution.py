@@ -161,6 +161,29 @@ def build(out, version, from_dist=None):
         return {**report, "directory": str(target)}
 
 
+def stage_action(folder, out, version, expected=None):
+    """Export a self-contained action bound to the same reviewed wheel."""
+    report = verify(folder, version, expected)
+    action = ROOT / ".github/actions/biomount-watch"
+    pin = sha256((folder / "dist" / paths(version)[1]).read_bytes())
+    if out.exists() or out.is_symlink():
+        raise ValueError("choose a new action directory")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp)
+        for name in ("action.yml", "README.md"):
+            shutil.copyfile(action / name, stage / name)
+        shutil.copyfile(ROOT / "LICENSE", stage / "LICENSE")
+        script = (action / "run.py").read_text(encoding="utf-8")
+        script, n = re.subn(r'^VERSION = "[^"]+"$', f'VERSION = "{version}"', script, flags=re.M)
+        if n != 1:
+            raise ValueError("no unique action version")
+        (stage / "run.py").write_text(script, encoding="utf-8")
+        (stage / "wheel.sha256").write_text(pin + "\n", encoding="ascii")
+        stage.rename(out)
+    return {**report, "action": str(out.resolve()), "wheel_sha256": pin}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -170,12 +193,20 @@ def main():
     check = sub.add_parser("verify")
     check.add_argument("directory", type=Path)
     check.add_argument("--expect", help="SHA-256 of SHA256SUMS from an independent source")
-    for command in (create, check):
+    action = sub.add_parser("action")
+    action.add_argument("directory", type=Path)
+    action.add_argument("--out", type=Path, required=True)
+    action.add_argument("--expect", help="trusted release manifest digest")
+    for command in (create, check, action):
         command.add_argument("--version", required=True)
     args = parser.parse_args()
     try:
-        result = (build(args.out, args.version, args.from_dist) if args.action == "build"
-                  else verify(args.directory, args.version, args.expect))
+        if args.action == "action":
+            result = stage_action(args.directory, args.out, args.version, args.expect)
+        elif args.action == "build":
+            result = build(args.out, args.version, args.from_dist)
+        else:
+            result = verify(args.directory, args.version, args.expect)
     except (OSError, ValueError, KeyError, AttributeError, tarfile.TarError, zipfile.BadZipFile,
             configparser.Error, subprocess.CalledProcessError) as error:
         parser.error(str(error))

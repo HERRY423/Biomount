@@ -1,0 +1,5 @@
+file	sha256	source	license
+test_nist.b37_chr20_100kbp_at_10mb.vcf.gz	50cf21fa136216c6aa92d71120d275965cbc0507d82ec1e98800713d92ef3044	https://raw.githubusercontent.com/google/deepvariant/be7ee2c6f36dd6fc6a07ed48979a6f1e82d307f7/deepvariant/testdata/input/test_nist.b37_chr20_100kbp_at_10mb.vcf.gz	deepvariant-LICENSE
+golden.postprocess_single_site_output.vcf.gz	107ab12a3358350f4f43ddab0f1e36e35bd104de2a86552c4a0fa8da4a552741	https://raw.githubusercontent.com/google/deepvariant/be7ee2c6f36dd6fc6a07ed48979a6f1e82d307f7/deepvariant/testdata/golden.postprocess_single_site_output.vcf.gz	deepvariant-LICENSE
+Strelka_1234N_variants.vcf.gz	f34e2a4131998274499d9d43f61fd2b37d65d237dacb9fe38a224376a670ac9a	https://raw.githubusercontent.com/nf-core/test-datasets/3b559d4a8a2f91c66619a88850acf2af3103ebc6/testdata/vcf/Strelka_1234N_variants.vcf.gz	test-datasets-LICENSE
+1000G_phase1.indels.b37.small.vcf.gz	a6fed109df7a20e4a479fe0e42bbddbea3c8aa1c9f1f65c063b3fe4d883c2c4f	https://raw.githubusercontent.com/nf-core/test-datasets/3b559d4a8a2f91c66619a88850acf2af3103ebc6/reference/1000G_phase1.indels.b37.small.vcf.gz	test-datasets-LICENSE

@@ -1,61 +1,78 @@
-name: Biomount offline watch
-description: Check local inputs against an installed pinned feed. Requires an installed Biomount wheel.
+name: Biomount watch
+description: Verify a public delta before checking a private input and writing a local HTML report.
 inputs:
   path:
-    description: Local manuscript or VCF
+    description: Local VCF or manuscript
     required: true
-  stream:
-    description: Installed feed stream
-    required: true
-  expect:
-    description: Independently pinned feed ID
-    required: true
+  assembly:
+    description: For VCF coordinate lookup, GRCh37 or GRCh38
+    default: ''
   claims:
-    description: Local manuscript lock, required for a manuscript
-    required: false
+    description: Optional local manuscript lock
     default: ''
   expect-lock:
-    description: Trusted manuscript lock ID, required with claims
-    required: false
-    default: ''
-  assembly:
-    description: Local VCF reference assembly, GRCh37 or GRCh38
-    required: false
+    description: Independent lock ID when using claims
     default: ''
   fail-on:
     description: Fail on review, matches, incomplete or any
-    required: false
     default: any
+  stream:
+    description: Use an installed stream and expect instead of fetching a weekly release
+    default: ''
+  observatory:
+    description: Local full Parquet bundle, disables public downloads
+    default: ''
+  expect:
+    description: Optional independent release ID, required for an installed stream
+    default: ''
+  trusted-root:
+    description: Independently trusted Sigstore root for local use
+    default: ''
+  signature:
+    description: Local OpenSSH observatory signature
+    default: ''
+  identity:
+    description: Expected SSH publisher
+    default: ''
+  allowed-signers:
+    description: Local OpenSSH trust file
+    default: ''
+  wheel:
+    description: Offline action wheel, checked against the action pin
+    default: ''
+  wheelhouse:
+    description: Local directory of dependency wheels for offline Parquet use
+    default: ''
+outputs:
+  report:
+    description: Path to the HTML on this runner, never uploaded by the action
+    value: ${{ steps.audit.outputs.report }}
+  audit-id:
+    description: Audit digest for independent replay
+    value: ${{ steps.audit.outputs.audit-id }}
 runs:
   using: composite
   steps:
-    - name: Check locally and print aggregate counts only
-      shell: python
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      if: inputs.stream == '' && inputs.observatory == ''
+      with:
+        cosign-release: v3.1.5
+    - name: Verify and scan locally
+      id: audit
+      shell: bash
       env:
         BM_PATH: ${{ inputs.path }}
         BM_STREAM: ${{ inputs.stream }}
+        BM_OBSERVATORY: ${{ inputs.observatory }}
         BM_EXPECT: ${{ inputs.expect }}
         BM_CLAIMS: ${{ inputs.claims }}
         BM_LOCK_ID: ${{ inputs.expect-lock }}
         BM_ASSEMBLY: ${{ inputs.assembly }}
         BM_GATE: ${{ inputs.fail-on }}
-      run: |
-        import os, re, subprocess, sys
-        env = os.environ
-        path, feed = env["BM_PATH"], env["BM_EXPECT"]
-        lock, pin = env["BM_CLAIMS"], env["BM_LOCK_ID"]
-        assembly = env["BM_ASSEMBLY"]
-        if not (path and env["BM_STREAM"] and re.fullmatch("[0-9a-f]{64}", feed)):
-            raise SystemExit("A local input, stream and pinned feed ID are required")
-        args = [sys.executable, "-I", "-m", "biomount.brief_cli", "--mode", "offline", "watch", "--text",
-                "--stream=" + env["BM_STREAM"], "--revision=" + feed, "--expect=" + feed, "--fail-on=" + env["BM_GATE"]]
-        if assembly and not (lock or pin):
-            args.extend(["--vcf=" + path, "--assembly=" + assembly])
-        elif lock and re.fullmatch("[0-9a-f]{64}", pin) and not assembly:
-            args.extend(["--manuscript=" + path, "--claims=" + lock, "--expect-lock=" + pin])
-        else:
-            raise SystemExit("Provide a VCF assembly or a manuscript lock and its trusted ID")
-        proc = subprocess.run(args, stderr=subprocess.PIPE)
-        if proc.returncode not in (0, 1) or proc.stderr:
-            raise SystemExit("Local watch failed. Check the installation, trusted inputs and pins privately")
-        raise SystemExit(proc.returncode)
+        BM_ROOT: ${{ inputs.trusted-root }}
+        BM_SIGNATURE: ${{ inputs.signature }}
+        BM_IDENTITY: ${{ inputs.identity }}
+        BM_ALLOWED: ${{ inputs.allowed-signers }}
+        BM_WHEEL: ${{ inputs.wheel }}
+        BM_WHEELHOUSE: ${{ inputs.wheelhouse }}
+      run: python -I "$GITHUB_ACTION_PATH/run.py"

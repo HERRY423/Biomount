@@ -174,6 +174,39 @@ def publish_registry(target, release_id, observed, layout):
     print(f"{REGISTRY}@{digest}")
 
 
+def release_archive(target, archive):
+    """Reproducible GitHub asset. Keep provider receipts and all local inputs out."""
+    with zipfile.ZipFile(archive, "x") as z:
+        for name in [*files(target), SIGNATURE]:
+            if name not in ("manifest.json", SIGNATURE) and not OBJECT.fullmatch(name):
+                raise ValueError("unexpected asset name")
+            path = target / name
+            if not path.is_file() or path.is_symlink():
+                raise ValueError("expected regular verified files")
+            entry = zipfile.ZipInfo(name)
+            entry.external_attr = (stat.S_IFREG | 0o644) << 16
+            with path.open("rb") as src, z.open(entry, "w") as dst:
+                shutil.copyfileobj(src, dst)
+    if archive.stat().st_size > MAX_PACK:
+        raise ValueError("oversized observatory asset")
+
+
+def publish_release(target, release_id, observed):
+    import filecmp
+    tag = "observatory-" + observed
+    archive = target.parent / "observatory.zip"
+    release_archive(target, archive)
+    # Never replace an existing asset, even on retry.
+    tags = json.loads(command("gh", "release", "list", "--repo", REPO, "--limit", "100", "--json", "tagName"))
+    if not any(row["tagName"] == tag for row in tags):
+        command("gh", "release", "create", tag, "--repo", REPO, "--target", os.environ["GITHUB_SHA"],
+                "--latest=false", "--title", tag, "--notes", f"Signed public observation {release_id}", archive)
+    downloaded = target.parent / "received.zip"
+    command("gh", "release", "download", tag, "--repo", REPO, "--pattern", archive.name, "--output", downloaded)
+    if not filecmp.cmp(archive, downloaded, shallow=False):
+        raise ValueError("conflicting observatory release asset")
+
+
 def main():
     artifact, ident = os.environ["ARTIFACT_ID"], os.environ["RELEASE_ID"]
     if not (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
@@ -186,6 +219,7 @@ def main():
         observed = download(artifact, ident, target)
         publish_git(target, ident, root / "mirror.git")
         publish_registry(target, ident, observed, root / "layout")
+        publish_release(target, ident, observed)
 
 
 if __name__ == "__main__":

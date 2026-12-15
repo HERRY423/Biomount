@@ -197,3 +197,92 @@ def test_full_requires_overlap_and_all_sources(pair, tmp_path, monkeypatch):
     reseal(dest, m)
     with pytest.raises(ValueError, match="manifest fields"):
         obs.verify(dest, require_full=True)
+
+
+def test_watch_real_vcf_requires_trust_and_full_scope(candidate, upstream, capsys):
+    path = upstream("test_nist.b37_chr20_100kbp_at_10mb.vcf.gz")
+    ident = manifest(candidate)["release_id"]
+    base = ["watch", str(path), "--observatory", str(candidate)]
+    assert brief_cli.main(base) == 2
+    assert "--expect" in capsys.readouterr().err
+    assert brief_cli.main(base + ["--expect", ident]) == 2
+    assert "full-scope" in capsys.readouterr().err
+    flags = ["--allow-sample", "--expect", ident]
+    assert brief_cli.main(base + flags + ["--fail-on", "incomplete"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["observatory"]["scope"] == "sample" and result["observatory"]["pinned"]
+    assert result["summary"]["unassessed_records"] == 221 and result["summary"]["unchanged"] == 0
+    assert brief_cli.main(base + flags + ["--max-age-days", "-1"]) == 2
+    assert "stale" in capsys.readouterr().err
+
+
+def test_watch_parquet_leads_are_not_verified_matches(candidate, tmp_path, capsys):
+    private = tmp_path / "private.md"
+    private.write_text("VCV000018088.2 VCV000018088.62 HGNC:1 NM_000001.1 ENST00000000001.1\n"
+                       "doi:10.0000/demo1002. DOI:10.0000/DEMO1001\nPMID:99999")
+    args = ["watch", str(private), "--observatory", str(candidate), "--expect", manifest(candidate)["release_id"],
+            "--allow-sample", "--fail-on", "review"]
+    assert brief_cli.main(args) == 1
+    raw = capsys.readouterr().out
+    assert not any(k in raw for k in ("private.md", "VCV000018088", "demo1002", "99999", "NM_000001"))
+    result = json.loads(raw)
+    assert result["summary"]["already_current"] == 1 and result["summary"]["uncovered"] == 1
+    assert result["summary"]["matches"] == result["summary"]["unchanged"] == 0
+    assert sorted(f["field"] for f in result["findings"]) == [
+        "clinvar.vcv", "literature.event", "literature.event", "mane.transcript"]
+    out = tmp_path / "review"
+    assert brief_cli.main(args + ["--show-local-labels", "--out", str(out)]) == 1
+    assert "demo1002" not in capsys.readouterr().out
+    detail = json.loads((out / "audit.json").read_bytes())
+    assert any(f.get("after") and f["after"].get("nature") == "Retraction" for f in detail["findings"])
+    assert detail.pop("audit_id") == digest(detail)
+
+
+def test_watch_joins_old_gene_and_original_pmid_only(tmp_path, pair, capsys):
+    pytest.importorskip("pyarrow")
+    current = pair[1]
+    hgnc = current / "hgnc.tsv"
+    hgnc.write_text(hgnc.read_text().replace("\tAPP\t", "\tAPP2\t"))
+    changes = current / "retractions.csv"
+    changes.write_text("Record ID,OriginalPaperDOI,OriginalPaperPubMedID,RetractionNature,RetractionDate,RetractionPubMedID\n"
+                       "1000,10.0000/demo0,,Correction,2025-01-01,\n1002,10.0000/demo1002,12345,Reinstatement,2025-01-02,23456\n")
+    directory = tmp_path / "candidate"
+    info = obs.build(*pair, "2026-12-12", directory)
+    doc = tmp_path / "draft.txt"
+    doc.write_text("HGNC:620 ENSG00000142192\nPMID: 12345\nPMID:23456")
+    args = ["watch", str(doc), "--observatory", str(directory), "--expect", info["release_id"], "--allow-sample"]
+    assert brief_cli.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert [f["field"] for f in result["findings"]] == ["gene.record", "literature.event"]
+    assert result["summary"]["uncovered"] == 1
+
+
+def test_watch_detached_observatory_signature_precedes_private_reads(tmp_path, candidate, capsys):
+    import subprocess
+    from biomount import claim_signing
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("OpenSSH unavailable")
+    key, proof, allowed = (tmp_path / k for k in ("key", "manifest.sig", "allowed_signers"))
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", key, "-N", ""], check=True)
+    allowed.write_text("publisher,other " + key.with_suffix(".pub").read_text())
+    data = (candidate / "manifest.json").read_bytes()
+    proof.write_bytes(claim_signing.sign("observatory", data, "publisher", key))
+    private = tmp_path / "private.vcf"
+    private.write_text("##reference=hg38\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+                       "21\t1\tVCV000018088.2\tG\tA\t.\t.\t.\n")
+    args = ["watch", str(private), "--observatory", str(candidate), "--allow-sample",
+            "--signature", str(proof), "--allowed-signers", str(allowed), "--identity"]
+    assert brief_cli.main(args + ["publisher"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["summary"]["review"] == 1 and result["observatory"]["openssh_sha256"]
+    assert not result["observatory"]["pinned"]
+    assert brief_cli.main(args + ["other"]) == 2
+    assert "signature" in capsys.readouterr().err
+    proof.write_bytes(claim_signing.sign("report", data, "publisher", key))
+    assert brief_cli.main(args + ["publisher"]) == 2
+    assert "signature" in capsys.readouterr().err
+    proof.write_bytes(claim_signing.sign("observatory", data, "publisher", key))
+    private.unlink()
+    next((candidate / "objects").iterdir()).write_bytes(b"bad")
+    assert brief_cli.main(args + ["publisher"]) == 2
+    assert "corrupt Parquet shard" in capsys.readouterr().err
