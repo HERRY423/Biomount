@@ -17,11 +17,11 @@ from time import monotonic
 
 from . import policy, tool_views
 import traceback
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 
 from . import __version__
 from .config import CONFIG
-from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentials, start_call
+from .fetch import LocalMiss, NotFound, Pending, UpstreamError, redact_credentials, request_cancelled, start_call
 from .resources import (
     DYNAMIC_TEMPLATES,
     TEMPLATES,
@@ -100,6 +100,8 @@ def _call_tool(name, arguments, deadline, project):
                 (name in tool_views.TEXT_ONLY or args.get("format") == "tsv")):
             raise ToolInputError("--view compact requires JSON output")
         out = tool.fn(args)
+    except CancelledError:
+        raise
     except Pending as exc:
         return {**_tool_error(str(exc)), "_meta": {"biomount/status": "pending",
                 "retry_after_s": exc.retry_after_s, "sources": exc.sources}}
@@ -350,7 +352,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
 class _Progress:
     """One timer per stdio session. Elapsed ticks never extend the server deadline."""
 
-    def __init__(self, send, interval=1.0):
+    def __init__(self, send, interval=1.0, *, output_lock=None):
+        self.output_lock = output_lock or threading.Lock()
         self.send, self.interval = send, interval
         self.active = {}
         self.changed = threading.Condition()
@@ -370,7 +373,7 @@ class _Progress:
         key = object()
         with self.changed:
             first = not self.active
-            self.active[key] = token, monotonic() + self.interval, 0
+            self.active[key] = token, monotonic() + self.interval, 0, request_cancelled.get()
             if self.thread is None:
                 self.thread = threading.Thread(target=self._run, name="biomount-progress", daemon=True)
                 self.thread.start()
@@ -379,29 +382,39 @@ class _Progress:
         try:
             yield
         finally:
-            # Serialize removal with send. No ticks can follow the final response.
+            # The writer rechecks membership while holding the output lock.
             with self.changed:
                 del self.active[key]
 
     def _run(self):
-        with self.changed:
-            while not self.closed:
+        while True:
+            with self.changed:
+                if self.closed:
+                    return
                 if not self.active:
                     self.changed.wait()
                     continue
-                delay = min(t for _, t, _ in self.active.values()) - monotonic()
+                delay = min(t for _, t, _, _ in self.active.values()) - monotonic()
                 if delay > 0:
                     self.changed.wait(delay)
                     continue
-                now = monotonic()
-                for key, (token, due, n) in self.active.items():
+                now, ready = monotonic(), []
+                for key, (token, due, n, flag) in self.active.items():
                     if now >= due:
-                        self.active[key] = token, now + self.interval, n + 1
-                        try:
-                            self.send({"jsonrpc": "2.0", "method": "notifications/progress",
-                                       "params": {"progressToken": token, "progress": n + 1, "message": "Processing"}})
-                        except (OSError, ValueError):
-                            return
+                        self.active[key] = token, now + self.interval, n + 1, flag
+                        ready.append((key, token, n + 1, flag))
+            # A slow reader must not block registration or cancellation. Final
+            # responses share this output lock so progress cannot overtake them.
+            for key, token, n, flag in ready:
+                with self.output_lock:
+                    with self.changed:
+                        if self.closed or key not in self.active or (flag and flag.is_set()):
+                            continue
+                    try:
+                        self.send({"jsonrpc": "2.0", "method": "notifications/progress",
+                                   "params": {"progressToken": token, "progress": n, "message": "Processing"}})
+                    except (OSError, ValueError):
+                        return
 
     def close(self):
         with self.changed:
@@ -441,7 +454,7 @@ def _serve(snapshot, project, dynamic):
     for stream in (sys.stdin, sys.stdout):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    out_lock = threading.Lock()
+    out_lock = threading.RLock()
     slots = max(4, CONFIG.workers)
     slow_slots = slots // 2
     slow_pool = ThreadPoolExecutor(max_workers=slow_slots, thread_name_prefix="biomount-rpc-upstream")
@@ -456,14 +469,30 @@ def _serve(snapshot, project, dynamic):
             stdout.flush()
 
     subscriptions = Subscriptions(project, send)
-    progress = _Progress(send)
+    progress = _Progress(send, output_lock=out_lock)
+    pending, pending_lock = {}, threading.Lock()
 
-    def work(req: dict) -> None:
+    def work(req: dict, flag=None) -> None:
+        token = request_cancelled.set(flag)
+        try:
+            if flag is None or not flag.is_set():
+                respond(req, flag)
+        finally:
+            request_cancelled.reset(token)
+            if flag is not None:
+                with pending_lock:
+                    pending.pop(req["id"], None)
+
+    def respond(req, flag):
         reply = {"jsonrpc": "2.0", "id": req["id"]}
         try:
             with progress.track(req):
                 reply["result"] = handle(req.get("method", ""), req.get("params") or {}, client_version,
                                          snapshot=snapshot, project=project, subscriptions=subscriptions, dynamic=dynamic)
+        except CancelledError:
+            if flag is not None and flag.is_set():
+                return
+            reply["error"] = {"code": -32603, "message": "operation interrupted"}
         except RpcError as exc:
             reply["error"] = {"code": exc.code, "message": redact_credentials(str(exc))}
             if exc.data is not None:
@@ -471,13 +500,31 @@ def _serve(snapshot, project, dynamic):
         except Exception as exc:  # noqa: BLE001
             log("request failed:", traceback.format_exc())
             reply["error"] = {"code": -32603, "message": redact_credentials(f"internal error: {exc!r}")}
-        send(reply)
+        with out_lock:
+            if flag is None or not flag.is_set():
+                send(reply)
 
     def dispatch(req):
-        if not isinstance(req, dict) or "method" not in req or "id" not in req:
+        if not isinstance(req, dict) or "method" not in req:
             return
         method = req["method"]
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
+        if "id" not in req:
+            target = params.get("requestId")
+            if method == "notifications/cancelled" and type(target) in (str, int):
+                with pending_lock:
+                    flag = pending.get(target)
+                    if flag is not None:
+                        flag.set()
+            return
+        if type(req["id"]) not in (str, int):
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request id"}})
+            return
+        with pending_lock:
+            duplicate = req["id"] in pending
+        if duplicate:
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "duplicate active id"}})
+            return
         if method in ("initialize", "ping", "tools/list", "resources/list", "skills/list", "resources/templates/list",
                       "resources/subscribe", "resources/unsubscribe"):
             work(req)
@@ -486,7 +533,16 @@ def _serve(snapshot, project, dynamic):
             "variant_annotate", "gnomad_variant", "gnomad_constraint", "clinvar_search", "pubmed_search")
         slow_resource = method == "resources/read" and not snapshot and str(params.get("uri")).startswith(
             ("bio://gene/", "bio://project/", "bio://about/releases.json"))
-        (slow_pool if slow_tool or slow_resource else pool).submit(copy_context().run, work, req)
+        # Keep cancelled queue entries counted until a worker consumes them.
+        # Otherwise an input stream of submit/cancel pairs can grow unbounded.
+        with pending_lock:
+            full = len(pending) >= max(64, slots * 8)
+            if not full:
+                flag = pending[req["id"]] = threading.Event()
+        if full:
+            send({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32001, "message": "server busy"}})
+            return
+        (slow_pool if slow_tool or slow_resource else pool).submit(copy_context().run, work, req, flag)
 
     mode = f"{len(TOOLS)} tools, {len(CONFIG.genes)} panel genes"
     if snapshot:

@@ -49,3 +49,9 @@ python -m pytest -q tests/test_mcpfs_deadline_patch.py
 ~~~
 
 如设置了 `CARGO_TARGET_DIR`，探针路径改为 `$CARGO_TARGET_DIR/debug/examples/deadlines`。Rust 测试包括错误令牌、服务端静默、固定时限、持续进度达到总上限，以及取消后的迟到响应。集成探针使用真实的 VFS 和 Biomount 标准输入输出服务，替换两个后端为可重复的本地延时。它验证 5.4 秒的资源读取和 2.4 秒的工具调用均能越过 1.8 秒空闲期限，8 秒的工具调用应在 6.6 秒总上限附近超时。它没有测量实际 FUSE 或虚拟机性能。
+
+## Cancellation and saturated queues
+
+A stdio client can cancel a pending tool or resource request with `notifications/cancelled` and its exact string or integer `requestId`. The server skips queued work, stops reporting progress, interrupts waits for upstream futures and suppresses a cancelled response. Work already in a library or an operating system call can still finish. A shared upstream download can complete for other consumers. Cancellation does not undo effects or rewrite audit history.
+
+Pending calls are bounded per session. An overload returns JSON-RPC error `-32001`. Cancelled queue entries count until drained. A blocked progress writer does not own the active-request registry. Output ordering prevents progress messages after a final reply.

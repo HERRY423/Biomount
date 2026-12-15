@@ -24,7 +24,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from contextvars import ContextVar
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -212,6 +213,10 @@ def cache() -> Cache:
 # --------------------------------------------------------------------- call context
 
 
+# Request-local cancellation interrupts waiters, never a shared cached download.
+request_cancelled = ContextVar("biomount_request_cancelled", default=None)
+
+
 @dataclass
 class CallContext:
     """Deadline and provenance for one tool call or resource read."""
@@ -226,6 +231,21 @@ class CallContext:
     dataset_root: Path | None = None
     dataset_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     source_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def wait(self, future):
+        flag = request_cancelled.get()
+        if flag is None:
+            return future.result(timeout=self.remaining())
+        while not flag.is_set():
+            left = self.remaining()
+            if left == 0:
+                return future.result(timeout=0)
+            try:
+                return future.result(timeout=min(.05, left) if left is not None else .05)
+            except FutureTimeout:
+                if future.done():
+                    return future.result()
+        raise CancelledError()
 
     def remaining(self) -> float | None:
         if self.deadline is None:
@@ -535,12 +555,15 @@ def submit(req: Request) -> Future | tuple:
 def _fetch_many(reqs: list[Request]) -> list:
     """Fetch several requests in parallel within the current call's deadline."""
     ctx = current()
+    flag = request_cancelled.get()
+    if flag is not None and flag.is_set():
+        raise CancelledError()
     handles = [submit(r) for r in reqs]
     results, pending = [], []
     for req, h in zip(reqs, handles):
         if isinstance(h, Future):
             try:
-                fetched, body, versions = h.result(timeout=ctx.remaining())
+                fetched, body, versions = ctx.wait(h)
                 cached = False
             except FutureTimeout:
                 pending.append(req.source)
@@ -643,7 +666,9 @@ def parallel(*fns):
     out, pending = [], []
     for f in futs:
         try:
-            out.append(f.result(timeout=ctx.remaining()))
+            out.append(ctx.wait(f))
+        except CancelledError:
+            raise
         except Pending as exc:
             pending += exc.sources
             out.append(None)
