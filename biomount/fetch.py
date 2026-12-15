@@ -26,14 +26,13 @@ import urllib.request
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import __version__, ledger, policy
-from .config import CONFIG, call_context as _ctx, runtime_resource
+from .config import CONFIG, call_context as _ctx, runtime_resource, submit_runtime
 from .sources import NCBI_HOST, PUBLIC_POST_FIELDS, allowed_query, ensembl_release, entrez_info, public_url
 from .upstreams import UPSTREAMS
 
@@ -119,6 +118,10 @@ class Cache:
         self._db.commit()
         self._redact_old_urls()
 
+    def close(self):
+        with self._lock:
+            self._db.close()
+
     def _redact_old_urls(self) -> None:
         # Upgrade existing databases once. Unrecognised parameters have no public default.
         if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
@@ -203,7 +206,7 @@ def cache() -> Cache:
             directory.chmod(0o700)
         return Cache(directory / "http-cache.sqlite")
 
-    return runtime_resource(("http", private), directory, connect)
+    return runtime_resource(("http", private), directory, connect, close=Cache.close)
 
 
 # --------------------------------------------------------------------- call context
@@ -516,6 +519,16 @@ def submit(req: Request) -> Future | tuple:
                 return hit
             fut = UPSTREAMS.submit(req.source, _run, req, work_key)
             _inflight[work_key] = fut
+        else:
+            return fut
+
+    def forget_cancelled(done):
+        if done.cancelled():
+            with _inflight_lock:
+                if _inflight.get(work_key) is done:
+                    del _inflight[work_key]
+
+    fut.add_done_callback(forget_cancelled)
     return fut
 
 
@@ -624,8 +637,9 @@ def parallel(*fns):
     ctx = current()
     workers = CONFIG.workers
     pool = runtime_resource("tasks", workers,
-                            lambda: ThreadPoolExecutor(max_workers=workers, thread_name_prefix="biomount-task"))
-    futs = [pool.submit(copy_context().run, fn) for fn in fns]
+                            lambda: ThreadPoolExecutor(max_workers=workers, thread_name_prefix="biomount-task"),
+                            close=lambda p: p.shutdown(wait=False))
+    futs = [submit_runtime(pool, fn) for fn in fns]
     out, pending = [], []
     for f in futs:
         try:

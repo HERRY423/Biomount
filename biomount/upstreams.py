@@ -5,9 +5,8 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 
-from .config import CONFIG, runtime_resource
+from .config import CONFIG, runtime_resource, submit_runtime
 
 
 class Upstreams:
@@ -45,7 +44,22 @@ class Upstreams:
                     stat["in_flight"] -= 1
                     stat["recent"].append((time.monotonic() - start, failed))
 
-        return self.pools[group].submit(copy_context().run, run)
+        def dequeue(future):
+            if future.cancelled():
+                with self.lock:
+                    stat["queued"] -= 1
+        try:
+            future = submit_runtime(self.pools[group], run)
+        except BaseException:
+            with self.lock:
+                stat["queued"] -= 1
+            raise
+        future.add_done_callback(dequeue)
+        return future
+
+    def close(self):
+        for pool in self.pools.values():
+            pool.shutdown(wait=False)
 
     def status(self):
         with self.lock:
@@ -68,7 +82,7 @@ class Upstreams:
 class _CurrentUpstreams:
     def _current(self):
         workers = CONFIG.workers
-        return runtime_resource("upstreams", workers, lambda: Upstreams(workers))
+        return runtime_resource("upstreams", workers, lambda: Upstreams(workers), close=Upstreams.close)
 
     def submit(self, source, fn, *args):
         return self._current().submit(source, fn, *args)

@@ -37,7 +37,7 @@ def test_public_changes_context_and_both_references(public):
     assert public.manifest["format"] == "biomount.workspace.v2"
     assert public.entrypoint == "review/README.md"
     home = public.read(public.entrypoint)[1].decode()
-    assert "17 个复核任务" in home and "18 项实质变化" in home and "81 项不可比" in home
+    assert "17 review tasks" in home and "18 material changes" in home and "81 incomparable items" in home
     assert "vcv-selection-a-" in home and "vcv-selection-b-" in home
     queue = table(public, "queue")
     assert len(queue) == 18 and len({r["task"] for r in queue}) == 17
@@ -187,3 +187,17 @@ def test_review_manifest_and_replay_reject_changes(public, tmp_path, edit):
         workspace.Workspace(root, public.id)
     with pytest.raises(ValueError):
         workspace.Workspace(root).verify(replay=True)
+
+
+def test_replay_respects_sealed_display_language(public, tmp_path, monkeypatch):
+    monkeypatch.setenv("BIOMOUNT_LANG", "zh")
+    public.verify(replay=True)
+    dest = tmp_path / "chinese"
+    zh = workspace.Workspace(dest, workspace.build(public.snapshots["baseline"].root,
+                                                  public.snapshots["current"].root, dest))
+    assert "17 个复核任务" in zh.read(zh.entrypoint)[1].decode()
+    assert zh.read("diff/drift.json") == public.read("diff/drift.json")
+    assert zh.id != public.id
+    monkeypatch.delenv("BIOMOUNT_LANG")
+    zh.verify(replay=True)
+    public.verify(replay=True)

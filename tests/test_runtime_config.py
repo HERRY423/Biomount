@@ -244,3 +244,102 @@ def test_peer_and_local_worker_keep_bound_policy(tmp_path, monkeypatch):
             monkeypatch.setattr(engine, "exchange", record)
             engine.submit(["synthetic"]).result(timeout=5)
     assert seen == [(cfg, "offline"), (cfg, "offline")]
+
+
+def test_closed_scope_releases_pools_cache_and_superseded_resources(tmp_path):
+    import sqlite3
+    from contextvars import copy_context
+    from biomount.config import _resources
+
+    with pytest.raises(ValueError, match="leave scope"):
+        with runtime(settings(tmp_path)):
+            copied = copy_context()
+            pools = list(fetch.UPSTREAMS._current().pools.values())
+            assert fetch.parallel(lambda: 42) == [42]
+            pools.append(_resources.get().items["tasks"][1])
+            first = fetch.cache()
+            CONFIG.cache_dir = tmp_path / "replacement"
+            second = fetch.cache()
+            raise ValueError("leave scope")
+    for cache in (first, second):
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            cache.stats()
+    for pool in pools:
+        with pytest.raises(RuntimeError):
+            pool.submit(lambda: None)
+    with pytest.raises(RuntimeError, match="runtime has closed"):
+        copied.run(fetch.cache)
+
+
+def test_last_worker_can_start_nested_work_and_cancel_queued_job(tmp_path, monkeypatch):
+    import sqlite3
+    from biomount.config import submit_runtime
+
+    started, finish, released = threading.Event(), threading.Event(), threading.Event()
+    first = fetch.Request("https://test.invalid/busy", "test")
+    queued = fetch.Request("https://test.invalid/queued", "test")
+
+    def transport(request):
+        started.set()
+        assert finish.wait(5)
+        assert fetch.parallel(lambda: fetch.cache().stats()["entries"]) == [0]
+        return b'{}'
+
+    monkeypatch.setattr(fetch, "_http", transport)
+    try:
+        with runtime(settings(tmp_path, workers=4)):
+            cache = fetch.cache()
+            task = fetch.submit(first)
+            assert started.wait(5)
+            pending = fetch.submit(queued)
+            assert pending.cancel()
+            assert all(k[0] is not cache or k[2] != queued.key for k in fetch._inflight)
+            assert fetch.UPSTREAMS.status()["test"]["queued"] == 0
+            with ThreadPoolExecutor(1) as closed:
+                pass
+            with pytest.raises(RuntimeError):
+                submit_runtime(closed, lambda: None)
+            task.add_done_callback(lambda _: released.set())
+        assert cache.stats()["entries"] == 0
+    finally:
+        finish.set()
+    task.result(timeout=5)
+    assert released.wait(5)
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        cache.stats()
+
+
+def test_scoped_vep_registry_never_stops_parent(tmp_path, monkeypatch):
+    from biomount.local import vep
+    stopped = threading.Event()
+    cfg = settings(tmp_path)
+    spec = {"assembly": "GRCh38"}
+    with runtime(cfg):
+        outer = vep._engine(spec)
+        with runtime(cfg):
+            inner = vep._engine(spec)
+            monkeypatch.setattr(inner, "stop", stopped.set)
+            assert inner is not outer
+        assert stopped.wait(5)
+        assert vep._engine(spec) is outer
+        with pytest.raises(RuntimeError):
+            inner.pool.submit(lambda: None)
+    with pytest.raises(RuntimeError):
+        outer.pool.submit(lambda: None)
+
+
+def test_mount_uses_explicit_settings_without_leaking_to_peer(tmp_path, monkeypatch):
+    from biomount import mount
+    monkeypatch.setenv("BIOMOUNT_PROJECT", "/wrong/project")
+    monkeypatch.setenv("BIOMOUNT_GENES_FILE", "/wrong/panel")
+    monkeypatch.setenv("MCPFS_FUSEFS", "/test/mcpfs")
+    cfg = settings(tmp_path, genes=("APP",), ledger_key="local-abc", ncbi_api_key="local-def",
+                   workers=7, deadline_s=2.5)
+    with runtime(cfg), patch.object(mount.os, "execvpe", side_effect=SystemExit) as launch:
+        with pytest.raises(SystemExit):
+            mount.run([str(tmp_path / "m"), "--extra-server", "demo", "peer"], [])
+    _, cmd, env = launch.call_args.args
+    assert RuntimeConfig.from_env(env) == cfg
+    assert "local-abc" not in cmd and "local-def" not in cmd
+    assert "NCBI_API_KEY" in cmd and "BIOMOUNT_LEDGER_KEY" in cmd
+    assert "BIOMOUNT_GENES_FILE" not in env and "BIOMOUNT_PROJECT" not in env

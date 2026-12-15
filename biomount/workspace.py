@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from . import drift, review
+from .config import render_language
 from .impact_storage import Payloads
 from .projects import JSON, json_bytes
 from .recheck import _safe_output, markdown
@@ -146,10 +147,14 @@ class Workspace(FrozenResources):
         if replay:
             fresh = drift.compare_verified(*(self.snapshots[s] for s in SIDES))
             reproduced = set()
-            for path, mime, body in _derived(fresh, self.snapshots if self.has_review else None):
-                if path not in self.views or self.read(path) != (mime, body):
-                    raise ValueError("workspace comparison differs from current rules or frozen evidence; build a fresh workspace")
-                reproduced.add(path)
+            # Old bundles have no locale metadata. The signed display bytes
+            # select the rendering only. All outputs must still match exactly.
+            language = "zh" if self.read("diff/report.md")[1].startswith("# 证据漂移报告\n".encode()) else "en"
+            with render_language(language):
+                for path, mime, body in _derived(fresh, self.snapshots if self.has_review else None):
+                    if path not in self.views or self.read(path) != (mime, body):
+                        raise ValueError("workspace comparison differs from current rules or frozen evidence; build a fresh workspace")
+                    reproduced.add(path)
             if reproduced != self.views.keys():
                 raise ValueError("workspace comparison has extra views")
         elif self.has_review:

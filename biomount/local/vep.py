@@ -13,11 +13,10 @@ import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import contextmanager
-from contextvars import copy_context
 from functools import lru_cache
 from pathlib import Path
 
-from ..config import CONFIG, runtime_pin
+from ..config import CONFIG, runtime_pin, runtime_resource, scoped, submit_runtime
 from ..fetch import LocalMiss, Pending, current
 from ..local_knowledge import observe
 from ..storage import atomic_json
@@ -403,7 +402,7 @@ class Engine:
     def prewarm(self):
         with self.lock:
             if self.warmup is None:
-                self.warmup = self.pool.submit(copy_context().run, self.start, True)
+                self.warmup = submit_runtime(self.pool, self.start, True)
 
     def stop(self):
         if self.proc is not None:
@@ -447,7 +446,7 @@ class Engine:
                     if stale is None:
                         raise Pending(["local Ensembl VEP"])
                     del self.jobs[stale]
-                self.jobs[key] = self.pool.submit(copy_context().run, self.exchange, lines)
+                self.jobs[key] = submit_runtime(self.pool, self.exchange, lines)
             job = self.jobs[key]
             self.jobs.move_to_end(key)
             return job
@@ -464,15 +463,27 @@ class Engine:
             raise
 
 
+def _retire(engines):
+    for engine in engines.values():
+        engine.pool.submit(engine.stop)
+        engine.pool.shutdown(wait=False)
+    engines.clear()
+
+
+def _workers():
+    return runtime_resource("vep", None, dict, close=_retire) if scoped() else _engines
+
+
 def _engine(spec):
     # Callers hold _lock through scheduling so replacement cannot close the chosen pool.
     key = (str(CONFIG.data_dir), spec["assembly"])
-    engine = _engines.get(key)
+    workers = _workers()
+    engine = workers.get(key)
     if engine is None or engine.spec != spec:
         if engine:
             engine.pool.submit(engine.stop)
             engine.pool.shutdown(wait=False)
-        engine = _engines[key] = Engine(spec)
+        engine = workers[key] = Engine(spec)
     return engine
 
 
@@ -491,7 +502,7 @@ def prewarm(assemblies):
 def worker_status():
     with _lock:
         return {assembly: {"state": engine.state, "batches": engine.completed}
-                for (directory, assembly), engine in _engines.items() if directory == str(CONFIG.data_dir)}
+                for (directory, assembly), engine in _workers().items() if directory == str(CONFIG.data_dir)}
 
 
 def annotate(spec, lines):
@@ -507,8 +518,9 @@ def annotate(spec, lines):
 @atexit.register
 def stop_workers():
     with _lock:
-        engines = list(_engines.values())
-        _engines.clear()
+        workers = _workers()
+        engines = list(workers.values())
+        workers.clear()
     for engine in engines:
         engine.pool.shutdown()
         engine.stop()

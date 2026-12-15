@@ -16,6 +16,7 @@ from itertools import groupby
 from pathlib import Path
 from uuid import uuid4
 
+from .config import msg
 from . import policy
 from .drift import compare_verified
 from .drift_records import body
@@ -40,28 +41,28 @@ def release_label(value):
 
 def _display(value):
     if value is None:
-        return "未记录"
+        return msg("Unrecorded")
     return json.dumps(value, ensure_ascii=False, sort_keys=True).replace("\n", " ")
 
 
 def markdown(report):
     a, b = (report[k]["snapshot_id"] for k in ("baseline", "current"))
-    lines = ["# 证据漂移报告", "", f"基线 {a} 与当前 {b} 之间有 **{report['summary']['material']} 条实质变化或待核对项**。",
-             "", f"报告 ID {report['drift_id']}"]
+    lines = [msg("# Evidence drift report"), "", msg("Baseline {} and current snapshot {} contain **{} material changes or items for review**.", a, b, report['summary']['material']),
+             "", msg("Report ID {}", report['drift_id'])]
     if report["contains_sample_data"]:
-        lines += ["", "含样本衍生证据。记录摘要可在相应快照的文件清单中定位。"]
+        lines += ["", msg("Includes sample-derived evidence. Find the record digests in each snapshot inventory.")]
     coverage = report["summary"].get("coverage")
     if coverage and any(coverage.values()):
-        lines += ["", f"新增覆盖缺失 {coverage['lost']} 项，新增覆盖 {coverage['gained']} 项。"
-                  f"另有 {coverage['missing_both']} 项两版均缺失，仍不可比较，未计入本次变化。"]
+        lines += ["", msg("Coverage was lost for {} fields and gained for {}. Another {} were missing on both "
+                          "sides and remain excluded from the change count.", coverage['lost'], coverage['gained'], coverage['missing_both'])]
     transitions = set()
     for item in report["items"]:
         va, vb = item["versions"]["from"], item["versions"]["to"]
         if va != vb and (va is not None or vb is not None):
             transitions.add((item["evidence"].partition(".")[0], release_label(va), release_label(vb)))
     if transitions:
-        lines += ["", "## 数据版本", ""]
-        lines.extend(f"- {source}　{a} → {b}" for source, a, b in sorted(transitions))
+        lines += ["", msg("## Data releases"), ""]
+        lines.extend(msg("- {} · {} → {}", source, a, b) for source, a, b in sorted(transitions))
     claims = defaultdict(list)
     for claim in report.get("claims", []):
         claims[claim["item"]].append(f"{claim['id']} {claim['effect']}")
@@ -70,9 +71,9 @@ def markdown(report):
         for effect, indices in effects.items():
             n = sum(report["items"][i]["material"] for i in indices)
             if n:
-                impacts.append(f"- {label}　{effect}　{n} 条证据")
+                impacts.append(msg("- {} · {} · {} observations", label, effect, n))
     if impacts:
-        lines += ["", "## 项目结论", "", *impacts]
+        lines += ["", msg("## Project claims"), "", *impacts]
     material = [(i, item) for i, item in enumerate(report["items"]) if item["material"]]
     def entity_key(entry):
         ent = entry[1]["entity"]
@@ -82,16 +83,15 @@ def markdown(report):
         for i, item in group:
             subject = item.get("variation_id") or item.get("paper") or item.get("stratum") or item.get("transcript")
             suffix = f" ({subject})" if subject else ""
-            lines += [f"- **{item['status']}** {item['evidence']}{suffix}　"
-                      f"{_display(item['from'])} → {_display(item['to'])}"]
+            lines += [msg("- **{}** {}{} · {} → {}", item['status'], item['evidence'], suffix, _display(item['from']), _display(item['to']))]
             if item.get("reason"):
                 lines.append(f"  {item['reason']}")
             for side, version, tag in (("baseline_ref", "from", "A"), ("current_ref", "to", "B")):
                 ref = item[side]
                 if ref:
-                    lines.append(f"  {tag}　{ref['record']}　SHA-256 {ref['sha256']}　版本 {release_label(item['versions'][version])}")
+                    lines.append(msg("  {} · {} · SHA-256 {} · release {}", tag, ref['record'], ref['sha256'], release_label(item['versions'][version])))
             if claims[i]:
-                lines.append("  " + "，".join(claims[i]))
+                lines.append("  " + msg(", ").join(claims[i]))
     return "\n".join(lines) + "\n"
 
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biomount"
-version = "0.3.0.dev0"
+version = "0.3.0"
 description = "Verify frozen biological evidence and check research claims for changes offline, via CLI, MCP or mcpfs"
 readme = "README.md"
 requires-python = ">=3.9"

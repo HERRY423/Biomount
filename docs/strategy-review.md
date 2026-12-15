@@ -29,7 +29,7 @@
 
 原树有 109 个 Python 文件，其中 89 个在包顶层。`tools.py` 有 1,596 行。AST 中 288 个导入节点带缩进，包含条件导入，不能全称为函数内导入。扫描源码有 60 个带版本的格式字符串，包含内部清单与外部契约。按字符串计数无法说明要迁移的独立数据模型有多少。MCP 分页在原版已存在，两页按用途和项目排序，4,934 token 是旧基准的 18 工具样本。
 
-本轮整理了中英文首页，保留 `bm watch / claim / verify / serve / admin` 和兼容长命令。对接了 `biomount watch`。日常核验不要求先编译 Rust。新增报告工具仅在指定工作区启用，不增加默认工具页。运行时代码按原口径为 28,604 行，净增 1,178 行。此轮降低了操作步骤，尚未减小总代码量。后续拆分以兼容测试、按模块导入时间、需维护的版本读取器数量为依据。
+See the [generated repository inventory](maintenance.md) for current command and line counts. Earlier estimates used a partial working tree.
 
 ### 2. 全量哈希与增量计算
 

@@ -380,8 +380,10 @@ def _view(info, doc, result, files, receipts):
                      f'{body}</article>')
     figures = ''.join(f'<div><strong>{num}</strong>{label}</div>' for label, num in metrics)
     options = ''.join(f'<option value="{k}">{k.replace("_", " ").title()} ({n})</option>' for k, n in states.items())
-    text = '' if result["source"] != "report" else ('<details><summary>Rendered text and slot bindings</summary><pre>' +
-                              _text(files["report.txt"].decode()) + '</pre>' +
+    # HTML5 strips an LF immediately after <pre>. Wrap the text first so
+    # the DOM and the visible-text hash preserve every leading line break.
+    text = '' if result["source"] != "report" else ('<details><summary>Rendered text and slot bindings</summary><pre><code>' +
+                              _text(files["report.txt"].decode().replace("\r\n", "\n").replace("\r", "\n")) + '</code></pre>' +
                               ''.join(_fields(b) for b in info["bindings"]) + '</details>')
     pin = "External ID matched" if result["pinned"] else "No external ID supplied"
     signature = {"verified": "OpenSSH verified at build", "unchecked": "Signature supplied · unchecked",
