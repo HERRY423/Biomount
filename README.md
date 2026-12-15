@@ -3,17 +3,21 @@
 
 Find which evidence changed between releases, trace the affected claims and review the original records offline.
 
+Run the demo with [uv](https://docs.astral.sh/uv/) and the [0.3.0 release](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0).
+
 ```sh
-uvx biomount watch --demo
+uvx --from https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl biomount watch --demo
 ```
 
-This command targets the planned PyPI release. To try the **unpublished 0.3.0 candidate** now, run `python -m biomount watch --demo --text` from a checkout with Python 3.9+.
+The first run downloads the wheel. The demo uses bundled data. From a source checkout with Python 3.9+, run `python -m biomount watch --demo --text` offline.
 
 ![Offline HTML review of a historical ClinVar change showing three matches and four coverage gaps](https://raw.githubusercontent.com/HERRY423/Biomount/main/docs/watch-demo.png)
 
 [中文手册](docs/zh/manual.md) · [Offline verification](docs/verified-handoff.md) · [Python API](docs/runtime-config.md) · [Release checks](docs/distribution.md)
 
 ## Review a change in 30 seconds
+
+Use a source checkout or install the downloaded wheel with `python -m pip install --no-index ./biomount-0.3.0-py3-none-any.whl`.
 
 ```sh
 python -m biomount watch --demo --out review

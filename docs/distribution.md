@@ -1,6 +1,6 @@
-# Verify the 0.3.0 release candidate
+# Verify the 0.3.0 release
 
-This is an unpublished local build. The Python wheel, source archive, Bioconda recipe and MCP Registry metadata belong to one review set. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
+Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
 
 ## Build on a trusted machine
 
@@ -52,7 +52,7 @@ Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.
 
 ## Publication gates
 
-Local preparation leaves every channel unpublished. Verify the [required checks](maintenance.md), the same wheel on Linux, macOS and Windows, the final release assets and the account permissions before a separately authorized publication.
+Each distribution channel has separate requirements. Verify the [required checks](maintenance.md), the same wheel on Linux, macOS and Windows, the final release assets and the account permissions before publishing.
 
 - **PyPI** requires a matching protected tag, the exact version in the manual [package workflow](../.github/workflows/package.yml), an approved environment and [Trusted Publishing](https://docs.pypi.org/trusted-publishers/). Preserve the reviewed hashes.
 - **Bioconda** requires a matching PyPI archive. Run the recipe tests, review naming and licensing and follow the [contribution guide](https://bioconda.github.io/contributor/guidelines.html). The noarch package includes `biomount`, `bm` and `biomountd`.
