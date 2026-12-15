@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -151,6 +152,27 @@ class Sequence:
         self.capture = capture
         self.spans = []
         self._observed = set()
+        self._pinned = False
+        self._stream = None
+
+    @classmethod
+    @contextmanager
+    def pinned(cls, contig, dataset):
+        """Pin one verified chromosome for a single-threaded, local-only scan."""
+        seq = cls(contig, online=False, capture=False)
+        seq._pinned = True
+        directory = dataset.directory / "sequences" if dataset else CONFIG.reference_dir
+        path = Path(directory) / contig.refget if directory else None
+        if not path or not path.is_file():
+            yield seq  # only bundled windows remain available
+            return
+        with path.open("rb") as stream:
+            stamp = _file_stamp(stream)
+            _verify_file(path, contig, stamp)
+            seq._stream = stream
+            yield seq
+            if _file_stamp(stream) != stamp:
+                raise ValueError("local reference changed during VCF scan")
 
     def _local(self, start, sequence, name, url, dataset=None):
         if self.capture and (start, len(sequence)) not in self._observed:
@@ -160,6 +182,8 @@ class Sequence:
                          {"dataset": dataset.meta["dataset"], "release": dataset.meta["release"],
                           "files": dataset.meta["files"]} if dataset else {}))
             self._observed.add((start, len(sequence)))
+        if self._pinned:
+            self.spans.clear()
         self.spans.append((start, sequence))
 
     def read(self, start, end):
@@ -171,9 +195,19 @@ class Sequence:
         for offset, bases in self.spans:
             if offset <= start and end <= offset + len(bases):
                 return bases[start-offset:end-offset]
+        if self._stream is not None:
+            # One bounded window per active chromosome, independent of VCF length.
+            lo = max(0, start - 16384)
+            hi = min(c.length, max(end, lo + 65536))
+            self._stream.seek(lo)
+            bases = self._stream.read(hi - lo).decode("ascii")
+            if len(bases) != hi - lo:
+                raise ValueError("short reference read during VCF scan")
+            self.spans[:] = [(lo, bases)]
+            return bases[start-lo:end-lo]
         lo, hi = max(0, start - 128), min(c.length, end + 128)
-        dataset = selected("reference:" + c.assembly)
-        directory = dataset.directory / "sequences" if dataset else CONFIG.reference_dir
+        dataset = None if self._pinned else selected("reference:" + c.assembly)
+        directory = None if self._pinned else (dataset.directory / "sequences" if dataset else CONFIG.reference_dir)
         if directory:
             path = Path(directory) / c.refget
             if path.is_file():

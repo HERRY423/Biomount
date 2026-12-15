@@ -84,3 +84,20 @@ def test_version_and_source_guards(tmp_path):
         release.build(tmp_path / "out", VERSION, dist)
     readme = (release.ROOT / "README.md").read_text(encoding="utf-8")
     assert readme.count(f"<!-- mcp-name: {release.NAME} -->") == 1
+
+
+def test_export_standalone_action_pins_exact_reviewed_wheel(tmp_path):
+    dist = tmp_path / "dist"
+    make_dist(dist)
+    root = tmp_path / "candidate"
+    report = release.build(root, VERSION, dist)
+    target = tmp_path / "standalone"
+    result = release.stage_action(root, target, VERSION, report["manifest_sha256"])
+    assert result["wheel_sha256"] == release.sha256((dist / release.paths(VERSION)[1]).read_bytes())
+    assert (target / "wheel.sha256").read_text().strip() == result["wheel_sha256"]
+    assert f'VERSION = "{VERSION}"' in (target / "run.py").read_text()
+    assert set(p.name for p in target.iterdir()) == {"README.md", "action.yml", "LICENSE", "run.py", "wheel.sha256"}
+    with pytest.raises(ValueError):
+        release.stage_action(root, tmp_path / "wrong", VERSION, "a" * 64)
+    with pytest.raises(ValueError):
+        release.stage_action(root, target, VERSION)

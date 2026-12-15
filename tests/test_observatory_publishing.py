@@ -191,3 +191,64 @@ def test_registry_conflict_never_retags_a_release(tmp_path, monkeypatch, tags, r
         publish.publish_registry(*args)
         assert "--registry-config" in commands[-1]
     assert sum(cmd[1] == "tag" for cmd in commands) == writes
+
+
+def action():
+    import runpy
+    path = Path(__file__).resolve().parents[1] / ".github/actions/biomount-watch/run.py"
+    return runpy.run_path(str(path))
+
+
+def test_action_and_publisher_exchange_only_named_objects(tmp_path):
+    source = tmp_path / "candidate"
+    publish.unpack(archive(SHARD), source)
+    (source / publish.SIGNATURE).write_bytes(PROOF)
+    (source / "private-study.vcf").write_bytes(b"never copied")
+    for n in ("a", "b"):
+        publish.release_archive(source, tmp_path / n)
+    assert (tmp_path / "a").read_bytes() == (tmp_path / "b").read_bytes()
+    unpack = action()["unpack"]
+    result = tmp_path / "consumer"
+    unpack(tmp_path / "a", result)
+    assert (result / SHARD).read_bytes() == b"payload"
+    assert not (result / "private-study.vcf").exists()
+    for k, item in enumerate(("unexpected", "../sibling", "objects/../file", "objects/y.parquet")):
+        with pytest.raises(ValueError):
+            unpack(archive(publish.SIGNATURE, item), tmp_path / str(k))
+
+
+def test_action_wrong_wheel_pin_stops_before_loading_software(tmp_path, monkeypatch):
+    def no_command(*a, **kw):
+        pytest.fail("must reject the wheel before executing anything")
+    monkeypatch.setattr(subprocess, "run", no_command)
+    wheel = tmp_path / "fake.whl"
+    wheel.write_bytes(b"unexpected bytes")
+    with pytest.raises(ValueError):
+        action()["cli"](tmp_path, {}, False, wheel, None, False)
+
+
+def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkeypatch, upstream):
+    env = {"BM_PATH": str(upstream("golden.postprocess_single_site_output.vcf.gz")),
+           "BM_GATE": "incomplete", "BM_STREAM": "local", "BM_EXPECT": RELEASE, "BM_ASSEMBLY": "GRCh37",
+           "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"), "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+           "RUNNER_TEMP": str(tmp_path)}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    seen = []
+    data = {"summary": {"matches": 0, "review": 1, "uncovered": 2, "unassessed_records": 3,
+                        "unresolved_dependencies": 0}, "audit_id": "b"*64, "private": "never print this"}
+
+    def launch(argv, **kw):
+        assert kw["env"]["UV_OFFLINE"] == "1" and "BM_PATH" not in kw["env"]
+        seen.append(argv)
+        if "watch" in argv:
+            return subprocess.CompletedProcess(argv, 1, json.dumps(data).encode(), b"secret record")
+        Path(argv[argv.index("--out") + 1]).write_text("<html/>")
+        return subprocess.CompletedProcess(argv, 0, b"{}", b"")
+
+    monkeypatch.setattr(subprocess, "run", launch)
+    assert action()["main"]() == 1
+    assert len(seen) == 2 and "report" in seen[1] and data["audit_id"] in seen[1]
+    summary = (tmp_path / "summary").read_text()
+    assert "review | 1" in summary
+    assert not any(k in summary for k in ("private", "secret", "never print", ".vcf", str(tmp_path)))

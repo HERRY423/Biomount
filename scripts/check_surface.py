@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import csv
 import hashlib
 from pathlib import Path
 import re
@@ -68,6 +69,32 @@ def metrics(files):
             "mcpfs patches": len(patches), "mcpfs patch lines": sum(len((ROOT / p).read_bytes().splitlines()) for p in patches)}
 
 
+def upstream_tests(path):
+    """Require a real fixture call in a collected test, not a comment or import."""
+    for fn in ast.walk(ast.parse(path.read_bytes())):
+        if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("test_"):
+            continue
+        if "upstream" not in {arg.arg for arg in fn.args.args}:
+            continue
+        if any(isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+               and call.func.id == "upstream" and call.args for call in ast.walk(fn)):
+            yield fn.name
+
+
+def check_samples():
+    root = ROOT / "tests/upstream"
+    with (root / "sources.tsv").open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    if not rows or len(set(r["file"] for r in rows)) != len(rows):
+        raise SystemExit("Missing or duplicate upstream sample manifest entries")
+    for r in rows:
+        path, license_path = root / r["file"], root / r["license"]
+        if (not r["source"].startswith("https://") or
+                any(p.parent != root or p.is_symlink() or not p.is_file() for p in (path, license_path)) or
+                hashlib.sha256(path.read_bytes()).hexdigest() != r["sha256"]):
+            raise SystemExit(f"Missing, changed or unlicensed upstream sample: {path.name}")
+
+
 def compare(base, files):
     original = set(git("ls-tree", "-r", "--name-only", base).decode().splitlines())
     for path in set(files) - original:
@@ -76,10 +103,11 @@ def compare(base, files):
                 raise SystemExit(f"Keep new documentation in English: {path}")
     changed = set(git("diff", "--name-only", base, "--").decode().splitlines()) | (set(files) - original)
     parser = re.compile(r"biomount/(?:[^/]+/)*(?:watch_vcf|advisory_audit|clinvar_variants|capture|workflow\w*|"
-                        r"variants|reference|domain_evidence|omics\w*|rna|pathways|tenx|sites|spatial\w*)\.py$")
+                        r"variants|reference|domain_evidence|omics\w*|rna|pathways|tenx|sites|spatial\w*|"
+                        r"observatory_sources|clinvar_\w*|vcv_\w*|mane|hgnc|gnomad|vep)\.py$")
     if any(parser.fullmatch(p) for p in changed):
         if not any(p.startswith("tests/") and p.endswith(".py") and p in files
-                   and b"upstream" in (ROOT / p).read_bytes() for p in changed):
+                   and any(upstream_tests(ROOT / p)) for p in changed):
             raise SystemExit("Exercise a pinned, unedited upstream sample in a changed test")
 
 
@@ -89,6 +117,7 @@ def main():
     parser.add_argument("--base", help="trusted pull-request base commit")
     args = parser.parse_args()
     files = paths()
+    check_samples()
     if args.base:
         compare(args.base, files)
     table = "\n".join(f"| {key} | {value:,} |" for key, value in metrics(files).items())

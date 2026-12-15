@@ -40,3 +40,24 @@ bm --mode offline admin observatory verify "$dir" --require-full --expect "$rele
 ~~~
 
 证书身份固定为 `https://github.com/HERRY423/Biomount/.github/workflows/publish-observatory.yml@refs/heads/main`，签发者固定为 `https://token.actions.githubusercontent.com`。检查输出中的 `sigstore` 和各来源计数。仅做签名和文件检查时，`replayed` 为 `false`。需要验证增量是否忠实于两期采集时，在命令末尾加 `--baseline OLD_DIR --current NEW_DIR`。公开观测站包与[项目公告](advisories.md)使用各自的格式和证书身份。
+
+## Standalone recipient and release asset
+
+The approved publisher prepares a deterministic `observatory.zip` containing
+only the verified manifest, its official Sigstore bundle and referenced
+Parquet objects. The GitHub release uses a dated `observatory-YYYY-MM-DD` tag,
+leaves the product's latest release intact, and checks a fresh download against
+the original bytes. A retry never overwrites an existing release.
+
+Generate the separate action directory with the reviewed wheel's exact hash.
+
+~~~bash
+python scripts/distribution.py action channels --version 0.3.0 \
+  --expect "$TRUSTED_CHANNEL_MANIFEST_SHA256" --out biomount-watch-action
+~~~
+
+Review the generated directory separately. Distribution and public posting
+require explicit authorization. The [action guide](../.github/actions/biomount-watch/README.md)
+describes offline execution and independent trust. A development checkout can
+test the legacy stream action with its installed environment. Regenerate the
+standalone action every time the wheel bytes change.

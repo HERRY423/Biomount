@@ -48,7 +48,7 @@ bm report build local-audit --out review.html
 
 在第二步记录输出的 `lock_id`，从可信来源另存为 `LOCK_ID`。公告安装和 `FEED_ID` 由接收人核实。行号从 1 开始，`--bind` 可以重复，声明名和输出名均为短标识符。文稿任意字节变化、错行、错版本或锁摘要不符都会阻止输出。其他未绑定的标识符仍照常扫描。文稿命中是 `REVIEW` 线索，正式改判须回到冻结证据。报告默认隐藏本地标签。若使用 `--show-local-labels`，生成的 HTML 和目录也须按私有文件管理。
 
-[本地复合 Action](../.github/actions/biomount-watch/action.yml)可放进受信任的工作流。运行环境需预先安装当前 wheel 和所选公告，提供 Python、可信变量与必要本地数据。敏感输入仅在授权的隔离运行机上处理，避免交给外部 runner 或在不可信 PR 中执行。Action 不执行安装、下载、上传结果或自动评论。
+[本地复合 Action](../.github/actions/biomount-watch/action.yml)可放进受信任的工作流。运行环境需预先安装当前 wheel 和所选公告，提供 Python、可信变量与必要本地数据。敏感输入仅在授权的隔离运行机上处理，避免交给外部 runner 或在不可信 PR 中执行。本地流模式不下载输入。独立发布包另支持受信任周报和固定 wheel，详见[独立 Action 说明](../.github/actions/biomount-watch/README.md)。所有模式均不上传研究结果或自动评论。
 
 ~~~yaml
 - uses: ./.github/actions/biomount-watch

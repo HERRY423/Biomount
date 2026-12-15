@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: public-observatory
@@ -14,11 +15,11 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main' && vars.BIOMOUNT_OBSERVATORY_ROOT != ''
-    runs-on: [self-hosted, linux, x64, biomount-observatory]
-    timeout-minutes: 720
+    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main' && vars.BIOMOUNT_OBSERVATORY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
     env:
-      ROOT: ${{ vars.BIOMOUNT_OBSERVATORY_ROOT }}
+      ROOT: ${{ github.workspace }}/../public-observations
       RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       BIOMOUNT_MODE: offline
     steps:
@@ -35,28 +36,22 @@ jobs:
           . "$RUNNER_TEMP/observatory-env/bin/activate"
           python -m pip install '.[columnar]' pyarrow==21.0.0
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+      - name: Restore the last successful main-branch projection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -m 700 "$ROOT"
+          python scripts/observatory_inputs.py restore --root "$ROOT" --run "$RUN"
       - name: Collect only the fixed public inputs
         id: collect
         run: |
           set -euo pipefail
-          day=$(date -u +%F)
-          previous=$(python scripts/observatory_inputs.py capture --root "$ROOT" --run "$RUN" --observed "$day")
+          previous=$(python scripts/observatory_inputs.py capture --root "$ROOT" --run "$RUN" --observed "$(date -u +%F)")
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          echo "day=$day" >> "$GITHUB_OUTPUT"
-      - name: Validate the initial baseline or build and verify the full candidate
-        env:
-          PREVIOUS: ${{ steps.collect.outputs.previous }}
-          DAY: ${{ steps.collect.outputs.day }}
+      - name: Project one release, merge ordered records and verify the full candidate
         run: |
-          set -euo pipefail
-          dest="$RUNNER_TEMP/observatory-candidate"
-          if [[ -n "$PREVIOUS" ]]; then
-            bm --mode offline admin observatory build --scope full --baseline "$ROOT/$PREVIOUS" \
-              --current "$ROOT/$RUN" --observed "$DAY" --out "$dest" > "$RUNNER_TEMP/build.json"
-            release=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_id"])' "$RUNNER_TEMP/build.json")
-            bm --mode offline admin observatory verify "$dest" --require-full --expect "$release" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          python scripts/observatory_inputs.py validate --root "$ROOT" --run "$RUN" --candidate "$dest" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/observatory_inputs.py prepare --root "$ROOT" --run "$RUN" \
+            --candidate "$RUNNER_TEMP/observatory-candidate" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: steps.collect.outputs.previous != ''
         with:
@@ -65,5 +60,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
-      - name: Advance only after successful checks and artifact storage
-        run: python scripts/observatory_inputs.py promote --root "$ROOT" --run "$RUN"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.ROOT }}/checkpoint/
+          if-no-files-found: error
+          retention-days: 28
+          compression-level: 0

@@ -147,7 +147,7 @@ def _membership(index, digest):
         return db.execute("SELECT sha256,packed FROM membership").fetchone()
 
 
-def _local_vrs(row, assembly):
+def _local_vrs(row, assembly, sequence=None):
     from . import variants
     from .assemblies import ToolInputError
     from .reference import Sequence, chromosome, WINDOWS
@@ -163,7 +163,8 @@ def _local_vrs(row, assembly):
         edit = variants.Edit(contig, pos-1, ref, alt)
         window = any(w["assembly"] == assembly and w["chrom"] == chrom and int(w["start"]) <= pos-1
                      and pos-1+len(ref) <= int(w["start"])+len(w["sequence"]) for w in WINDOWS)
-        identity = variants.identify(edit, Sequence(contig, online=False, capture=window))
+        reference = sequence(contig) if sequence else Sequence(contig, online=False, capture=window)
+        identity = variants.identify(edit, reference)
         if identity.get("vrs_id"):
             row["reference_accession"], row["refget"] = contig.accession, contig.refget
         return identity.get("vrs_id")
@@ -171,52 +172,72 @@ def _local_vrs(row, assembly):
         return None
 
 
+def _placement_query(assembly, vcf, vrs, spdi):
+    # A top-level OR across coordinates and VRS makes SQLite scan the entire
+    # assembly. Each UNION arm can seek its own index, including alternatives.
+    clauses, values = [], []
+    for table in ("variants", "alternatives"):
+        base = f"SELECT variation_id FROM {table} WHERE assembly=? AND "
+        if vcf:
+            chrom, pos, ref, alt = vcf
+            if spdi and len(ref) != len(alt):
+                # Any equivalent placement in a repeat must still pass the VRS check.
+                _, start, deleted, _ = spdi.split(":")
+                low, high = max(1, int(start)), int(start) + len(deleted) + 1
+                clauses.append(base + "chrom=? AND pos_vcf BETWEEN ? AND ?")
+                values.extend((assembly, chrom, min(low, pos), max(high, pos)))
+            else:
+                clauses.append(base + "chrom=? AND pos_vcf=? AND ref_vcf=? AND alt_vcf=?")
+                values.extend((assembly, *vcf))
+        if vrs:
+            clauses.append(base + "vrs_id=?")
+            values.extend((assembly, vrs))
+    return " UNION ".join(clauses) or "SELECT NULL", values
+
+
+def _rows(db, assembly, *, gene=None, vcf=None, vrs=None, spdi=None, sequence=None):
+    """Share identity and ambiguity checks between full records and VCF scans."""
+    columns = "v.*" if sequence else ("v.*, (SELECT group_concat(gene, ',') FROM genes AS symbols "
+               "WHERE symbols.variation_id=v.variation_id AND symbols.assembly=v.assembly)")
+    has_vcv = not sequence and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accessions'").fetchone()
+    if has_vcv:
+        columns += ", (SELECT accession FROM accessions WHERE variation_id=v.variation_id)"
+    if gene is not None:
+        result = db.execute(f"SELECT {columns} FROM genes g JOIN variants v USING(variation_id,assembly) "
+                            "WHERE g.gene=? AND g.assembly=? ORDER BY v.variation_id", (gene, assembly))
+    else:
+        selection, params = _placement_query(assembly, vcf, vrs, spdi)
+        result = db.execute(f"SELECT {columns} FROM variants v WHERE assembly=? AND variation_id IN "
+                            f"({selection}) ORDER BY variation_id", (assembly, *params))
+    rows = []
+    for entry in result:
+        item = dict(zip(FIELDS, entry))
+        if not sequence:
+            symbols = entry[len(FIELDS)]
+            item["genes"] = sorted(symbols.split(",")) if symbols else []
+        if has_vcv:
+            item["vcv"] = entry[-1]
+        alternatives = [dict(zip(FIELDS, json.loads(r[0]))) for r in db.execute(
+            "SELECT raw FROM alternatives WHERE variation_id=? AND assembly=? ORDER BY raw", (item["variation_id"], assembly))]
+        if alternatives:
+            item["source_rows"] = alternatives
+        placements = alternatives or [item]
+        for placement in placements:
+            if not placement["vrs_id"]:
+                coords = tuple(placement[k] for k in ("chrom", "pos_vcf", "ref_vcf", "alt_vcf"))
+                placement["vrs_id"] = vrs if vrs and coords == vcf else _local_vrs(placement, assembly, sequence)
+        identities = {placement["vrs_id"] for placement in placements}
+        if gene is None and vrs not in identities:
+            continue
+        item["vrs_id"] = vrs if gene is None else next(iter(identities)) if len(identities) == 1 else None
+        rows.append(item)
+    return rows
+
+
 def extract(dataset, assembly, *, gene=None, vcf=None, vrs=None, spdi=None):
     """The ID bitmap is shared by all records and is only proof of absence for a declared full release."""
     with closing(dataset.connect()) as db:
-        columns = ("v.*, (SELECT group_concat(gene, ',') FROM genes AS symbols "
-                   "WHERE symbols.variation_id=v.variation_id AND symbols.assembly=v.assembly)")
-        has_vcv = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='accessions'").fetchone()
-        if has_vcv:
-            columns += ", (SELECT accession FROM accessions WHERE variation_id=v.variation_id)"
-        if gene is not None:
-            result = db.execute(f"SELECT {columns} FROM genes g JOIN variants v USING(variation_id,assembly) "
-                                "WHERE g.gene=? AND g.assembly=? ORDER BY v.variation_id", (gene, assembly))
-        else:
-            # Fully justified SPDI covers every equivalent placement in a repeat.
-            # Verify candidate identities before including a nearby record.
-            low = high = 0
-            if vcf and spdi and len(vcf[2]) != len(vcf[3]):
-                _, start, deleted, _ = spdi.split(":")
-                low, high = max(1, int(start)), int(start) + len(deleted) + 1
-            selection = ("assembly=? AND ((chrom=? AND pos_vcf=? AND ref_vcf=? AND alt_vcf=?) OR vrs_id=? "
-                         "OR (chrom=? AND pos_vcf BETWEEN ? AND ?))")
-            params = (assembly, *(vcf or (None,)*4), vrs, vcf[0] if vcf else None, low, high)
-            result = db.execute(f"SELECT {columns} FROM variants v WHERE assembly=? AND variation_id IN "
-                                f"(SELECT variation_id FROM variants WHERE {selection} UNION "
-                                f"SELECT variation_id FROM alternatives WHERE {selection}) ORDER BY variation_id",
-                                (assembly, *params, *params))
-        rows = []
-        for entry in result:
-            item = dict(zip(FIELDS, entry))
-            symbols = entry[len(FIELDS)]
-            item["genes"] = sorted(symbols.split(",")) if symbols else []
-            if has_vcv:
-                item["vcv"] = entry[-1]
-            alternatives = [dict(zip(FIELDS, json.loads(r[0]))) for r in db.execute(
-                "SELECT raw FROM alternatives WHERE variation_id=? AND assembly=? ORDER BY raw", (item["variation_id"], assembly))]
-            if alternatives:
-                item["source_rows"] = alternatives
-            placements = alternatives or [item]
-            for placement in placements:
-                if not placement["vrs_id"]:
-                    coords = tuple(placement[k] for k in ("chrom", "pos_vcf", "ref_vcf", "alt_vcf"))
-                    placement["vrs_id"] = vrs if vrs and coords == vcf else _local_vrs(placement, assembly)
-            identities = {placement["vrs_id"] for placement in placements}
-            if gene is None and vrs not in identities:
-                continue
-            item["vrs_id"] = vrs if gene is None else next(iter(identities)) if len(identities) == 1 else None
-            rows.append(item)
+        rows = _rows(db, assembly, gene=gene, vcf=vcf, vrs=vrs, spdi=spdi)
         complete = _complete(db, dataset, assembly)
     data = {"format": FORMAT, "rows": rows, "assembly": assembly, "complete_release": complete,
             "scope": "gene" if gene is not None else "allele", "release": dataset.meta["release"]}
