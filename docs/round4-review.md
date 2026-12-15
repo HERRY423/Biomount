@@ -14,11 +14,11 @@
 
 | 建议 | PR #3 已有证据与原报告更正 | 本轮处理和剩余缺口 |
 | --- | --- | --- |
-| H1/H2　受控查询 | [查询代理](../biomount/peer_public.py) 只允许项目批准的公开标识。基因可用 get/search，蛋白限 get。样本衍生标识、离线请求和重定向受限。[网关](../biomount/peer_proxy.py) 的帧上限是 8 MiB。 | 保留原有控制。删除“业界唯一”的评价。当前环境缺少完整 BioMCP 集成测试条件。 |
+| H1/H2　受控查询 | [查询代理](../biomount/_services/peer_public.py) 只允许项目批准的公开标识。基因可用 get/search，蛋白限 get。样本衍生标识、离线请求和重定向受限。[网关](../biomount/_services/peer_proxy.py) 的帧上限是 8 MiB。 | 保留原有控制。删除“业界唯一”的评价。当前环境缺少完整 BioMCP 集成测试条件。 |
 | D1　证据公告 | [构建器](../biomount/advisory.py) 已支持 ClinVar、HGNC、MANE、gnomAD 和文献五类来源。公开任务有 ClinVar 和 APP 两个候选流。早先的“仅一个流”混淆了来源、流和发布状态。 | 用 APP 固定快照自比，验证了五类来源、8 个可比字段。公告现在按已登记规则的记录、字段、VariationID 或频率分层定位影响。公告命中只触发复核。 |
 | D2　结论持续检查 | 已有 [recheck](recheck.md) 和 [audit](advisories.md) 的失败退出码，缺少从声明到反例和回执的完整检查。 | 新增 [离线回归](../.github/workflows/claim-ci.yml)、[APP 每周条件检查](../.github/workflows/hybrid-discovery.yml) 和 [登记后自动复核](claims.md)。输入变化、缺证据和执行错误可分别处理。尚未运行远程定时任务或自动创建变更请求。 |
 | D3　公共观测 | [历史面板](../examples/public-drift/monitor.py) 有 50 对，40 个基因。每周在线任务只选择 44 条有明确 GRCh38 等位位置的记录，覆盖 37 个基因。另 6 条保留在历史回放。两项每周任务的候选各保留 90 天。 | 增加经人工审阅后生成持久 GitHub Release 的流程。周任务仍对照各自固定基线，不能把每次命中数当成当周新增变化。尚无连续 6 周的运行记录。 |
-| D4　临床重解读 | [旧比较器](../biomount/drift_compare.py) 已支持项目指定的 BA1、BS1、PM2 频率阈值及部分缺失处理。[表格证据](../biomount/row_evidence.py) 也有单行判定。 | 新增分类、审核星级、提交者数与可比 AF 的组合条件和逐项复核表。只做研究规则复核。缺少疾病和人群适用性评估、独立专家判读与正式临床验证。 |
+| D4　临床重解读 | [旧比较器](../biomount/_evidence/drift_compare.py) 已支持项目指定的 BA1、BS1、PM2 频率阈值及部分缺失处理。[表格证据](../biomount/_evidence/row_evidence.py) 也有单行判定。 | 新增分类、审核星级、提交者数与可比 AF 的组合条件和逐项复核表。只做研究规则复核。缺少疾病和人群适用性评估、独立专家判读与正式临床验证。 |
 | D5　供应链 | [原有移交](verified-handoff.md) 支持 OpenSSH、可选 RFC 3161 时间戳，也可独立固定公告摘要。 | 增加[签发及离线验签](public-signatures.md)，核对 GitHub 工作流身份、OIDC 签发者、可信根和 Rekor 包含证明。尚未用本项目身份实际签发公告。 |
 | D6　原生一致性 | [归档结果](../benchmarks/results/native-parity-linux.json) 中两引擎各比较 22,369 个基因。log₂ 倍数变化的最大绝对误差均为 5.33×10⁻¹⁵，p、q 均为 5.55×10⁻¹⁶。**统计量**分别为 DESeq2 的 4.97×10⁻¹⁴ 和 edgeR 的 5.00×10⁻¹²。 | 更正“所有指标约 5×10⁻¹⁵”。这些数字描述指定输入和软件版本下的数值一致性。此次核对了归档，未在本机重跑 R 引擎。 |
 | D7　回执门禁 | [原有验证](../biomount/readset.py) 通过 `--require-claim` 或 `--require-claims-from` 按需启用。并非所有旧工作流都强制检查全部声明。 | 新求值路径逐前提验证双方完整读取。缺一个前提就不授予完整引用。既有方向声明和工作流兼容性保留。回执证明求值器读取了字段，人的理解和确认需单独记录。 |
@@ -43,7 +43,7 @@
 
 ### 2.2 监测范围与处理能力需要分开测量
 
-若沿用原报告“约 300 万条”的估计，和 44 条在线记录相比约相差 6.8 万倍。这个比例描述覆盖范围。已有 [SQLite 索引](../biomount/clinvar_variants.py) 可用于顺序扫描，当前单个公共公告包仍有 64 MiB 上限。
+若沿用原报告“约 300 万条”的估计，和 44 条在线记录相比约相差 6.8 万倍。这个比例描述覆盖范围。已有 [SQLite 索引](../biomount/_catalog/clinvar_variants.py) 可用于顺序扫描，当前单个公共公告包仍有 64 MiB 上限。
 
 新增 [advisory delta](clinvar-delta.md) 按组装和 VariationID 顺序归并两个已核验索引，只输出差异及其摘要。仅当另一版声明完整覆盖且其他组装也查不到同一 ID 时，才标为增加或移除。该输出保存在本地。
 

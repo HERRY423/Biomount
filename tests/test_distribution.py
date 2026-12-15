@@ -12,6 +12,92 @@ from scripts import distribution as release
 VERSION = "1.0.0"
 
 
+def test_parser_change_requires_a_changed_sample_test(tmp_path, monkeypatch):
+    from scripts import check_surface as guard
+
+    parser = "biomount/reference.py"
+    test = "tests/test_input.py"
+    old_test = b'def test_input(upstream):\n    assert upstream("old").is_file()\n'
+    files = [parser, test]
+    prior = {parser: b"old", test: old_test}
+
+    def git(op, *args):
+        if op == "show":
+            return prior[args[0].split(":", 1)[1]]
+        return "\n".join(files).encode()
+
+    monkeypatch.setattr(guard, "git", git)
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    for name in files:
+        (tmp_path / name).parent.mkdir()
+    (tmp_path / parser).write_bytes(b"changed")
+    for unchanged in (old_test, old_test + b"# upstream('new')\n", old_test + b"def test_other(): pass\n",
+                      old_test.replace(b"test_input", b"test_renamed"),
+                      old_test.replace(b"    assert", b'    """Reworded."""\n    assert')):
+        (tmp_path / test).write_bytes(unchanged)
+        with pytest.raises(SystemExit, match="upstream sample"):
+            guard.compare("base", files)
+    # Moving an existing test to a new file should not count as new evidence.
+    copied = "tests/test_renamed.py"
+    (tmp_path / copied).write_bytes(old_test)
+    with pytest.raises(SystemExit, match="upstream sample"):
+        guard.compare("base", [*files, copied])
+    for adapter in ("biomount/local/pubmed.py", "biomount/_catalog/assemblies.py",
+                    "biomount/_feeds/new_provider.py", "scripts/new_adapter.py",
+                    "biomount/local/vep_worker.pl", "scripts/parsers/next.py"):
+        path = tmp_path / adapter
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(b"reader")
+        with pytest.raises(SystemExit, match="upstream sample"):
+            guard.compare("base", [test, adapter])
+    (tmp_path / test).write_bytes(old_test.replace(b"old", b"new"))
+    guard.compare("base", files)
+
+
+def test_fixture_coverage_checks_each_test_and_digest():
+    from xml.etree import ElementTree as xml
+    from scripts import check_surface as guard
+
+    def case(name, sha):
+        node = xml.Element("testcase", classname="tests.test_input", name=name)
+        xml.SubElement(xml.SubElement(node, "properties"), "property", name="upstream_sha256", value=sha)
+        return node
+
+    tests = ["tests/test_input.py::test_vcf", "tests/test_input.py::test_trace"]
+    a, b = "ab" * 32, "cd" * 32
+    one, two = case("test_vcf[A]", a), case("test_trace", b)
+    guard.verify_cases(tests, [one, case("test_vcf[B]", a), two], {a, b})
+    for cases in ([one, case("test_vcf[B]", b)], [one, case("test_trace", a)],
+                  [one, case("test_trace", "unknown")]):
+        with pytest.raises(SystemExit):
+            guard.verify_cases(tests, cases, {a, b})
+    xml.SubElement(two, "skipped")
+    with pytest.raises(SystemExit):
+        guard.verify_cases(tests, [one, two], {a, b})
+
+
+def test_local_build_normalizes_owner_mode_and_time_without_changing_payload(tmp_path):
+    sdist, wheel = release.paths(VERSION)
+    data = b"the same file\n"
+    archives = []
+    for uid, mode in ((1, 0o600), (2, 0o644)):
+        dist = tmp_path / str(uid)
+        dist.mkdir()
+        with tarfile.open(dist / sdist, "w:gz") as tar:
+            f = tarfile.TarInfo("package/module.py")
+            f.uid, f.mode, f.mtime, f.size = uid, mode, uid + 1, len(data)
+            tar.addfile(f, BytesIO(data))
+        with zipfile.ZipFile(dist / wheel, "w") as binary:
+            entry = zipfile.ZipInfo("module.py", (2020 + uid, 1, 1, 0, 0, 0))
+            entry.external_attr = mode << 16
+            binary.writestr(entry, data)
+        release._stable_headers(tmp_path, dist, VERSION, 315532800)
+        with tarfile.open(dist / sdist) as tar, zipfile.ZipFile(dist / wheel) as binary:
+            assert tar.extractfile("package/module.py").read() == binary.read("module.py") == data
+        archives.append(release.manifest(dist, [sdist, wheel]))
+    assert archives[0] == archives[1]
+
+
 def make_dist(folder, *, marker=release.NAME, module_version=VERSION, project_version=VERSION):
     folder.mkdir()
     sdist, wheel = release.paths(VERSION)

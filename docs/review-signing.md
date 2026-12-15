@@ -9,7 +9,7 @@
 先为 `BASELINE`、`CURRENT`、`RULES` 指定两份冻结快照目录与规则 JSON。若已收到 `prepare` 生成的面板，保留其原始字节。
 
 ~~~bash
-bm --mode offline claim adjudicate prepare \
+bm --mode offline exp adjudicate prepare \
   --baseline "$BASELINE" --current "$CURRENT" --rules "$RULES" --out blind
 ~~~
 
@@ -32,7 +32,7 @@ reviewer-c namespaces="biomount-review-v1" ssh-ed25519 <C_PUBLIC_KEY_BASE64>
 以下命令由第一位复核者在自己的设备上运行。`PANEL` 指向原始 `cases.json`，`MY_FORM` 指向已完成的 TSV，`MY_KEY` 指向本人的私钥。
 
 ~~~bash
-bm --mode offline claim adjudicate sign \
+bm --mode offline exp adjudicate sign \
   --panel "$PANEL" --form "$MY_FORM" --role first \
   --identity reviewer-a --key "$MY_KEY" --out first.receipt.json
 ~~~
@@ -48,7 +48,7 @@ set -- --baseline "$BASELINE" --current "$CURRENT" --rules "$RULES" \
   --strict --allowed-signers "$TRUST" --min-agreement 0.95 \
   --first "$FIRST" --first-identity reviewer-a --first-signature first.receipt.json \
   --second "$SECOND" --second-identity reviewer-b --second-signature second.receipt.json
-bm --mode offline claim adjudicate score "$@" --out initial
+bm --mode offline exp adjudicate score "$@" --out initial
 ~~~
 
 计分时从两份快照和规则独立重建面板。未通过验证时不生成计分报告。不提供 `--strict` 仍可按原方式对未签名的表单计分，报告明确标为 `authentication=unauthenticated`、`signatures_verified=false`。提供任一验签参数后不可省略 `--strict`。
@@ -58,7 +58,7 @@ bm --mode offline claim adjudicate score "$@" --out initial
 收到仲裁人的表单 `THIRD` 和回执后，组织者在保留上面 `set --` 参数的同一个 shell 中重新核验全部材料。
 
 ~~~bash
-bm --mode offline claim adjudicate score "$@" \
+bm --mode offline exp adjudicate score "$@" \
   --arbitration "$THIRD" --arbitration-identity reviewer-c \
   --arbitration-signature arbitration.receipt.json --out resolved
 ~~~

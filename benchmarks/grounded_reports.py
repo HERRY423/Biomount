@@ -26,7 +26,7 @@ def run(args):
         for lines, fields in ((template, slots), (expected, values)):
             lines.append("{}   Classification {} → {}    Review stars {} → {}    Rule {}\n".format(*fields))
     text = "".join(template)
-    info, files = compiler.render(text)
+    info, files = compiler.render(text, anchored=False)
     if files["report.txt"].decode() != "".join(expected) or len(info["bindings"]) != 300:
         raise ValueError("rendered values differ from independent reference")
     if len(fixed["cases"]) != 50 or len(set(expected)) != 50:
@@ -43,28 +43,25 @@ def run(args):
         "synthetic_sign": ("− " + sample, "ambiguous_slot_boundary"),
         "inline_expression": (sample[:-2] + "+1}}", "invalid_slot"),
         "substituted_id": ("PMID_" + sample, "ambiguous_slot_boundary"),
+        "inverted_direction": ("Review stars fell from {{bio:VCV000598618:2.baseline}} to " + sample + ".",
+                               "unbound_interpretation"),
     }
     refused = {}
     for name, (invalid, code) in controls.items():
         try:
-            compiler.render(invalid)
+            compiler.render(invalid, anchored=False)
         except Refusal as exc:
             if exc.issue["code"] != code:
                 raise
             refused[name] = code
         else:
             raise ValueError("failed refusal control " + name)
-    # Known false narrative on purpose. A field compiler cannot check the direction in prose.
-    wrong = "Review stars fell from {{bio:VCV000598618:2.baseline}} to " + sample + "."
-    _, negative = compiler.render(wrong)
-    if negative["report.txt"] != b"Review stars fell from 1 to 2.":
-        raise ValueError("revisit the narrative limitation control")
     claims.publish(files, args.out, None)
     return {"pairs": len(expected), "scope": info["scope"], "reference": fixed["basis"],
             "reference_sha256": fixed["panel_sha256"], "slots_checked": len(info["bindings"]),
             "statuses": fixed["statuses"], "changed_classes": fixed["changed_classes"],
             "text_sha256": digest(files["report.txt"]), "refused": refused,
-            "accepted_wrong_direction_control": True, "model": "not_run", "human_review": False}
+            "accepted_wrong_direction_control": False, "study": "deterministic_controls", "human_review": False}
 
 
 if __name__ == "__main__":

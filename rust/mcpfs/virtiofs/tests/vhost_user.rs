@@ -725,6 +725,13 @@ fn virtiofs_observes_guest_reads_and_tool_runs() -> Result<()> {
     let mut guest = Guest::new(daemon.connect(&socket)?)?;
     guest.init()?;
 
+    let mut snapshots = Vec::new();
+    for name in ["readset.json", "events.ndjson"] {
+        let entry = guest.lookup(ROOT, &[".session", name])?;
+        let fh = guest.open(Opcode::Open, entry.nodeid)?;
+        snapshots.push((entry, fh));
+    }
+
     let resource = guest
         .lookup(ROOT, &["resources", "foo", "a", "b", "c"])?
         .nodeid;
@@ -741,6 +748,36 @@ fn virtiofs_observes_guest_reads_and_tool_runs() -> Result<()> {
     assert_eq!(guest.ioctl(tool, fh, APPEND, &frame, 0)?.0, 0);
     assert_eq!(guest.ioctl(tool, fh, RUN, &[], 0)?.0, RUN_SUCCEEDED);
     guest.release(Opcode::Release, tool, fh)?;
+
+    // Cached lookup or getattr replies would hide new events until the TTL expires.
+    // Descriptors already open must still report their original snapshot length.
+    for (entry, fh) in snapshots {
+        assert_eq!((entry.attr_valid, entry.attr_valid_nsec), (0, 0));
+        let node = entry.nodeid;
+        for flags in [0, GETATTR_FH] {
+            let attrs: AttrOut = decode(
+                &guest.send(
+                    Opcode::Getattr,
+                    node,
+                    GetattrIn {
+                        flags,
+                        fh,
+                        ..Default::default()
+                    }
+                    .as_slice(),
+                )?,
+            )?;
+            assert_eq!((attrs.attr_valid, attrs.attr_valid_nsec), (0, 0));
+            if flags == 0 {
+                assert!(attrs.attr.size > entry.attr.size);
+            } else {
+                assert_eq!(attrs.attr.size, entry.attr.size);
+            }
+        }
+        let stale = guest.read(Opcode::Read, node, fh, 0, 4096)?;
+        assert_eq!(stale.len() as u64, entry.attr.size);
+        guest.release(Opcode::Release, node, fh)?;
+    }
 
     let log = guest.lookup(ROOT, &[".session", "readset.json"])?.nodeid;
     let fh = guest.open(Opcode::Open, log)?;

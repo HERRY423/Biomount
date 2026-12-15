@@ -33,9 +33,10 @@ impl crate::Attr {
         self.kind == FileKind::File && self.size == 0 && (FIRST..END).contains(&self.ino)
     }
 
-    /// Dynamic entries may be revoked by resources/list_changed.
+    /// Dynamic entries may be revoked. A journal's size can change between
+    /// opens, and the size pinned to one descriptor must not leak to another.
     pub fn cache_timeout(&self, default: Duration) -> Duration {
-        if (BIO..END).contains(&self.ino) {
+        if self.journal || (BIO..END).contains(&self.ino) {
             Duration::ZERO
         } else {
             default

@@ -180,6 +180,8 @@ def main():
             summary.write("### Biomount evidence check\n\n| Measure | Count |\n| --- | ---: |\n")
             for k in ("matches", "review", "uncovered", "unassessed_records", "unresolved_dependencies"):
                 summary.write(f"| {k.replace('_', ' ')} | {int(doc['summary'][k])} |\n")
+            if "partial_records" in doc.get("normalization", {}):
+                summary.write(f"| partially assessed records | {int(doc['normalization']['partial_records'])} |\n")
             summary.write("\nUncovered identifiers require follow-up. The HTML stays on the runner.\n")
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
             outputs.write(f"report-signed={str(bool(private)).lower()}\n")

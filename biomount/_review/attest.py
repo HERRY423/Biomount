@@ -80,6 +80,11 @@ def _run(args, data, error):
         raise ValueError(f"{error}. Check {args[0]} and key availability") from exc
     if proc.returncode != 0:
         raise ValueError(error)
+    if args[:3] == ["ssh-keygen", "-Y", "sign"]:
+        # Windows OpenSSH writes CRLF in the ASCII armor. Keep one portable
+        # representation at creation. Never transform the signed subject or
+        # relax validation of signatures received from others.
+        return proc.stdout.replace(b"\r\n", b"\n")
     return proc.stdout
 
 

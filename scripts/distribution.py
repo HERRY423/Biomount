@@ -3,6 +3,7 @@
 import argparse
 import configparser
 from email.parser import BytesParser
+import gzip
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +109,31 @@ def verify(folder, version, expected=None):
     return {"version": version, "manifest_sha256": sha256(sums), "directory": str(folder.resolve())}
 
 
+def _stable_headers(work, dist, version, epoch):
+    """Normalize locally built, unsigned archives. Preserve every file byte and wheel RECORD."""
+    sdist, wheel = paths(version)
+    with tarfile.open(dist / sdist) as original, (work / sdist).open("xb") as output, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=epoch) as gz, \
+            tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        for item in sorted(original, key=lambda p: p.name):
+            if not (item.isdir() or item.isfile()):
+                raise ValueError("unexpected source entry")
+            entry = tarfile.TarInfo(item.name)
+            entry.type, entry.size, entry.mtime = item.type, item.size, epoch
+            entry.mode = 0o755 if item.isdir() else 0o644
+            archive.addfile(entry, original.extractfile(item) if item.isfile() else None)
+    with zipfile.ZipFile(dist / wheel) as original, zipfile.ZipFile(work / wheel, "x") as archive:
+        for item in original.infolist():
+            if item.is_dir() or ".data/scripts/" in item.filename:
+                raise ValueError("expected only files and console entry points in the Python wheel")
+            entry = zipfile.ZipInfo(item.filename, time.gmtime(epoch)[:6])
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, original.read(item), compress_type=zipfile.ZIP_DEFLATED)
+    for name in (sdist, wheel):
+        (work / name).replace(dist / name)
+
+
 def build_python(work, dist, version):
     """Change both version declarations in a disposable source copy only."""
     source = work / "source"
@@ -124,8 +151,12 @@ def build_python(work, dist, version):
     if len(original) != 1:
         raise ValueError("source versions differ")
     env = {**os.environ, "PIP_NO_INDEX": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+    epoch = int(env.setdefault("SOURCE_DATE_EPOCH", "315532800"))
+    if not 315532800 <= epoch <= 0xffffffff:
+        raise ValueError("SOURCE_DATE_EPOCH must fit both gzip and ZIP dates")
     subprocess.run([sys.executable, "-m", "build", "--no-isolation", "--outdir", dist],
                    cwd=source, env=env, check=True, stdout=sys.stderr)
+    _stable_headers(work, dist, version, epoch)
     subprocess.run([sys.executable, "-m", "twine", "check", "--strict", *sorted(dist.iterdir())],
                    cwd=source, env=env, check=True, stdout=sys.stderr)
 
@@ -216,7 +247,6 @@ def _runtime_notices(target, source, host):
 
 def runtime(binaries, out, version):
     """Package trusted local Linux builds separately from the pure Python release."""
-    import gzip
     import platform
     import sysconfig
 

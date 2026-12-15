@@ -234,6 +234,26 @@ def review_request(question, arm, model, extra=None):
             "grammar": 'root ::= "ACCEPT" | "REJECT"', "cache_prompt": True}
 
 
+def _verdict(raw, model):
+    if len(raw) > 1 << 20:
+        raise ValueError("oversized model response")
+    result = json.loads(raw)
+    choice, = result["choices"]
+    answer = choice["message"]["content"].strip()
+    if (not model or result["model"] != model or not isinstance(result["id"], str)
+            or not result["id"] or answer not in ("ACCEPT", "REJECT")
+            or choice["finish_reason"] != "stop"):
+        raise ValueError("unresolved model, truncated or invalid reply")
+    return dict(answer=answer, returned=result["model"], usage=result["usage"], response_id=result["id"],
+                response_sha256=hashlib.sha256(raw).hexdigest(), response=raw.decode("utf-8"))
+
+
+def _check_verdict(saved, model):
+    if not isinstance(saved.get("response"), str) or any(
+            saved.get(k) != v for k, v in _verdict(saved["response"].encode("utf-8"), model).items()):
+        raise ValueError("missing or altered model response")
+
+
 def capture_reviews(panel, peers, output, model, port, arms):
     """Use only a local llama.cpp endpoint. Never send ambient provider keys."""
     from biomount.execution import digest
@@ -242,15 +262,13 @@ def capture_reviews(panel, peers, output, model, port, arms):
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     endpoint = f"http://127.0.0.1:{port}/v1/chat/completions"
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    # Group the static retrieval cards for a shared prompt prefix when running
-    # that arm separately. Each completion has an independent message array.
-    order = sorted(questions.items())
-    if list(arms) == ["biomcp"]:
-        order.sort(key=lambda row: row[1]["record"])
-    for uid, question in order:
-        if digest(question) != uid:
-            raise ValueError("question digest mismatch")
-        for arm in arms:
+    # The same record and question order in each arm lets llama.cpp reuse a
+    # common prefix. Each request contains only that question's messages.
+    order = sorted(questions.items(), key=lambda row: (row[1]["record"], row[0]))
+    for arm in arms:
+        for uid, question in order:
+            if digest(question) != uid:
+                raise ValueError("question digest mismatch")
             record = question["record"]
             source = (json.loads((peers / (record + ".json")).read_bytes()) if arm == "biomcp"
                       else evidence[record] if arm == "anchored" else None)
@@ -260,21 +278,16 @@ def capture_reviews(panel, peers, output, model, port, arms):
                             evidence_sha256=digest(source) if source else None)
             if path.exists():
                 saved = json.loads(path.read_bytes())
+                _check_verdict(saved, model)
                 if any(saved[k] != v for k, v in bindings.items()):
                     raise ValueError("refusing to resume a changed study")
                 continue
             before = time.monotonic()
             request = urllib.request.Request(endpoint, headers={"Content-Type": "application/json"},
                                              data=encode(body).encode())
-            with client.open(request, timeout=120) as reply:
-                raw = reply.read(1 << 20)
-            result = json.loads(raw)
-            choice, = result["choices"]
-            answer = choice["message"]["content"].strip()
-            if result["model"] != model or answer not in ("ACCEPT", "REJECT") or choice["finish_reason"] != "stop":
-                raise ValueError("unresolved model, truncated or invalid reply")
-            receipt = dict(**bindings, answer=answer, returned=result["model"], usage=result["usage"],
-                           response_id=result["id"], response_sha256=hashlib.sha256(raw).hexdigest(),
+            with client.open(request, timeout=300) as reply:
+                raw = reply.read((1 << 20) + 1)
+            receipt = dict(**bindings, **_verdict(raw, model),
                            seconds=round(time.monotonic() - before, 5))
             with path.open("x", encoding="utf-8") as stream:
                 stream.write(encode(receipt) + "\n")
@@ -311,9 +324,9 @@ def score_reviews(panel, peers, output):
     truth = json.loads((panel / "oracle.json").read_bytes())
     evidence = json.loads((panel / "verifications.json").read_bytes())
     expected = {uid + "." + arm + ".json" for uid in questions for arm in ARMS}
-    if set(truth) != set(questions) or {f.name for f in output.iterdir()} != expected:
+    if not questions or set(truth) != set(questions) or {f.name for f in output.iterdir()} != expected:
         raise ValueError("require exactly one response per question and arm")
-    model, groups, checked = None, {}, set()
+    model, groups, checked, responses = None, {}, set(), set()
     for uid, question in sorted(questions.items()):
         record, category = question["record"], truth[uid]
         if digest(question) != uid or (record, category) in checked:
@@ -322,7 +335,8 @@ def score_reviews(panel, peers, output):
         peer = json.loads((peers / (record + ".json")).read_bytes())
         lookup = peer["request"]["params"]["arguments"]["entity"]
         card = _peer_card(peer)
-        if (lookup == "gene" and card.get("symbol") != question["gene"] or lookup == "variant"
+        if (lookup not in ("gene", "variant") or peer["request"]["id"] != peer["response"]["id"]
+                or lookup == "gene" and card.get("symbol") != question["gene"] or lookup == "variant"
                 and str(card.get("clinvar", {}).get("variation_id")) != str(int(record[3:]))):
             raise ValueError("lookup does not identify the requested subject")
         proof = json.loads((panel / record / "proof.json").read_bytes())
@@ -339,6 +353,10 @@ def score_reviews(panel, peers, output):
         for arm, source in zip(ARMS, (None, peer, evidence[record])):
             result = json.loads((output / (uid + "." + arm + ".json")).read_bytes())
             model = model or result["requested"]
+            _check_verdict(result, model)
+            if result["response_id"] in responses:
+                raise ValueError("duplicate model response")
+            responses.add(result["response_id"])
             body = review_request(question, arm, model, source)
             if (result["case"] != uid or result["arm"] != arm or result["returned"] != model or
                     result["requested"] != model or result["request_sha256"] != digest(body)
@@ -357,7 +375,9 @@ def score_reviews(panel, peers, output):
             summary[scope][category] = {arm: _metric(sum(values), len(values)) for arm, values in results.items()}
             summary[scope][category]["anchored_vs"] = {
                 a: _paired(results[a], results["anchored"]) for a in ("bare", "biomcp")}
-    return {"model": model, "tasks": len(questions), "responses": len(expected), "scores": summary}
+    return {"model": model, "tasks": len(questions), "responses": len(expected), "scores": summary,
+            "panel_sha256": {name: file_digest((panel / name).read_bytes())
+                             for name in ("questions.json", "oracle.json", "verifications.json")}}
 
 
 if __name__ == "__main__":

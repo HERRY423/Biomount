@@ -96,6 +96,11 @@ def _audit(doc):
              and counts["review"] == stats["review"])
     for key in ("uncovered", "unassessed_records", "unresolved_dependencies", "matches", "review"):
         _require(type(stats[key]) is int and stats[key] >= 0)
+    norm = doc.get("normalization", {})
+    _require(isinstance(norm, dict))
+    if "partial_records" in norm:
+        partial, records = norm["partial_records"], norm["records"]
+        _require(type(partial) is type(records) is int and 0 <= partial <= records)
     for row in rows:
         _require((row["state"] == "match") == (row["reason"] in ("matched", "in_range")))
     return rows
@@ -167,7 +172,7 @@ def _bundle(args, files, proof):
                                          workspace=Workspace(args.workspace) if args.workspace else None)
         text = (compiler.anchored_table() if v2 else compiler.table()) if args.table else (_read(args.template, report.LIMIT)
                                                    if args.template else files["template.txt"]).decode()
-        _, regenerated = compiler.render(text, signer=proof["signer"], **({"anchored": True} if v2 else {}))
+        _, regenerated = compiler.render(text, signer=proof["signer"], anchored=v2)
         _require(regenerated == {k: v for k, v in files.items() if k != "proof.sig"})
     doc = _json(files["claims.json"])
     _id(doc, "evaluation_id")
@@ -345,6 +350,12 @@ def _view(info, doc, result, files, receipts):
             scope = "Historical exercise · No publisher signature. " + scope
         elif doc["input_kind"] in ("manuscript", "vcf"):
             scope = "Identifier leads require manual review. " + scope
+        norm = doc.get("normalization", {})
+        if norm.get("partial_records"):
+            scope = (f"Partially assessed records · {norm['partial_records']} of {norm['records']}. "
+                     "These rows contain at least one unresolved allele. " + scope)
+        if stats["unresolved_dependencies"]:
+            scope = f"Unresolved dependencies · {stats['unresolved_dependencies']}. " + scope
         refs = {k: v for k, v in doc.items() if k not in ("findings", "audit_id")}
         rows = (_finding(r) for r in doc["findings"])
     elif result["source"] == "claim-v3":

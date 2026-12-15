@@ -6,7 +6,7 @@ import argparse
 import base64
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 from contextvars import copy_context
 from dataclasses import replace
 from hashlib import sha256
@@ -19,7 +19,7 @@ import socket
 import stat
 import struct
 import sys
-from threading import BoundedSemaphore, Event, Lock
+from threading import BoundedSemaphore, Event, Lock, get_ident
 from time import monotonic
 
 from . import policy, server
@@ -28,6 +28,7 @@ from .resources import DYNAMIC_GENE
 
 REQUEST = 1 << 20
 REPLY = 16 << 20
+MAX_CALLS = 1024
 WINDOWS = os.name == "nt"
 METHODS = {"initialize", "ping", "tools/list", "tools/call", "resources/list",
            "resources/templates/list", "resources/read", "skills/list"}
@@ -46,28 +47,80 @@ def _load(data):
     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique, parse_constant=invalid)
 
 
+def _windows_private(path, *, create=False):
+    """Create a protected directory or check an inherited file ACL without localized shell output."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    security = c.WinDLL("advapi32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+
+    def check(result):
+        if not result:
+            raise c.WinError(c.get_last_error())
+
+    token, used = w.HANDLE(), w.DWORD()
+    # TOKEN_USER starts with a SID pointer. A Windows SID is at most 68 bytes.
+    user = c.create_string_buffer(256)
+    check(security.OpenProcessToken(w.HANDLE(-1), 8, c.byref(token)))  # TOKEN_QUERY
+    try:
+        check(security.GetTokenInformation(token, 1, user, c.sizeof(user), c.byref(used)))
+    finally:
+        kernel.CloseHandle(token)
+    sid = w.LPVOID.from_buffer(user)
+    descriptor = c.create_string_buffer(1024)
+    name = w.LPCWSTR(str(path))
+    if create:
+        class Attributes(c.Structure):
+            _fields_ = [("size", w.DWORD), ("descriptor", w.LPVOID), ("inherit", w.BOOL)]
+
+        acl = c.create_string_buffer(128)
+        check(security.InitializeAcl(acl, c.sizeof(acl), 2))
+        # One inheritable allow entry for this user. No inherited grants from the parent.
+        check(security.AddAccessAllowedAceEx(acl, 2, 3, 0x1F01FF, sid))
+        check(security.InitializeSecurityDescriptor(descriptor, 1))
+        check(security.SetSecurityDescriptorOwner(descriptor, sid, False))
+        check(security.SetSecurityDescriptorDacl(descriptor, True, acl, False))
+        check(security.SetSecurityDescriptorControl(descriptor, 0x1000, 0x1000))  # SE_DACL_PROTECTED
+        attrs = Attributes(c.sizeof(Attributes), c.addressof(descriptor), False)
+        check(kernel.CreateDirectoryW(name, c.byref(attrs)))
+        return
+    # Verify the effective stored grants before publishing or reading a token.
+    check(security.GetFileSecurityW(name, 5, descriptor, c.sizeof(descriptor), c.byref(used)))
+    present, defaulted, acl, owner = w.BOOL(), w.BOOL(), w.LPVOID(), w.LPVOID()
+    check(security.GetSecurityDescriptorOwner(descriptor, c.byref(owner), c.byref(defaulted)))
+    if not owner or not security.EqualSid(owner, sid):
+        raise PermissionError("unexpected session owner")
+    check(security.GetSecurityDescriptorDacl(descriptor, c.byref(present), c.byref(acl), c.byref(defaulted)))
+    if not present or not acl:
+        raise PermissionError("missing session ACL")
+    count = struct.unpack_from("<H", c.string_at(acl, 8), 4)[0]
+    for index in range(count):
+        ace = w.LPVOID()
+        check(security.GetAce(acl, index, c.byref(ace)))
+        kind, _, length = struct.unpack("<BBH", c.string_at(ace, 4))
+        trustee = w.LPVOID(ace.value + 8)
+        if (kind != 0 or length < 16 or
+                not (security.EqualSid(trustee, sid) or security.IsWellKnownSid(trustee, 22))):  # LocalSystem
+            raise PermissionError("unexpected session ACL")
+
+
 def _protect(directory):
-    directory.mkdir(mode=0o700)
     if WINDOWS:
-        # Older Windows Python builds ignore mkdir's mode. Remove inherited
-        # grants before creating a credential or a log, including on those builds.
-        import csv
-        import re
-        import subprocess
-        system = Path(os.environ["SystemRoot"]) / "System32"
-        user = subprocess.check_output([system / "whoami.exe", "/user", "/fo", "csv", "/nh"])
-        sid = next(csv.reader([user.decode("ascii", "replace")]))[1]
-        if not re.fullmatch(r"S-1-(?:[0-9]+-)+[0-9]+", sid):
-            raise PermissionError("cannot determine session owner")
-        subprocess.run([system / "icacls.exe", directory, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
-                       check=True, stdout=subprocess.DEVNULL)
+        _windows_private(directory, create=True)
+    else:
+        directory.mkdir(mode=0o700)
 
 
 def _private(path, directory=False):
     info = path.lstat()
     if not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
         raise PermissionError("unexpected session entry")
-    if not WINDOWS and (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600)):
+    if WINDOWS:
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise PermissionError("unexpected session link")
+        _windows_private(path)
+    elif (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600)):
         raise PermissionError("owner-only session required")
 
 
@@ -159,16 +212,16 @@ def _receive(conn, limit, timeout=5):
     return exact(n)
 
 
-def request(directory, method, params=None):
-    """One authenticated request. A busy response means the server did no work."""
+@contextmanager
+def channel(directory):
+    """Authenticate once for a bounded series of local calls from one thread."""
     root = Path(directory).absolute()
     _private(root, True)
     _private(root / "token")
     with (root / "token").open("rb") as f:
         key = f.read(33)
-    payload = _bytes({"method": method, "params": {} if params is None else params})
-    if len(key) != 32 or len(payload) > REQUEST:
-        raise ValueError("invalid credential or oversized request")
+    if len(key) != 32:
+        raise ValueError("invalid credential")
     with closing(_connect(_address(root.resolve(), key))) as conn:
         challenge = _receive(conn, 32)
         if challenge == b"busy":
@@ -179,11 +232,39 @@ def request(directory, method, params=None):
         _send(conn, nonce + _mac(key, b"client" + challenge + nonce))
         if not hmac.compare_digest(_receive(conn, 32), _mac(key, b"server" + challenge + nonce)):
             raise PermissionError("invalid server proof")
-        _send(conn, payload)
-        reply = _load(_receive(conn, REPLY, timeout=130))
-    if "error" in reply:
-        raise ValueError(reply["error"])
-    return reply["result"]
+        owner = os.getpid(), get_ident()
+        remaining = MAX_CALLS
+
+        def call(method, params=None):
+            nonlocal remaining
+            if not remaining or owner != (os.getpid(), get_ident()):
+                raise RuntimeError("expired channel or wrong owner")
+            payload = _bytes({"method": method, "params": {} if params is None else params})
+            if len(payload) > REQUEST:
+                raise ValueError("oversized request")
+            # Never replay a call after a short frame, timeout or interrupted read.
+            left, remaining = remaining - 1, 0
+            if not WINDOWS:
+                conn.settimeout(5)
+            _send(conn, payload)
+            reply = _load(_receive(conn, REPLY, timeout=130))
+            if "error" in reply:
+                remaining = left
+                raise ValueError(reply["error"])
+            result = reply["result"]
+            remaining = 0 if method == "shutdown" else left
+            return result
+
+        try:
+            yield call
+        finally:
+            remaining = 0
+
+
+def request(directory, method, params=None):
+    """One authenticated request. A busy response means the server did no work."""
+    with channel(directory) as call:
+        return call(method, params)
 
 
 class _Pages:
@@ -229,7 +310,9 @@ class _Service:
         self.cache_lock = Lock()
         self.wake = Lock()
         self.audit = stack.enter_context((root / "audit.ndjson").open("xb", buffering=0))
-        if not WINDOWS:
+        if WINDOWS:
+            _private(root / "audit.ndjson")
+        else:
             os.fchmod(self.audit.fileno(), 0o600)
 
     def _rpc(self, method, params):
@@ -304,17 +387,23 @@ class _Service:
                     _send(conn, b"denied")
                     return
                 _send(conn, _mac(self.key, b"server" + challenge + proof[:32]))
-                reply, shutdown = self.handle(_receive(conn, REQUEST))
-                if not WINDOWS:
-                    conn.settimeout(5)
-                _send(conn, reply)
-                if shutdown:
+                for _ in range(MAX_CALLS):
+                    payload = _receive(conn, REQUEST)
+                    if self.stop.is_set():
+                        return
+                    reply, shutdown = self.handle(payload)
+                    if not WINDOWS:
+                        conn.settimeout(5)
+                    _send(conn, reply)
+                    if not shutdown:
+                        continue
                     with self.wake:
                         if not self.stop.is_set():
                             self.stop.set()
                             if WINDOWS:
                                 with closing(_connect(self.address)):
                                     pass  # Wake the blocking named-pipe accept.
+                    return
         except (ValueError, OSError, EOFError):
             pass
         finally:
@@ -376,7 +465,9 @@ def serve(directory, *, clients=8, projection=None, expect=None, project=None, s
         token = root / "token"
         with token.open("xb") as f:
             _owned(stack, token)
-            if not WINDOWS:
+            if WINDOWS:
+                _private(token)
+            else:
                 os.fchmod(f.fileno(), 0o600)
             f.write(svc.key)
         print("Offline Biomount session ready", flush=True)

@@ -36,6 +36,30 @@ def snapshot(tmp_path, monkeypatch):
         yield Path(snapshots.freeze(tmp_path / "store", ["TP53"])["directory"])
 
 
+def test_openssh_windows_newlines_only_normalize_at_creation(keys, monkeypatch):
+    from biomount import claim_signing
+
+    signing, verifying = keys
+    identity, key, trusted = signing[1], signing[-1], verifying[-1]
+    run = subprocess.run
+
+    def windows_armor(argv, **kwargs):
+        result = run(argv, **kwargs)
+        if argv[:3] == ["ssh-keygen", "-Y", "sign"]:
+            result.stdout = result.stdout.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        return result
+
+    monkeypatch.setattr(subprocess, "run", windows_armor)
+    data = b"first\r\nsecond\n"
+    signature = claim_signing.sign("watch", data, identity, key)
+    assert b"\r" not in signature
+    claim_signing.verify("watch", data, identity, trusted, signature)
+    with pytest.raises(ValueError, match="untrusted"):
+        claim_signing.verify("watch", data.replace(b"\r\n", b"\n"), identity, trusted, signature)
+    with pytest.raises(ValueError, match="invalid claim artifact signature"):
+        claim_signing.verify("watch", data, identity, trusted, signature.replace(b"\n", b"\r\n"))
+
+
 def test_standalone_workspace_reuses_only_internal_payloads(tmp_path, snapshot):
     target = tmp_path / "work"
     workspace.build(snapshot, snapshot, target)

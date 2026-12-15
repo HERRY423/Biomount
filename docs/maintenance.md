@@ -6,9 +6,9 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 600 |
-| Runtime source lines | 46,563 |
-| All source lines | 73,992 |
+| Repository files | 616 |
+| Runtime source lines | 46,827 |
+| All source lines | 75,003 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
 | Long CLI commands | 34 |
@@ -19,13 +19,13 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 <!-- /inventory -->
 
-Source lines include blank lines and comments in .py, .rs, .pl, .R and .sh files. Runtime covers biomount/ and rust/. The long CLI count includes help and stdio and excludes option spellings. Format counts use distinct versioned identifiers in package sources. Each identifier may occur in several readers.
+Source lines include blank lines and comments in .py, .rs, .pl, .R and .sh files. Runtime covers biomount/ and rust/. The long CLI count includes help and stdio and excludes option spellings. Format counts use distinct versioned identifiers in both runtime trees. Each identifier may occur in several readers.
 
 1. Keep at most 76 runtime identifiers, 25 top-level modules and 34 long CLI commands until the 0.3.0 PyPI release and experimental isolation are both verified.
-2. Require every PR check on main, including minimum and current columnar dependencies, OS-specific installations and kernel smoke tests. A cancelled or missing run leaves the gate open. Do not merge.
+2. Require every PR check on main, including minimum and current columnar dependencies, OS-specific installations and kernel smoke tests. A missing, failed or cancelled run blocks approval.
 3. Keep new strategy material in English. The [Chinese manual](zh/manual.md) preserves the former homepage.
 4. Keep KVM, omics, Spatial, Seurat, domain evidence, PyO3 and fragility work frozen until the first three release gates pass. Source digests guard against changes across moves.
-5. Pair every biological parser or workflow adapter change with a test against unmodified upstream bytes. Record source, license, digest and the behavior exercised. CI can check byte identity. A reviewer must check that the sample covers the actual change.
+5. Pair every biological parser or workflow adapter change with a new or modified test against unmodified upstream bytes. Register source, license and digest in `tests/upstream/sources.tsv`. Use the `upstream` fixture in a top-level test. Run `python scripts/check_surface.py --base HEAD --test-samples` before staging. CI matches each selected test to the pytest results, rejects skipped or unpinned cases and requires coverage of every registered input digest. The comparison ignores changes limited to a test name, file location, whitespace, comments or a docstring. It tracks the known readers and files named for adapters, parsers, providers or supported workflow engines. When introducing a new reader under a different name, add that path to the check. A reviewer must check upstream provenance and whether the sample exercises the change.
 
 Local release checks do not establish publication, remote policy enforcement, external model performance, clinical validity or user adoption.
 
@@ -33,7 +33,7 @@ Local release checks do not establish publication, remote policy enforcement, ex
 
 | Development builds | Candidate |
 | --- | --- |
-| `bm verify report ...` | `bm report verify ...` with `--anchored` for complete structured coverage |
+| `bm verify report ...` | `bm report verify ...` requires complete structured coverage by default. Reserve `--legacy-slots` for old field templates |
 | `bm report build ...` | `bm report build ...` |
 | `bm verify SNAPSHOT` | `bm data verify-snapshot SNAPSHOT` |
 | `bm admin data ...` | `bm data ...` |

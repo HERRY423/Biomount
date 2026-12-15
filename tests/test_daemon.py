@@ -50,10 +50,30 @@ def running(*options):
             proc.stderr.close()
 
 
+def check_private_windows_file(root):
+    # Never change a real session secret. Loosen a new empty file.
+    import ctypes as ct
+    probe = root / "permission-test"
+    probe.touch()
+    daemon._private(probe)
+    security = ct.windll.advapi32
+    desc = ct.c_void_p()
+    assert security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        "D:P(A;;FR;;;WD)(A;;FA;;;OW)", 1, ct.byref(desc), None)
+    try:
+        assert security.SetFileSecurityW(str(probe), ct.c_ulong(0x80000004), desc)
+    finally:
+        ct.windll.kernel32.LocalFree(desc)
+    with pytest.raises(PermissionError, match="unexpected session ACL"):
+        daemon._private(probe)
+
+
 def test_mcp_and_log_are_bound_to_a_local_session():
     with running() as root:
         key = (root / "token").read_bytes()
-        if not daemon.WINDOWS:
+        if daemon.WINDOWS:
+            check_private_windows_file(root)
+        else:
             for name in ("token", "rpc.sock", "audit.ndjson"):
                 assert stat.S_IMODE((root / name).stat().st_mode) == 0o600
             (root / "token").chmod(0o640)
@@ -102,6 +122,44 @@ def test_private_endpoint_auth_and_explicit_backpressure():
         assert len((root / "audit.ndjson").read_bytes().splitlines()) == 1
 
 
+def test_channel_reuses_authentication_but_checks_and_audits_each_call(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with running() as root:
+        with daemon.channel(root) as call:
+            with ThreadPoolExecutor(1) as pool, pytest.raises(RuntimeError, match="owner"):
+                pool.submit(call, "ping").result()
+            with pytest.raises(ValueError, match="oversized"):
+                call("ping", {"data": "x" * daemon.REQUEST})
+            with pytest.raises(ValueError, match="invalid request"):
+                call("resources/read", {"uri": "file:///etc/passwd"})
+            assert call("ping") == {}
+            assert call("resources/list")["resources"]
+        with pytest.raises(RuntimeError, match="expired"):
+            call("ping")
+        rows = list(map(json.loads, (root / "audit.ndjson").read_bytes().splitlines()))
+        assert [r["seq"] for r in rows] == [1, 2, 3, 4]
+        assert [r["status"] for r in rows] == ["ok", "error", "ok", "ok"]
+        with monkeypatch.context() as local:
+            local.setattr(daemon, "MAX_CALLS", 1)
+            with daemon.channel(root) as call:
+                assert call("ping") == {}
+                with pytest.raises(RuntimeError, match="expired"):
+                    call("ping")
+
+
+def test_ambiguous_outcome_closes_channel_without_retry(monkeypatch):
+    with running() as root:
+        with daemon.channel(root) as call, monkeypatch.context() as local:
+            def interrupted(*args, **kwargs):
+                raise TimeoutError("outcome unknown")
+            local.setattr(daemon, "_receive", interrupted)
+            with pytest.raises(TimeoutError):
+                call("ping")
+            with pytest.raises(RuntimeError, match="expired"):
+                call("ping")
+
+
 def test_pinned_pages_and_project_allowlist(tmp_path):
     project = tmp_path / "project.json"
     project.write_text(json.dumps(dict(format=PROJECT_FORMAT, name="local", assembly="GRCh38", genes=["HBB"])))
@@ -135,6 +193,7 @@ def test_refuse_an_untrusted_or_unpinned_projection(tmp_path):
     with pytest.raises(FileExistsError):
         daemon.serve(tmp_path)
 
+
 def test_session_resource_ttl_never_renews_or_bypasses_audit(tmp_path, monkeypatch):
     now, reads = [0], []
     monkeypatch.setattr(daemon, "monotonic", lambda: now[0])
@@ -144,8 +203,10 @@ def test_session_resource_ttl_never_renews_or_bypasses_audit(tmp_path, monkeypat
         return {"ttlMs": 8000, "contents": [len(reads)]}
 
     monkeypatch.setattr(daemon.server, "handle", read)
+    root = tmp_path / "session"
+    daemon._protect(root)
     with ExitStack() as stack:
-        svc = daemon._Service(tmp_path, stack, None, None, None)
+        svc = daemon._Service(root, stack, None, None, None)
 
         def call(uri="bio://gene/HBB/record.json"):
             data, stop = svc.handle(daemon._bytes({"method": "resources/read", "params": {"uri": uri}}))
@@ -165,5 +226,5 @@ def test_session_resource_ttl_never_renews_or_bypasses_audit(tmp_path, monkeypat
             call(f"bio://gene/G{i}/record.json")
         assert len(svc.genes) == 128
         assert call()["contents"] == [137]
-        events = [json.loads(r) for r in (tmp_path / "audit.ndjson").read_bytes().splitlines()]
+        events = [json.loads(r) for r in (root / "audit.ndjson").read_bytes().splitlines()]
         assert len(events) == 138 and [r["seq"] for r in events if r["cache_hit"]] == [2]

@@ -1,0 +1,6 @@
+Unchanged DOI-only metadata from Crossref's public REST API.
+No abstracts or article text are included. The URL, including the filter
+and selected field, and SHA-256 are recorded in sources.tsv.
+
+Crossref makes bibliographic metadata and identifiers available for reuse.
+https://www.crossref.org/documentation/retrieve-metadata/

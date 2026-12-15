@@ -25,9 +25,10 @@ jobs:
           python-version: "3.12"
       - name: Build the sdist and a wheel from that sdist
         run: |
-          python -m pip install build twine 'setuptools>=77.0.3' wheel
-          python -m build
-          python -m twine check --strict dist/*
+          python -m pip install -r distribution/build-requirements.txt
+          version=$(python -c 'import biomount; print(biomount.__version__)')
+          python scripts/distribution.py build --version "$version" --out "$RUNNER_TEMP/built"
+          cp -r "$RUNNER_TEMP/built/dist" dist
       - name: Install without a package index and replay outside the checkout
         env:
           BIOMOUNT_MODE: offline
@@ -124,6 +125,14 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: daemon-tests
+          path: |
+            tests/test_daemon.py
+            tests/mcpfs_backing_fixture.py
+          if-no-files-found: error
+
   installed-wheel:
     needs: build
     strategy:
@@ -187,6 +196,16 @@ jobs:
               result = json.loads(subprocess.check_output([cli, "watch", "--demo"], timeout=60))
               assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
               subprocess.run([cli, "report", "verify", "--help"], check=True, timeout=30)
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: daemon-tests
+          path: ${{ runner.temp }}/daemon-tests
+      - name: Check the installed daemon on each platform without the source tree
+        working-directory: ${{ runner.temp }}/daemon-tests
+        run: |
+          python -m pip install pytest
+          python -m pytest -q test_daemon.py
 
   publish:
     needs: [build, installed-wheel]

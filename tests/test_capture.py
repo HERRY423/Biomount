@@ -235,6 +235,35 @@ def test_unedited_nfcore_retries_and_incomplete_tasks(upstream):
     assert b"NFCORE" not in json_bytes(run.receipt)
 
 
+def test_sarek_csv_with_real_failure(upstream):
+    source = upstream("wow-sarek-trace.csv")
+    with bm.session(trace=source) as run:
+        pass
+    info = run.receipt["nextflow"]
+    assert info["sha256"] == digest(source.read_bytes())
+    assert info["counts"] == {"COMPLETED": 121, "FAILED": 1}
+    assert len({row["task_sha256"] for row in info["tasks"]}) == 122
+    assert info["attribution"] == "unassigned"
+    assert b"NFCORE" not in json_bytes(info) and b"/input/data/" not in json_bytes(info)
+    with pytest.raises(ValueError, match="observation window"):
+        capture._journal(json_bytes(run.receipt))
+
+
+def test_trace_header_pins_delimiter_for_all_rows(tmp_path):
+    header = b"\xef\xbb\xbftask_id,hash,name,status,exit,attempt\r\n"
+    row = b'1,ab/001234,"read, one",FAILED,137,1\r\n'
+    path = tmp_path / "trace.txt"
+    path.write_bytes(header + row + b'1,cd/001235,"read, one",COMPLETED,0,2\r\n')
+    info = capture._trace(path)
+    assert info["same_name_after_failure"] == 1 and info["sha256"] == digest(path.read_bytes())
+    for data in (header, header.replace(b"hash,", b"hash\t") + row,
+                 header.replace(b"attempt", b"name") + row, header + row + row,
+                 header + row.replace(b",", b"\t"), header + row.replace(b'one"', b"one")):
+        path.write_bytes(data)
+        with pytest.raises(ValueError):
+            capture._trace(path)
+
+
 def test_trace_beyond_old_limit_and_explicit_attempts(tmp_path):
     path = tmp_path / "long.tsv"
     with path.open("w") as out:
@@ -317,6 +346,10 @@ def test_session_replays_pinned_ndjson_with_real_nextflow_retries(tmp_path, snap
         path.write_bytes(encode(lines))
     assert run.receipt["resources"] == [expected] and run.receipt["tools"] == [tool, tool]
     assert run.receipt["nextflow"]["same_name_after_failure"] == 4
+    assert capture._journal(json_bytes(run.receipt))["resources"] == [expected]
+    for changes in ({"truncated": True}, {"dropped_resources": 2}, {"start_sha256": None}):
+        with pytest.raises(ValueError, match="observation window"):
+            capture._journal(json_bytes({**run.receipt, **changes}))
     raw = path.read_bytes()
     draft = capture.draft(snap, observed=path, expect_observed=digest(raw), **CHOSEN)
     assert draft["candidates"][0]["observed"]["handles"] == [1]

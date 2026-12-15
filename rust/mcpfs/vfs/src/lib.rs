@@ -88,6 +88,7 @@ impl FileKind {
 }
 
 pub struct Attr {
+    journal: bool,
     pub ino: u64,
     pub size: u64,
     pub perm: u16,
@@ -425,6 +426,7 @@ impl Vfs {
                 .filter(|f| f.ino == ino)
                 .ok_or(FsError::BadHandle)?;
             return Ok(Attr {
+                journal: false,
                 ino,
                 size: file.bytes.len() as u64,
                 perm: 0o400,
@@ -470,6 +472,7 @@ impl Vfs {
             }
         };
         Ok(Attr {
+            journal: matches!(node.entry.kind, Kind::Readset(_)),
             ino,
             size,
             perm,

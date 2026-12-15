@@ -101,7 +101,7 @@ def test_replay_and_changed_or_linked_input(tmp_path, sample, capsys, anchored):
 
 def test_escaped_untrusted_content_and_forged_comparison(tmp_path, sample):
     compiler, _ = sample
-    info, files = compiler.render("<script>attack()</script> {{bio:app-review-and-frequency:status}}")
+    info, files = compiler.render("<script>attack()</script> {{bio:app-review-and-frequency:status}}", anchored=False)
     source = tmp_path / "bundle"
     claims.publish(files, source, None)
     assert build(source, tmp_path / "safe.html") == 0
@@ -128,7 +128,7 @@ def test_signed_report_requires_external_identity(tmp_path, sample, capsys):
     trust = tmp_path / "trusted"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", str(key), "-N", ""], check=True)
     trust.write_text("reviewer " + key.with_suffix(".pub").read_text())
-    _, files = compiler.render(compiler.table(), signer="reviewer")
+    _, files = compiler.render(compiler.table(), signer="reviewer", anchored=False)
     files["proof.sig"] = claim_signing.sign("report", files["proof.json"], "reviewer", key)
     source = tmp_path / "signed"
     claims.publish(files, source, None)
@@ -167,7 +167,7 @@ def test_shared_claim_graph_and_replay(tmp_path, sample):
 @pytest.mark.parametrize("prefix", ["\n", "\n\n", "\r\n"])
 def test_html5_pre_preserves_initial_line_breaks(tmp_path, sample, prefix):
     compiler, _ = sample
-    _, files = compiler.render(prefix + "Test & <note> {{bio:app-review-and-frequency:status}}")
+    _, files = compiler.render(prefix + "Test & <note> {{bio:app-review-and-frequency:status}}", anchored=False)
     claims.publish(files, tmp_path / "bundle", None)
     assert build(tmp_path / "bundle", tmp_path / "view.html") == 0
     html = (tmp_path / "view.html").read_text()

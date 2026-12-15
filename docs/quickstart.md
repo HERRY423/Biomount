@@ -23,7 +23,7 @@ bm watch manuscript.md --stream clinvar --out mentions
 ```
 
 - VCF 可用纯文本或 gzip。已有稳定标识时，优先检查 ID 和 INFO 中的显式标识。支持 VCV、`VariationID` 和 `VRS_ID` 等。只有 `##source=ClinVar` 声明的文件才将裸数字 ID 当作 VariationID。文稿按显式标识检查。不会从基因型或 rsID 推断关联。
-- 无稳定标识的行，传入 `--assembly GRCh37` 或 `--assembly GRCh38` 才会尝试用本地参考序列核对 REF、生成 VRS 2.0 等位基因标识。在 ClinVar 公告下，还会尝试用本地 `clinvar-variants` 索引取得唯一 VariationID。支持包含 hg38、b37、GRCh38.p14 等标识的参考路径，并核对组装、contig 和已知的染色体长度。组装冲突会中止，不会打开头部声明的路径。内置参考只覆盖极少数窗口。大部分位点需要先[安装本地参考序列与数据](../README.md)。
+- 无稳定标识的行，传入 `--assembly GRCh37` 或 `--assembly GRCh38` 才会尝试用本地参考序列核对 REF、生成 VRS 2.0 等位基因标识。在 ClinVar 公告下，还会尝试用本地 `clinvar-variants` 索引取得唯一 VariationID。支持包含 hg38、b37、GRCh38.p14 等标识的参考路径，并核对组装、contig 和已知的染色体长度。组装冲突会中止，不会打开头部声明的路径。遇到 DRAGEN 仅声明本地 `/index` 路径时，使用 `--assembly` 至少要有两条不同的主染色体长度与所选组装一致，且其他已声明的主染色体长度不能冲突。重复的 `#CHROM` 会被拒绝。内置参考只覆盖极少数窗口。大部分位点需要先[安装本地参考序列与数据](../README.md)。
 - 多 ALT 逐个匹配，按行合并重复线索。跨缺失、符号等位基因、缺参考和参考不符分别记入 `normalization.failures`。整行无标识计入 `unassessed_records`，同一行仍有未解决的 ALT 计入 `partial_records`，两者都触发覆盖缺口检查。已得到标识但公告未覆盖记入 `uncovered`。本地缺 ClinVar 索引或缺少映射分别计入 `normalization.clinvar_index_missing` 和 `normalization.clinvar_unmapped`。记录数和每个标识对应的公告字段数可能不同。命中标识仅计入复核线索 `review`，不计入已核对基线值的 `matches`。
 - `--fail-on review` 可让复核线索触发退出码 1，`--fail-on incomplete` 用于拦截覆盖缺口，`--fail-on any` 同时检查匹配、复核和缺口。输入或验核失败返回 2。没有触发所选条件返回 0，不保证覆盖完整。
 - `--text` 只展示汇总。确需在本地定位 VCF 行号和相关公告时加 `--show-local-labels --out NEW_DIR`。报告与关联摘要可能透露研究兴趣，须留在受控环境。
@@ -100,7 +100,7 @@ cat "$work/result/claims.json"
 | 通过标准输入输出提供快照 | `bm --mode offline serve --snapshot DIR` | `biomount --mode offline serve` |
 | 查看本地已安装的公告 | `bm data advisory list` | `biomount advisory list` |
 
-将 `--mode` 或兼容选项 `--private` 放在命令前，例如 `bm --mode offline admin check`。运行 `bm watch --help` 等命令可查看原入口的完整参数。只使用 `bm` 时显示帮助，启动 MCP 请用 `bm serve`。
+将 `--mode` 或兼容选项 `--private` 放在命令前，例如 `bm --mode offline data check`。运行 `bm watch --help` 等命令可查看原入口的完整参数。只使用 `bm` 时显示帮助，启动 MCP 请用 `bm serve`。
 
 ## 维护者检查发行包
 

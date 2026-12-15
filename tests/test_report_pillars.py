@@ -83,7 +83,7 @@ def test_mcp_diagnostics_avoid_echoing_untrusted_values(app):
     assert json.loads(result["text"].splitlines()[-1])["rendered"] == "1.37e-06"
     legacy = "not supported {{bio:" + suite.KEY + ":1.current}}"
     with pytest.raises(report.Refusal, match="unbound_interpretation"):
-        app.render(legacy)
+        app.render(legacy, anchored=False)
     with pytest.raises(report.Refusal):
         app.render(legacy, anchored=True)
     for text in ("NOT " + suite.STARS, "不支持 " + suite.AF, suite.STARS + " increased", suite.STARS + suite.AF,
@@ -95,6 +95,24 @@ def test_mcp_diagnostics_avoid_echoing_untrusted_values(app):
 def cli(app):
     root = str(app.snapshots["baseline"].root)
     return ["report", "verify", "--rules", str(suite.RULES), "--baseline", root, "--current", root, "--anchored"]
+
+
+def test_compiler_and_cli_default_to_all_fields(app, tmp_path, capsys):
+    legacy = "{{bio:" + suite.KEY + ":1.current}}"
+    for option in ({}, {"anchored": None}, {"anchored": 0}):
+        with pytest.raises(report.Refusal):
+            app.render(legacy, **option)
+    strict, _ = app.render(app.anchored_table())
+    prefix = cli(app)[:-1]
+    out = tmp_path / "strict"
+    assert main([*prefix, "--out", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["report_id"] == strict["report_id"]
+    assert main([*prefix, "--verify", str(out)]) == 0
+    assert main([*prefix, "--legacy-slots", "--out", str(tmp_path / "implicit")]) == 2
+    invalid = tmp_path / "wrong"
+    invalid.write_text("Review stars fell from " + legacy + ".", encoding="utf-8")
+    for flags in ([], ["--legacy-slots"]):
+        assert main([*prefix, *flags, "--template", str(invalid), "--out", str(tmp_path / "other")]) == 2
 
 
 def test_canonical_cli_scope_and_no_rule_substitution(app, tmp_path):
@@ -155,7 +173,7 @@ def test_adversarial_decisions_and_external_scoring(tmp_path):
     for task in requests.values():
         assert set(task) == {"rules", "snapshots", "template"}
         assert all((kit / "snapshots" / ident / "manifest.json").is_file() for ident in task["snapshots"].values())
-    assert results["model"] == "not_run" and results["human_review"] is False
+    assert results["study"] == "deterministic_controls" and "model" not in results and results["human_review"] is False
     assert results["accepted"] == 4 and results["refused"] == 17
     for case, code in (("uncovered_genome", "frequency_unknown"), ("mixed_assembly", "assembly_mismatch"),
                        ("synthetic_retraction", "retracted_paper"), ("tampered_bh", "inconsistent_bh_family")):
@@ -170,13 +188,13 @@ def test_adversarial_decisions_and_external_scoring(tmp_path):
 def test_scientific_labels_do_not_launder_numbers_or_invert_polarity(app):
     legacy = "{{bio:" + suite.KEY + ":1.current}}"
     for label in ("TP53", "BRCA1", "Figure 1:", "CD8+ T cells", "log2 fold change"):
-        info, files = app.render(label + " " + legacy)
+        info, files = app.render(label + " " + legacy, anchored=False)
         assert info["scope"] == "machine_grounded_slots_only"
         assert files["report.txt"].decode().startswith(label)
-    for text in ("NOT supported", "completely benign", "ｎｏｔ supported", "Figure 1.29",
+    for text in ("NOT supported", "completely benign", "fell from", "rose from", "ｎｏｔ supported", "Figure 1.29",
                  "TP531", "TP53=0.3", "0.01", "４", "log2 fold change 3", "VCV000018088"):
         with pytest.raises(report.Refusal):
-            app.render(text + " " + legacy)
+            app.render(text + " " + legacy, anchored=False)
 
 
 def test_controlled_sentences_are_bound_to_one_predicate(app):

@@ -47,6 +47,11 @@ def test_render_replay_and_tampering(frozen, tmp_path, capsys):
     template.write_text(TEXT, encoding="utf-8")
     out = tmp_path / "report"
     prefix = ["report", "verify", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen)]
+    # The default CLI cannot silently fall back to field-only verification.
+    assert main([*prefix, "--template", str(template), "--out", str(out)]) == 2
+    assert not out.exists()
+    capsys.readouterr()
+    prefix += ["--legacy-slots"]
     build = [*prefix, "--template", str(template), "--out", str(out)]
     assert main(build) == 0
     summary = json.loads(capsys.readouterr().out)
@@ -55,6 +60,7 @@ def test_render_replay_and_tampering(frozen, tmp_path, capsys):
     proof = json.loads((out / "proof.json").read_bytes())
     assert proof["report_id"] == summary["report_id"]
     assert proof["scope"] == "machine_grounded_slots_only"
+    assert main([*prefix[:-1], "--verify", str(out)]) == 2
     verify = [*prefix, "--verify", str(out)]
     assert main([*verify, "--expect", proof["report_id"]]) == 0
     assert main([*verify, "--expect", "0" * 64]) == 2
@@ -91,17 +97,18 @@ def test_input_diagnostics_and_content_safety(frozen, tmp_path, capsys):
         ("a" * report.LIMIT + TEXT, "invalid_template_size"),
     ]:
         with pytest.raises(report.Refusal, match=expected):
-            engine.render(invalid)
-    _, files = engine.render("<script>untrusted()</script> " + TEXT)
+            engine.render(invalid, anchored=False)
+    _, files = engine.render("<script>untrusted()</script> " + TEXT, anchored=False)
     assert b"<script>" not in files["report.html"] and b"&lt;script&gt;" in files["report.html"]
     template = tmp_path / "input"
     template.write_text("PRIVATE_ID 87654321 " + TEXT)
-    assert main(["report", "verify", "--rules", str(RULES), "--baseline", str(frozen), "--current", str(frozen),
-                 "--template", str(template), "--out", str(tmp_path / "bad")]) == 2
-    log = capsys.readouterr().err
-    assert "87654321" not in log and "PRIVATE" not in log
-    assert json.loads(log)["error"]["offset"] == 11
-    assert not (tmp_path / "bad").exists()
+    for flags, expected in (([], 20), (["--legacy-slots"], 11)):
+        assert main(["report", "verify", *flags, "--rules", str(RULES), "--baseline", str(frozen),
+                     "--current", str(frozen), "--template", str(template), "--out", str(tmp_path / "bad")]) == 2
+        log = capsys.readouterr().err
+        assert "87654321" not in log and "PRIVATE" not in log
+        assert json.loads(log)["error"]["offset"] == expected
+        assert not (tmp_path / "bad").exists()
 
 
 @pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="optional OpenSSH")
@@ -114,6 +121,7 @@ def test_trusted_replay_and_no_signature_downgrade(frozen, tmp_path):
     template = tmp_path / "input"
     template.write_text(TEXT)
     prefix = ["report", "verify", "--baseline", str(frozen), "--current", str(frozen), "--rules", str(RULES)]
+    prefix += ["--legacy-slots"]
     assert main([*prefix, "--template", str(template), "--out", str(out), *name, "--key", str(key)]) == 0
     replay = [*prefix, "--verify", str(out)]
     trusted = [*replay, *name, "--allowed-signers", str(allowed)]
@@ -163,7 +171,7 @@ def test_incomplete_rule_cannot_publish_its_valid_field(frozen, tmp_path):
     engine = report.ReportCompiler(path, baseline=frozen, current=frozen)
     for part in ("1.current", "status"):
         with pytest.raises(report.Refusal, match="incomplete_citation"):
-            engine.render("{{bio:partial:" + part + "}}")
+            engine.render("{{bio:partial:" + part + "}}", anchored=False)
 
 
 def test_progress_matches_token_zero_and_stops():
@@ -204,8 +212,8 @@ def test_rule_minimization_and_rounding(frozen, tmp_path):
     rules.write_text(json.dumps(original))
     engine = report.ReportCompiler(rules, baseline=frozen, current=frozen)
     with pytest.raises(report.Refusal, match="rounding_changes_predicate"):
-        engine.render(TEXT)
-    _, files = engine.render(TEXT.replace("|sci2", ""))
+        engine.render(TEXT, anchored=False)
+    _, files = engine.render(TEXT.replace("|sci2", ""), anchored=False)
     assert b"omit-this-id" not in b"".join(files.values())
 
 
@@ -226,7 +234,7 @@ def test_changed_frozen_paper_state(frozen, tmp_path, flag, reason):
     (new / "manifest.json").write_bytes(json_bytes(manifest))
     engine = report.ReportCompiler(RULES, baseline=frozen, current=new)
     with pytest.raises(report.Refusal, match=reason):
-        engine.render(TEXT)
+        engine.render(TEXT, anchored=False)
 
 
 def test_fixed_table_regenerated_on_replay(frozen, tmp_path):
@@ -240,5 +248,5 @@ def test_fixed_table_regenerated_on_replay(frozen, tmp_path):
     other = tmp_path / "prose"
     template = tmp_path / "template"
     template.write_text(TEXT)
-    assert main([*prefix, "--template", str(template), "--out", str(other)]) == 0
+    assert main([*prefix, "--legacy-slots", "--template", str(template), "--out", str(other)]) == 0
     assert main([*prefix, "--table", "--verify", str(other)]) == 2

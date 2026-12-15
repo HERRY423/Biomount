@@ -103,8 +103,12 @@ def _events(raw):
 def _journal(raw):
     log = _events(raw) if raw.startswith(b'{"event":"start",') else _json(raw)
     if isinstance(log, dict) and log.get("format") == "biomount.capture.v1":
-        if (log.get("status") != "observed" or any(not HEX.fullmatch(log[k]) for k in
-                ("start_sha256", "observations_sha256"))):
+        # A trace alone has no observation window. Never discard a truncation
+        # flag or a missing side of the window while selecting the VFS fields.
+        hashes = {"start_sha256", "observations_sha256"}
+        required = hashes | {"format", "status", "resources", "tools", "artifacts"}
+        if (not required <= log.keys() <= required | {"nextflow"} or log["status"] != "observed"
+                or any(not isinstance(log[k], str) or not HEX.fullmatch(log[k]) for k in hashes)):
             raise ValueError("invalid observation window")
         log = dict(format=OBSERVED, scope="vfs_calls_only", resources=log["resources"], tools=log["tools"],
                    truncated=False, dropped_resources=0, dropped_tools=0)
@@ -469,11 +473,16 @@ def _trace(path):
     tasks, seen, failures, repeats = [], set(), set(), 0
     try:
         with Path(path).open("rb") as stream:
-            rows = csv.reader(lines(stream), delimiter="\t", strict=True)
-            names = next(rows, [])
-            if len(set(names)) != len(names) or not {"task_id", "hash", "name", "status", "exit"} <= set(names):
+            source = lines(stream)
+            header = next(source, "")
+            if ("\t" in header) == ("," in header):
+                raise ValueError("expected one Nextflow trace separator in the header")
+            separator = "\t" if "\t" in header else ","
+            names = next(csv.reader([header], delimiter=separator, strict=True))
+            if (not all(names) or len(set(names)) != len(names)
+                    or not {"task_id", "hash", "name", "status", "exit"} <= set(names)):
                 raise ValueError("expected standard Nextflow trace columns")
-            for fields in rows:
+            for fields in csv.reader(source, delimiter=separator, strict=True):
                 if len(tasks) >= 1000000 or len(fields) != len(names):
                     raise ValueError("invalid or oversized Nextflow trace")
                 task = dict(zip(names, fields))
@@ -496,7 +505,7 @@ def _trace(path):
                 tasks.append({"status": state, "task_sha256": digest(json_bytes(
                     [ident, attempt, task["hash"], task["name"]]))})
     except csv.Error as exc:
-        raise ValueError("invalid trace TSV") from exc
+        raise ValueError("invalid Nextflow trace data") from exc
     if not tasks:
         raise ValueError("empty Nextflow trace")
     return {"sha256": h.hexdigest(), "tasks": tasks, "attribution": "unassigned",

@@ -4,3 +4,6 @@ archived in examples/hybrid-discovery/local. Consult the NCBI policy and
 ClinVar disclaimer for redistribution conditions and third-party contributions.
 https://www.ncbi.nlm.nih.gov/home/about/policies/
 https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/
+
+The ClinVar GRCh38 pseudoautosomal VCF is the unmodified 2026-12-08 gzip
+download. The same NCBI policy and ClinVar disclaimer apply.

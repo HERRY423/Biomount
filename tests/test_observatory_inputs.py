@@ -182,3 +182,35 @@ def test_runner_rejects_non_main_and_failed_checkpoints(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="unexpected observatory run"):
             task.restore(tmp_path)
     assert not (tmp_path / "active.json").exists()
+
+
+def test_resumable_vcv_uses_confirmed_offsets_and_complete_digest(tmp_path, monkeypatch, upstream):
+    raw = upstream("VCV000018088.62.xml.gz").read_bytes()
+    length = len(raw)
+    md5 = hashlib.md5(raw, usedforsecurity=False).hexdigest()
+    starts = []
+
+    def get(url, method="GET", *, span=None):
+        if method == "HEAD":
+            return response(raw, **{"Last-Modified": "Wed, 09 Dec 2026 15:54:17 GMT"})
+        first, last = span
+        starts.append(first)
+        if len(starts) == 2:
+            raise HTTPError(url, 503, "temporary", {}, None)
+        data = raw[first:last+1]
+        if len(starts) == 3:
+            data = data[:-1]
+        block = response(data, **{"Content-Range": f"bytes {first}-{last}/{length}"})
+        block.status = 206
+        return block
+
+    monkeypatch.setattr(task, "_open", get)
+    monkeypatch.setattr(task.time, "sleep", lambda delay: None)
+    target = tmp_path / "source.xml.gz"
+    info = task._vcv(target, task.WEEKLY, md5, width=2048)
+    assert starts[:4] == [0, 2048, 2048, 2048]
+    assert target.read_bytes() == raw and info["sha256"] == hashlib.sha256(raw).hexdigest()
+    with pytest.raises(ValueError, match="digest"):
+        task._vcv(tmp_path / "changed", task.WEEKLY, "0" * 32, width=2048)
+    with pytest.raises(ValueError, match="range"):
+        task._block(task.WEEKLY, 0, length + 1, 4096)

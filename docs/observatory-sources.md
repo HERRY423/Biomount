@@ -1,6 +1,6 @@
 # 公共观测站如何读取四种输入
 
-每个版本在同一目录提供下表的四份本地文件。[解析模块](../biomount/observatory_sources.py) 根据文件头识别 gzip 和未压缩数据。表格采用 UTF-8，允许 BOM。解析器逐条产生主键和公开字段，存储层拒绝同一来源同一版本中的重复主键。周度采集与发布步骤见[发布说明](observatory-publishing.md)。
+每个版本在同一目录提供下表的四份本地文件。[解析模块](../biomount/_feeds/observatory_sources.py) 根据文件头识别 gzip 和未压缩数据。表格采用 UTF-8，允许 BOM。解析器逐条产生主键和公开字段，存储层拒绝同一来源同一版本中的重复主键。周度采集与发布步骤见[发布说明](observatory-publishing.md)。
 
 | 文件 | 公开数据与主键 | 比较范围 |
 | --- | --- | --- |
@@ -53,8 +53,13 @@ before opening a study. A disposable SQLite index contains only public changes.
 A VCV may be identified from local alleles on either assembly. A mention of
 the new VCV version is counted separately. Other matches are review leads.
 HGNC and MANE accept stable IDs and transcript accessions. Retraction Watch
-matches original PMIDs or explicit DOIs, including corrected identifiers on
-either side. Distinguish corrections, concerns, retractions, and reinstatements
+matches original PMIDs and DOIs, including corrected identifiers on either
+side. In text it recognizes `PMID:12345`, links to PubMed, `doi:` labels,
+DOI resolver links and common bare DOIs in bibliographies. It preserves
+balanced parentheses within a DOI. It does not turn unlabelled page numbers
+or other integers into PMIDs. A citation identifies a paper to review and
+cannot establish that the cited work supports an assertion.
+Distinguish corrections, concerns, retractions, and reinstatements
 in the private details. No hit is evidence of coverage only when a separate
 coverage assertion exists. This changes-only path records missing IDs as
 uncovered and never infers a validated match, unchanged study, or retraction.

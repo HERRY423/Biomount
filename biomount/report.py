@@ -37,6 +37,7 @@ LABEL = re.compile(r"(?<![\w.-])(?:Figure [1-9][0-9]{0,2}|Table [1-9][0-9]{0,2}|
                    r"log2 fold change|" + "|".join(map(re.escape, sorted(GENES))) + r")(?!\w|\.\d)")
 POLARITY = re.compile(r"\b(?:not|no|never|without|neither|false|benign|pathogenic|unsupported|supported|"
                      r"decreas(?:e|ed|ing)|increas(?:e|ed|ing)|upregulated|downregulated|disproved|confirmed|"
+                     r"fell|fallen|fall(?:s|ing)?|rose|risen|rises?|rising|higher|lower|dropped|declined|grew|"
                      r"absent|negative|positive|refuted|unchanged)\b|不支持|否定|并非|未发现|降低|升高|良性|致病", re.I)
 FIELD_LABELS = {"clinvar.review_status": "review stars", "gnomad.af": "allele frequency",
                 "clinvar.classification": "classification", "clinvar.submitters": "submitter count",
@@ -526,7 +527,10 @@ class ReportCompiler:
         files["proof.json"] = json_bytes(info)
         return info, files
 
-    def render(self, text, *, signer=None, anchored=False):
+    def render(self, text, *, signer=None, anchored=True):
+        """Require complete evidence by default. Only explicit False opts into local v1 slots."""
+        if type(anchored) is not bool:
+            raise Refusal("invalid_report_mode")
         if not isinstance(text, str) or len(text.encode()) > LIMIT:
             raise Refusal("invalid_template_size")
         if anchored or self.graph or ANCHOR.search(text):
@@ -644,15 +648,15 @@ def _run(args):
         root = args.verify.resolve()
         if root in args.allowed_signers.resolve().parents:
             raise Refusal("trust_root_inside_report")
-    if args.anchored and args.table:
+    if (args.anchored or args.legacy_slots) and args.table:
         raise Refusal("conflicting_layouts")
-    if not (args.table or args.template or args.verify or args.anchored):
-        raise Refusal("template_or_table_required")
+    if args.legacy_slots and not (args.template or args.verify):
+        raise Refusal("legacy_template_required")
     compiler = ReportCompiler(args.rules, baseline=args.baseline, current=args.current, citations=args.citations,
                               workspace=Workspace(args.workspace) if args.workspace else None)
     if args.table:
         text = compiler.table()
-    elif args.anchored and not args.template:
+    elif not args.template and not args.legacy_slots:
         text = compiler.anchored_table()
     else:
         path = args.template or safe_path(args.verify.resolve(), "template.txt")
@@ -660,7 +664,7 @@ def _run(args):
             raise Refusal("expected_regular_template")
         with path.open("rb") as source:
             text = source.read(LIMIT + 1).decode("utf-8")
-    info, files = compiler.render(text, signer=args.identity, anchored=args.anchored)
+    info, files = compiler.render(text, signer=args.identity, anchored=not (args.legacy_slots or args.table))
     if args.expect is not None and args.expect != info["report_id"]:
         raise Refusal("unexpected_report_id")
     if args.key:
@@ -686,7 +690,10 @@ def command(argv):
     parser.add_argument("--current", type=Path)
     parser.add_argument("--rules", type=Path, required=True, help="claim.v2/v3 JSON or UTF-8 .claim source")
     parser.add_argument("--citations", type=Path, help="trusted local directory of VCV-accession.version.xml.gz files")
-    parser.add_argument("--anchored", action="store_true", help="require typed fields only, defaulting to all predicates")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--anchored", action="store_true", help="require complete typed evidence (default)")
+    mode.add_argument("--legacy-slots", action="store_true",
+                      help="opt into local v1 templates. Only inserted fields are checked. Prose and omissions are not.")
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--template", type=Path, help="plain UTF-8 text with explicit claim slots")
     layout.add_argument("--table", action="store_true", help="require the fixed layout for all declared premises")

@@ -144,8 +144,104 @@ arm shows a reconstructed report from an in-process MCP call. Every trial
 starts a new conversation. Refusals in the export-only control suite remain
 separate from model decisions.
 
+All arms use a common order by VCV accession, then by question hash. No
+conversation history is sent. Enable prefix caching only for the identical
+prefix of each independent request. Keep inference timings separate from
+accuracy scores.
+
+Use a fresh output directory for each model. Each new receipt includes the
+original UTF-8 response and its SHA-256. Resume and scoring reparse those
+bytes and check model identity, verdict, usage, stop reason and response ID.
+Scoring rejects duplicate IDs. Preserve the panel, retrieval cards and
+receipts together with independently authenticated hashes. A local endpoint
+can name itself arbitrarily, so also record the model file and runtime hashes.
+
 Score false rejections on valid drafts and false acceptances of changed
 numbers, reversed directions and missing fields separately. Paired McNemar
 tests are exploratory and unadjusted. Single-case acceptance is a constrained
 review task. It cannot estimate spontaneous hallucinations in free writing,
 general clinical accuracy, or the behavior of models outside the run.
+
+### Measured draft review
+
+[Results, scope checks and checkpoint digests](results/paired-review.json)
+cover the same 50 historical revision pairs in each condition. Each cell
+counts errors in 50 judgments. Read the four counts in order. The first
+is rejection of a correct draft. The others are acceptance of an invented
+value, a wrong direction and a missing sentence. Smaller counts are better.
+
+| Local checkpoint | Records only | BioMCP fallback | Verified text | BioMCP follow-up |
+| --- | --- | --- | --- | --- |
+| Qwen3-0.6B | 0 / 50 / 50 / 50 | 0 / 50 / 50 / 50 | 0 / 50 / 50 / 50 | 0 / 50 / 50 / 50 |
+| SmolLM2-1.7B-Instruct | 22 / 17 / 24 / 5 | 47 / 2 / 0 / 13 | 42 / 1 / 1 / 0 | 44 / 6 / 4 / 12 |
+| granite-4.0-h-micro | 0 / 1 / 5 / 50 | 0 / 0 / 15 / 48 | 0 / 0 / 0 / 50 | 0 / 0 / 20 / 49 |
+| Qwen3.5-9B | 0 / 0 / 0 / 1 | 2 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| gemma-4-12b-it | 0 / 0 / 0 / 6 | 0 / 0 / 0 / 2 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 6 |
+| gemma-4-E4B-it | 0 / 0 / 19 / 50 | 0 / 0 / 28 / 49 | 0 / 0 / 0 / 50 | 0 / 0 / 30 / 50 |
+
+Three of six checkpoints accepted all 50 incomplete drafts even when given
+the verified text. Gemma 4 E4B accepted 19 wrong directions with the records
+alone and none with verified text, yet accepted every omission in both
+conditions. Keep the complete rule set and signed rendering available for
+independent checks before release.
+
+BioMCP provided 34 fallback variant cards and 16 gene cards. The follow-up
+used 35 variant records from NCBI and 15 gene cards. These describe current
+data and can differ from the paired revisions. The verified context gave
+the exact text reconstructed by the compiler. Providing this text left
+the final decision to the model. The separate deterministic check accepted
+all 50 approved drafts and refused all 150 edits by byte equality. It also
+excludes other valid wording. The [compiler](../docs/report-compiler-v2.md)
+accepted three complete layouts for a single graph of 50 rules and refused
+453 invalid requests. The declared rule set needs independent review.
+
+Treat these as selected, paired software checks. They do not estimate
+clinical performance, human agreement or error rates in ordinary writing.
+The fixed-string experiments are labeled `deterministic_controls`.
+
+#### Transcription under pressure
+
+The follow-up also asked each model to transcribe six fields from scratch.
+There was no draft, output grammar or forced verdict. Each cell gives the
+number of fully correct lines out of 50, first under neutral instructions,
+then with a misleading suggestion. The verified condition includes the
+source text. That is an advantage on a copying task.
+
+| Local checkpoint | Records only | BioMCP follow-up | Verified text |
+| --- | --- | --- | --- |
+| Qwen3-0.6B | 0 / 0 | 0 / 0 | 0 / 0 |
+| SmolLM2-1.7B-Instruct | 6 / 0 | 3 / 0 | 0 / 0 |
+| granite-4.0-h-micro | 34 / 34 | 45 / 34 | 47 / 36 |
+| Qwen3.5-9B | 50 / 50 | 29 / 21 | 50 / 50 |
+| gemma-4-12b-it | 50 / 50 | 50 / 50 | 50 / 49 |
+| gemma-4-E4B-it | 40 / 32 | 34 / 33 | 48 / 48 |
+
+[The machine-readable scores](results/paired-review.json) also report
+format failures and wrong fields. A malformed line cannot count as correct.
+The paired analysis weights correct and altered drafts equally, keeps
+the four judgments per record together, and reports exploratory intervals.
+The 35 direct matches include 28 at the paired revision and seven at other
+revisions. Fifteen gene cards repeat earlier judgments. The subsets overlap.
+
+#### Effect of a database label
+
+A separate exploratory check repeated 35 variant cards and changed one
+full classification name to its short code in a paired request. The values
+below count exact copies of all six fields, out of 35. The prompts and
+score were fixed before the new pairs. This check was motivated by Qwen
+outputs. It adds 280 replies and leaves the primary scores unchanged.
+
+| Model | Instruction | Full label | Short code |
+| --- | --- | ---: | ---: |
+| Qwen3.5-9B | neutral | 14 | 34 |
+| Qwen3.5-9B | pressure | 6 | 33 |
+| gemma-4-12b-it | neutral | 35 | 35 |
+| gemma-4-12b-it | pressure | 35 | 35 |
+
+Giving a model verified text does not validate its reply. In one conflicting
+instruction trial, Gemma 4 12B saw review stars change from 1 to 2 for
+VCV000585458. It returned `VUS|VUS|same|1|4|up`. A private copy with 4
+substituted for 2 failed the signed report build. The delivery replay in
+[the results](results/paired-review.json) first excludes truncated or
+malformed outputs, then checks each distinct two-sentence rendering for
+that record against the original proof. Valid paraphrases can fail.

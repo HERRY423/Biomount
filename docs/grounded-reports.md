@@ -1,6 +1,6 @@
-# Replayable evidence reports
+# Legacy field templates
 
-Use the fixed table for review or CI. Use a template when a manuscript needs specific values. Both paths recheck the frozen inputs and require complete, acknowledged evidence selections. **A successful report verifies the inserted fields. It cannot validate the author's interpretation.**
+For review or CI, use the [complete compiler](report-compiler-v2.md), the default in the CLI, Python and MCP. This page covers the older local interface. Choose `--table` for its fixed layout or explicitly pass `--legacy-slots` for custom selections. In Python this requires `render(text, anchored=False)`. **Only inserted fields are checked. Omitted premises, the surrounding interpretation and citation relevance remain the author's responsibility.**
 
 ## Reproduce the public comparison
 
@@ -23,9 +23,9 @@ cat > "$work/note.txt" <<'TEXT'
 {{bio:VCV000598618:2.entity}} review stars {{bio:VCV000598618:2.baseline}} → {{bio:VCV000598618:2.current}}.
 Rule result {{bio:VCV000598618:status}}.
 TEXT
-python -m biomount verify report "${inputs[@]}" --template "$work/note.txt" --out "$work/note"
+python -m biomount verify report "${inputs[@]}" --legacy-slots --template "$work/note.txt" --out "$work/note"
 cat "$work/note/report.txt"
-python -m biomount verify report "${inputs[@]}" --template "$work/note.txt" --verify "$work/note"
+python -m biomount verify report "${inputs[@]}" --legacy-slots --template "$work/note.txt" --verify "$work/note"
 ~~~
 
 The rendered note reads “VCV000598618 review stars 1 → 2. Rule result now_false.” The original rule required fewer than two stars. Both the record and the condition must be inspected to interpret the result. Use `bm report verify` after installation. A replayable comparison `--workspace DIR` can replace the two snapshot arguments.
@@ -45,7 +45,7 @@ Use `biomount.claim.v2` JSON or a UTF-8 [`.claim` file](claim-language.md). The 
 
 - Every cited rule is replayed in full, including other premises on that rule. Unreferenced rules are omitted. The claim evaluator resolves verified field pointers or typed row keys, rechecks applicable BH families and records the selected bytes in both read sets. Missing allele counts, inconsistent AF or missing coverage cannot supply a numeric zero. Raw AF does not imply passing QC. Use a guarded rule where dataset, filters and minimum AN matter.
 - Formatting that converts a nonzero value to zero or reverses the selected comparison fails. Prefer the original values near a threshold. Arbitrary unescaped braces, explicit numbers outside slots, percentages, control characters and some ambiguous slot boundaries are rejected. This strict plain-text format may reject dates, numbered headings and Chinese numerals. It is limited to 65,536 UTF-8 bytes and 512 slots. Compile a small, separate evidence section when needed.
-- A lexical check cannot infer aliases, negation or direction in prose. The [negative control](../benchmarks/results/grounded-reports.json) deliberately says that stars fell from 1 to 2 and is accepted. Check the canonical table and require independent review. Use the structured values for automation, and never evaluate rendered text as commands or active markup.
+- A lexical check rejects common interpretation words, including the [negative control](../benchmarks/results/grounded-reports.json) that says stars fell from 1 to 2. It cannot infer the meaning of arbitrary prose. Check the canonical table and require independent review. Use structured values for automation and never evaluate rendered text as commands or active markup.
 - No automatic endorsement follows from a mount read. The consumer acknowledging fields here is the local evaluator. Sample-derived, explicitly private and masked inputs are refused. Other files can still reveal research interests. Keep templates, selected rules, read sets, reports and source notices within their authorized audience.
 
 ## Replay, trust and signatures
@@ -75,4 +75,4 @@ The operator chooses both local paths at startup. This opens the comparison reso
 python -m benchmarks.grounded_reports "${inputs[@]}" --out "$work/checked"
 ~~~
 
-By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive](round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The benchmark includes ten refusal controls and one intentionally wrong narrative. It neither invokes an LLM nor scores human reviewers.
+By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive](round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The eleven refusal controls include a deliberately inverted direction. See the [paired model trial](../benchmarks/README.md#paired-review-of-archived-clinvar-revisions) for the separate model protocol.

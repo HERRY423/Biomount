@@ -242,7 +242,8 @@ def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkey
         monkeypatch.setenv(k, v)
     seen = []
     data = {"summary": {"matches": 0, "review": 1, "uncovered": 2, "unassessed_records": 3,
-                        "unresolved_dependencies": 0}, "audit_id": "b"*64, "private": "never print this"}
+                        "unresolved_dependencies": 0}, "normalization": {"partial_records": 7},
+            "audit_id": "b"*64, "private": "never print this"}
 
     def launch(argv, **kw):
         assert kw["env"]["UV_OFFLINE"] == "1" and "BM_PATH" not in kw["env"]
@@ -265,5 +266,6 @@ def test_action_summary_keeps_raw_vcf_and_local_outputs_private(tmp_path, monkey
     assert len(seen) == 2 and "report" in seen[1] and data["audit_id"] in seen[1]
     summary = (tmp_path / "summary").read_text()
     assert "review | 1" in summary and "reviewer@example.org" not in summary
+    assert "partially assessed records | 7" in summary
     assert "report-signed=" + str(sign).lower() in (tmp_path / "outputs").read_text()
     assert not any(k in summary for k in ("private", "secret", "never print", ".vcf", str(tmp_path)))
