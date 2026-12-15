@@ -137,11 +137,6 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: standalone-action-review
-          path: ${{ runner.temp }}/biomount-watch-action/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
           name: distributions
           path: dist/
       - name: Install uv for the isolated offline smoke test
@@ -174,11 +169,6 @@ jobs:
       id-token: write
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: standalone-action-review
-          path: ${{ runner.temp }}/biomount-watch-action/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: distributions
           path: dist/
