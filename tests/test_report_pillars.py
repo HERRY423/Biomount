@@ -276,3 +276,48 @@ def test_claim_graph_report_preserves_any_not_and_complete_citations(tmp_path, a
     for side in ("baseline", "current"):
         batch = json.loads(files[side + ".reads.json"])
         assert set(batch["citations"]) == {suite.KEY, "complement"}
+
+
+def test_multi_measurement_paragraph_never_merges_bindings(app):
+    draft = app.call({}, name="report_template")["structuredContent"]["template"]
+    first, second = draft.splitlines()
+    text = "## Results\n" + first + " " + second
+    proof, files = app.render(text)
+    assert [b["premise"] for b in proof["bindings"]] == [1, 1, 1, 2, 2, 2]
+    assert files["report.txt"].startswith(b"## Results\nVCV000018088 review stars ")
+    assert len(files["report.txt"].splitlines()) == 2
+    assert app.render("Results\n" + first[:-1] + "; " + second)
+    for bad in (text.replace("Results", "Results confirmed"), text.replace("review stars", "classification"),
+                text.replace("exome", "genome"), text.replace(". ", ". Not "),
+                text.replace("#2:entity", "#1:entity"), text.replace("#1:entity", "CDK4"),
+                text.replace("review stars ", "review stars 3 "), first + " " + suite.AF,
+                first + " " + first):
+        with pytest.raises(report.Refusal):
+            app.render(bad)
+
+
+def test_gene_beyond_sample_panel_requires_an_exact_bound_subject():
+    rule = {"field": "gene.symbol", "record": "gene/CDK4/record.json", "op": "==", "value": "CDK4"}
+    scope = {"gene": {"all": [rule]}}
+    text = "For CDK4, the gene symbol is {{bio:gene#1:gene.symbol:current}}."
+    assert report._anchored_slots(text, scope, "GRCh38")[1]
+    for fake in ("CDK6", "CDK41", "CDK4=1", "CDK4 was not", "TP53"):
+        with pytest.raises(report.Refusal):
+            report._anchored_slots(text.replace("CDK4", fake), scope, "GRCh38")
+
+
+def test_discovery_pages_are_bounded_but_verification_scope_is_fixed(app, tmp_path):
+    rule = app.rules[suite.KEY]["all"][0]
+    path = tmp_path / "many.json"
+    path.write_bytes(json_bytes({"format": app.spec["format"], "claims": [{"id": "all", "all": [rule] * 50}]}))
+    base = app.snapshots["baseline"].root
+    engine = report.ReportCompiler(path, baseline=base, current=base)
+    first = engine.call({}, name="list_claims")["structuredContent"]
+    second = engine.call({"cursor": first["nextCursor"]}, name="list_claims")["structuredContent"]
+    assert "nextCursor" not in second
+    assert [v["premise"] for v in first["claims"] + second["claims"]] == list(range(1, 51))
+    for invalid in (-1, 7, "0", "50", "9999999999", "non-number", [], None):
+        assert engine.call({"cursor": invalid}, name="list_claims")["isError"]
+    partial = "\n".join(v["current"] for v in first["claims"])
+    with pytest.raises(report.Refusal, match="incomplete_scope"):
+        engine.render(partial)

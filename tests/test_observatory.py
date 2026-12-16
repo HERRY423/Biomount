@@ -77,17 +77,30 @@ def test_replay_and_triage_are_local(candidate, pair, capsys):
         obs.verify(candidate, baseline=pair[0], current=pair[1])
 
 
-def test_rebuild_stable_and_unchanged_batches_need_no_object(tmp_path, pair, candidate):
+def test_rebuild_stable_and_unchanged_batches_keep_only_current_notices(tmp_path, pair, candidate):
     second = tmp_path / "second"
     assert obs.build(*pair, "2026-12-12", second)["release_id"] == manifest(candidate)["release_id"]
     same = tmp_path / "unchanged"
     current = tmp_path / "repack"
     shutil.copytree(pair[0], current)
     obs.build(pair[0], current, "2026-12-12", same)
-    assert not list((same / "objects").iterdir())
-    (same / "objects").rmdir()  # Git and ZIP may omit empty directories.
+    m = manifest(same)
+    assert len(list((same / "objects").iterdir())) == 1
+    assert m["sources"]["retractions"]["current_events"] is True
+    assert m["sources"]["retractions"]["objects"][0]["rows"] == 2
+    assert not any(info["objects"] for key, info in m["sources"].items() if key != "retractions")
     result = obs.verify(same, baseline=pair[0], current=current)
     assert all(item["unchanged"] >= 1 for item in result["counts"].values())
+    # Legacy delta-only releases could omit the empty objects directory.
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    m["sources"]["retractions"].pop("current_events")
+    m["sources"]["retractions"]["objects"] = []
+    m["sources"]["clinvar"].pop("allele_projection")
+    reseal(legacy, m)
+    assert obs.verify(legacy, baseline=pair[0], current=current)["replayed"]
+    with obs.watch_index(legacy, expect=m["release_id"], require_full=False) as leads:
+        assert not leads.info["current_events"] and not leads.get("doi:10.0000/demo1001")
 
 
 def test_no_partial_or_ambiguous_build(candidate, tmp_path, pair):
@@ -175,7 +188,7 @@ def test_sharding_limits_and_order(pair, tmp_path, monkeypatch):
     obs.build(*pair, "2026-12-12", path)
     m = manifest(path)
     objects = m["sources"]["retractions"]["objects"]
-    assert len(objects) == 2
+    assert len(objects) == 3
     objects.reverse()
     reseal(path, m)
     with pytest.raises(ValueError, match="unordered"):
@@ -441,3 +454,238 @@ def test_graph_watch_includes_non_decisive_and_negated_leaves(tmp_path):
     path = tmp_path / "graph.json"
     path.write_bytes(json_bytes(graph))
     assert obs._dependencies(path) == (2, {"VCV000018088": {1, 2}})
+
+
+def test_unchanged_retraction_is_a_current_notice_not_a_new_event(tmp_path, pair, capsys):
+    pytest.importorskip("pyarrow")
+    for root in pair:
+        with (root / "retractions.csv").open("a") as out:
+            out.write("999,10.1000/old,12345,Retraction,2019-03-01\n")
+    bundle = tmp_path / "weekly"
+    pin = obs.build(*pair, "2026-12-15", bundle)["release_id"]
+    bib = tmp_path / "draft.bib"
+    bib.write_text("@article{old, doi={10.1000/old}, pmid={12345}}\n")
+    review = tmp_path / "private"
+    assert brief_cli.main(["watch", str(bib), "--observatory", str(bundle), "--expect", pin, "--allow-sample",
+                           "--show-local-labels", "--out", str(review), "--fail-on", "review"]) == 1
+    assert "10.1000" not in capsys.readouterr().out
+    audit = json.loads((review / "audit.json").read_bytes())
+    row, = audit["findings"]
+    assert row["stratum"] == "unchanged" and row["state"] == "review"
+    assert row["before"] == row["after"] and row["after"]["nature"] == "Retraction"
+    assert audit["literature_notices"] == {"Retraction": 1}
+    assert audit["summary"]["matches"] == audit["summary"]["unchanged"] == 0
+    broken = manifest(bundle)
+    broken["sources"]["retractions"].pop("current_events")
+    reseal(bundle, broken)
+    with pytest.raises(ValueError, match="shard count"):
+        obs.verify(bundle)
+
+
+def test_history_includes_older_changes_but_checks_every_pin_before_private_io(pair, tmp_path, capsys):
+    pytest.importorskip("pyarrow")
+    a, b = pair
+    c = tmp_path / "next"
+    shutil.copytree(b, c)
+    first, second = tmp_path / "first", tmp_path / "second"
+    start = obs.build(a, b, "2026-12-01", first)["release_id"]
+    end = obs.build(b, c, "2026-12-08", second)["release_id"]
+    paper = tmp_path / "study.md"
+    paper.write_text("VCV000018088.2 doi:10.0000/demo1002")
+    flags = ["watch", str(paper), "--observatory", str(second), "--allow-sample", "--expect", end]
+    assert brief_cli.main(flags) == 0
+    single = json.loads(capsys.readouterr().out)
+    assert single["summary"]["review"] == single["summary"]["uncovered"] == 1
+    prior = ["--since", "2026-12", "--prior", str(first), start]
+    assert brief_cli.main(flags + prior) == 0
+    historical = json.loads(capsys.readouterr().out)
+    assert historical["observatory"]["release_ids"] == [start, end]
+    assert historical["summary"]["review"] == 2 and historical["summary"]["uncovered"] == 0
+    assert sorted(f["observed"] for f in historical["findings"]) == ["2026-12-01", "2026-12-08"]
+    flags[1] = str(tmp_path / "never-opened.md")
+    for bad, expected in ((prior[:-1]+["0"*64], "unexpected release ID"), (prior[:2], "insufficient"),
+                          (["--since", "2025-12"], "12 observation months")):
+        assert brief_cli.main(flags + bad) == 2
+        assert expected in capsys.readouterr().err
+    for observed, old, new, why in (("2026-12-09", b, c, "missing weekly"),
+                                    ("2026-12-08", a, b, "does not continue")):
+        path = tmp_path / observed
+        pin = obs.build(old, new, observed, path)["release_id"]
+        with pytest.raises(ValueError, match=why):
+            with obs.watch_index(path, expect=pin, require_full=False, since="2026-12", prior=[(first, start)]):
+                pytest.fail("bad history reached private inputs")
+
+
+def test_coordinate_only_observatory_without_local_genome(candidate, tmp_path, capsys, upstream, monkeypatch):
+    from biomount import local, observatory_sources
+    raw = upstream("VCV000018088.62.xml.gz")
+    (_, data), = observatory_sources.iter_records("clinvar", raw)
+    snv = next(v for v in data["coordinates"] if v["assembly"] == "GRCh38")
+    path = tmp_path / "private.vcf"
+    flags = ["watch", str(path), "--observatory", str(candidate), "--allow-sample",
+             "--expect", manifest(candidate)["release_id"]]
+    monkeypatch.setattr(local, "selected", lambda *args, **kw: pytest.fail("local database was opened"))
+    header = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+    def row(alt="T", ref="C", pos=snv["pos_vcf"]):
+        return f'chr21\t{pos}\t.\t{ref}\t{alt}\t.\t.\t.\n'
+    path.write_text("##assembly=GRCh38\n" + header + row())
+    html = tmp_path / "review.html"
+    assert brief_cli.main(flags + ["--html", str(html), "--fail-on", "review"]) == 1
+    stdout = capsys.readouterr().out
+    assert "VCV000018088" not in stdout and str(snv["pos_vcf"]) not in stdout
+    result = json.loads(stdout)
+    assert result["summary"]["matches"] == result["summary"]["unchanged"] == 0
+    assert result["clinvar_changes"]["germline_review"] == 1
+    assert not {"germline_label", "version_only"} & result["clinvar_changes"].keys()
+    assert result["findings"][0]["reason"] == "coordinate_lead" and result["summary"]["review"] == 1
+    assert result["normalization"]["literal_links"] == result["normalization"]["probe_overlaps"] == 1
+    assert result["audit_id"] in html.read_text(encoding="utf8")
+    path.write_text(header + row())
+    assert brief_cli.main(flags + ["--fail-on", "incomplete"]) == 1
+    assert json.loads(capsys.readouterr().out)["normalization"]["failures"] == {"assembly_required": 1}
+    assert brief_cli.main(flags + ["--assembly", "GRCh37"]) == 2
+    assert "assembly_mismatch_suspected" in capsys.readouterr().err
+    path.write_text(header + row("T,G") + row("CA") + row("<DEL>"))
+    assert brief_cli.main(flags + ["--assembly", "GRCh38", "--fail-on", "incomplete"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    stats = result["normalization"]
+    assert stats["no_delta_match"] == 1 and stats["negative_scope"] == "ref_unverified_genomewide"
+    assert stats["partial_records"] == 1 and stats["failures"] == {"uncovered_requires_fasta": 1, "symbolic_sv": 1}
+    assert result["summary"]["review"] == 1 and result["summary"]["unassessed_records"] == 3
+
+
+def test_version_only_is_a_deduplicated_lead_and_never_a_classification(pair, tmp_path, capsys):
+    import gzip
+    pytest.importorskip("pyarrow")
+    raw = gzip.decompress((pair[1] / "clinvar.xml.gz").read_bytes())
+    (pair[0] / "clinvar.xml.gz").write_bytes(gzip.compress(raw.replace(b'Version="62"', b'Version="61"', 1)))
+    folder = tmp_path / "sample"
+    pin = obs.build(*pair, "2026-12-12", folder)["release_id"]
+    paper = tmp_path / "study.md"
+    paper.write_text("VCV000018088.61\nVCV000018088\nVCV000018088.62\n")
+    argv = ["watch", str(paper), "--observatory", str(folder), "--allow-sample", "--expect", pin]
+    assert brief_cli.main(argv + ["--fail-on", "review"]) == 1
+    raw = capsys.readouterr().out
+    assert "VCV000018088" not in raw
+    audit = json.loads(raw)
+    assert audit["clinvar_changes"] == {"version_only": 1}
+    assert audit["summary"]["review"] == 2 and audit["summary"]["already_current"] == 1
+    assert audit["summary"]["unchanged"] == audit["summary"]["matches"] == 0
+    assert all(f["clinvar_changes"] == ["version_only"] for f in audit["findings"])
+    assert brief_cli.main(argv + ["--text"]) == 0
+    assert "version_only 1" in capsys.readouterr().out
+    from biomount import report_browser
+    assert report_browser._audit(audit) == audit["findings"]
+    assert "ClinVar projected differences · version_only" in report_browser._finding(audit["findings"][0])[2]
+    with pytest.raises(ValueError):
+        report_browser._audit(dict(audit, clinvar_changes={"version_only": 2}))
+    audit["findings"][0]["clinvar_changes"] = ["version_only", "germline_label"]
+    with pytest.raises(ValueError):
+        report_browser._audit(audit)
+
+
+def test_tumor_and_coverage_changes_never_imply_germline_reclassification():
+    from biomount.advisory_audit import _clinvar_changes
+    lead = {}
+    old = {"vcv": "VCV000000001.1", "version": 1, "classification": "Benign"}
+    new = dict(old, vcv="VCV000000001.2", version=2, somatic_clinical_impact="Tier I",
+               oncogenicity_classification="Oncogenic")
+    for before, after, expected in [(old, new, ["somatic_impact", "oncogenicity"]),
+                                    (None, new, ["current_only"]), (old, None, ["baseline_only"])]:
+        _clinvar_changes(lead, {"field": "clinvar.vcv", "before": before, "after": after})
+        assert lead["clinvar_changes"] == expected
+
+
+def test_observatory_snapshot_propagates_only_review(candidate, tmp_path, capsys):
+    from benchmarks.report_adversarial import hybrid
+    root = hybrid(tmp_path)
+    deps = ROOT / "examples/hybrid-discovery/dependencies.json"
+    flags = ["watch", "--snapshot", str(root), "--observatory", str(candidate), "--allow-sample",
+             "--expect", manifest(candidate)["release_id"], "--dependencies", str(deps)]
+    assert brief_cli.main(flags + ["--fail-on", "review"]) == 1
+    raw = capsys.readouterr().out
+    assert "VCV000018088" not in raw and "review-stars" not in raw
+    result = json.loads(raw)
+    assert result["summary"]["matches"] == result["summary"]["unchanged"] == 0
+    assert result["summary"]["review"] and result["summary"]["steps"] == 3
+    assert all(r["state"] == "review" for r in result["findings"])
+
+
+def test_observatory_project_freeze_is_offline(candidate, tmp_path, monkeypatch, capsys):
+    from biomount import fetch
+    for attr in ("data_dir", "cache_dir"):
+        monkeypatch.setattr(obs.CONFIG, attr, tmp_path / attr)
+    monkeypatch.setattr(fetch, "_http", lambda *_: pytest.fail("project attempted network access"))
+    project = tmp_path / "study.json"
+    project.write_text(json.dumps({"name": "private-study", "format": "biomount.project.v1",
+                                   "genes": ["APP"], "assembly": "GRCh38"}))
+    assert brief_cli.main(["watch", "--project", str(project), "--observatory", str(candidate),
+                           "--expect", manifest(candidate)["release_id"], "--allow-sample"]) == 0
+    raw = capsys.readouterr().out
+    assert "private-study" not in raw and json.loads(raw)["input_kind"] == "snapshot"
+
+
+def test_scanner_and_planner_digests_are_scoped(monkeypatch):
+    from biomount import execution
+    data = execution._installed()
+    monkeypatch.setattr(execution, "_installed", lambda: data)
+    def compute():
+        execution.watch_kernel.cache_clear()
+        return execution.watch_kernel()
+    try:
+        before = compute()
+        for name in ("sandbox.py", "report_browser.py", "data/zh.tsv", "data/visium.html"):
+            data[name] = "0"*64
+        assert before == compute()
+        data["data/assembly-probes.tsv"] = "1"*64
+        after = compute()
+        assert before.software_sha256 != after.software_sha256
+        assert before.rules_sha256 == after.rules_sha256
+        data["workflow.py"] = "2"*64
+        assert compute().rules_sha256 != before.rules_sha256
+    finally:
+        execution.watch_kernel.cache_clear()
+
+
+def test_current_notices_exclude_superseded_identifiers_and_deduplicate(tmp_path, pair, capsys):
+    pytest.importorskip("pyarrow")
+    for root, pmid in zip(pair, ("12345", "23456")):
+        with (root / "retractions.csv").open("a") as out:
+            out.write(f"999,10.1000/old,{pmid},Reinstatement,2019-03-01\n")
+    bundle = tmp_path / "weekly"
+    pin = obs.build(*pair, "2026-12-15", bundle)["release_id"]
+    paper = tmp_path / "draft.md"
+    flags = ["watch", str(paper), "--observatory", str(bundle), "--expect", pin, "--allow-sample"]
+    paper.write_text("PMID:12345\n")
+    assert brief_cli.main(flags) == 0
+    audit = json.loads(capsys.readouterr().out)
+    assert audit["summary"]["review"] == 1 and "literature_notices" not in audit
+    paper.write_text("PMID:12345 PMID:23456\ndoi:10.1000/old\ndoi:10.0000/demo0\n")
+    assert brief_cli.main(flags + ["--text"]) == 0
+    text = capsys.readouterr().out
+    assert "Correction 1 | Reinstatement 1" in text and "23456" not in text
+
+
+def test_undeclared_allele_projection_is_rejected(candidate):
+    doc = manifest(candidate)
+    info = doc["sources"]["clinvar"]
+    del info["allele_projection"]
+    reseal(candidate, doc)
+    with pytest.raises(ValueError, match="undeclared ClinVar"):
+        obs.verify(candidate)
+    info["reference_windows"] = True
+    reseal(candidate, doc)
+    with pytest.raises(ValueError, match="manifest fields"):
+        obs.verify(candidate)
+
+
+def test_sparse_assembly_conflict_probe_table():
+    import csv
+    import hashlib
+    from scripts.assembly_probes import SHA256
+    text = (ROOT / "biomount/data/assembly-probes.tsv").read_text(encoding="ascii")
+    assert hashlib.sha256(text.encode()).hexdigest() == SHA256
+    rows = list(csv.DictReader(text.splitlines(), delimiter="\t"))
+    assert len(rows) == len({(row["chrom"], int(row["pos"])) for row in rows}) == 250
+    assert all(row["GRCh37"] != row["GRCh38"] and {row["GRCh37"], row["GRCh38"]} <= set("ACGT")
+               for row in rows)

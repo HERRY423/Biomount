@@ -305,3 +305,96 @@ def test_replay_kernel_distinguishes_decisions_from_ui(tmp_path, monkeypatch):
     finally:
         execution.implementation.cache_clear()
         execution.claim_kernel.cache_clear()
+
+
+def test_graph_language_covers_validated_field_catalog(tmp_path):
+    from benchmarks.report_adversarial import hybrid
+    from biomount import claim_fields, claim_v3, report
+    checks = {
+        "clinvar.classification(VCV000018088, gene=APP) == Pathogenic",
+        "clinvar.submitters(VCV000018088, gene=APP) >= 1",
+        "clinvar.review_stars(VCV000018088, gene=APP) == 2",
+        f"gnomad.af(record={RECORD}, stratum=exome) <= 0.01",
+        f"gnomad.popmax(record={RECORD}) < 0.01",
+        f"gnomad.an(record={RECORD}, stratum=exome) >= 10000",
+        f"gnomad.ac(record={RECORD}, stratum=genome) < 10",
+        f"gnomad.faf95_popmax(record={RECORD}, stratum=exome) < 1e-4",
+        "gene.symbol(gene=CDK4) == CDK4", "mane.select(gene=APP) == ENST00000346798.8",
+        "constraint.LOEUF(gene=APP) < 1", "constraint.pLI(gene=APP) > 0.8",
+        "constraint.mis_z(gene=APP, transform=abs) >= 1.1",
+        "literature.retraction(pmid=1671712) == false", f"vep.consequence(record={RECORD}) == missense_variant",
+        f"{RNA}.q < 0.1", f"{RNA}.delta_log2_cpm > 1", f"{RNA}.log2fc < -2",
+        f"PP3(record={RECORD})", f"PS4(record={RECORD})",
+    }
+    checks.update(f'{name}(ENST00000346798, record={RECORD}) == "frozen text"' for name in claim_fields.TX)
+    for field, (_, _, keys) in claim_fields.TABLES.items():
+        column = {"rna.sensitivity": "tested", "spatial.expression": "moran_i",
+                  "spatial.regional_expression": "gene_umi", "spatial.registration": "registered_x"}.get(field, "q_value")
+        args = ", ".join(k + "=key" for k in keys)
+        checks.add(f"{field}(study=cells, {args}, column={column}) > 0")
+    graph = claim_dsl.compile_rules("claim catalog: " + ", ".join(sorted(checks)) + ".")
+    assert graph["format"] == claim_v3.FORMAT
+    terms = claims.predicates(graph)["catalog"]
+    required = (claims.VALID.keys() | claims.UNAVAILABLE.keys() | claim_fields.TABLES.keys()
+                | claim_fields.FREQUENCY_FIELDS | claim_fields.DIRECT)
+    assert {term["field"] for term in terms} == required == report.FIELD_LABELS.keys()
+    assert len(set(report._field_label(t) for t in terms)) == len(required)
+    assert all(t.get("predicate", {}).get("op") == "gt" for t in terms if t["field"] in claim_fields.TABLES)
+    base = hybrid(tmp_path)
+    rules = tmp_path / "catalog.json"
+    rules.write_text(json.dumps(graph))
+    compiler = report.ReportCompiler(rules, baseline=base, current=base)
+    draft = compiler.call({}, name="report_template")["structuredContent"]
+    assert len(draft["template"].splitlines()) == len(required)
+    assert all(report._field_label(term) in draft["template"] for term in terms)
+    # The presence of a template cannot make unavailable fields reportable.
+    assert compiler.call({"template": draft["template"]})["isError"]
+
+
+@pytest.mark.parametrize("source", [
+    "literature.retraction(1671712) == 0",
+    'literature.retraction(1671712) == "false"',
+    "literature.retraction(1671712, pmid=1) == true",
+    "literature.retraction(1, record=paper/2/record.json) == false",
+    f"gnomad.an(record={RECORD}, stratum=exome) > 1.5",
+    f"gnomad.ac(record={RECORD}, stratum=popmax) > 1",
+    f"gnomad.faf95_popmax(record={RECORD}, stratum=joint) > 0",
+    f"vep.hgvsp(record={RECORD}) == x",
+    f"vep.sift(ENST00000346798.8, record={RECORD}) == x",
+    "gene.symbol(gene=APP) >= APP",
+    "constraint.LOEUF(gene=APP, transform=abs) < 0.2",
+    "rna.differential(study=cells, column=q_value, feature_id=f01) < 0.05",
+    "rna.gsea(study=cells, column=pathway, pathway=abc, cell_type=Alpha) == abc",
+    "spatial.expression(study=cells, column=moran_i, feature_id=f01, unknown=x) > 0",
+])
+def test_graph_language_rejects_incoherent_selectors(source):
+    with pytest.raises(ValueError):
+        claim_dsl.compile_rules("claim rejected: " + source + ".")
+
+
+def test_graph_dsl_to_mcp_to_report_on_public_archive(tmp_path):
+    from benchmarks.report_adversarial import hybrid
+    from biomount import report
+
+    base = hybrid(tmp_path)
+    rules = tmp_path / "public.claim"
+    variant = "variant/GRCh38/21-25891784-C-T/annotation.json"
+    rules.write_text(f"""
+claim review: any(mane.select(gene=APP) == ENST00000346798.8,
+                  literature.retraction(1671712) == false).
+claim transcript: vep.sift(transcript=ENST00000346798, record={variant}) == "tolerated(0.05)".
+claim counted: gnomad.an(record={variant}, stratum=exome) >= 1000,
+               gnomad.ac(record={variant}, stratum=exome) >= 1.
+""")
+    compiler = report.ReportCompiler(rules, baseline=base, current=base)
+    draft = compiler.call({}, name="report_template")["structuredContent"]
+    proof, files = compiler.render(draft["template"])
+    text = files["report.txt"].decode()
+    assert "APP MANE Select transcript ENST00000346798.8" in text
+    assert "PMID:1671712 archived retraction flag False" in text
+    assert "SIFT prediction for ENST00000346798 tolerated(0.05)" in text
+    assert proof["rules_sha256"] == draft["rules_sha256"]
+    assert all(len(b["receipts"]["baseline"]) == 3 for b in proof["bindings"] if b["claim"] == "counted")
+    for fake in ("ENST00000346799", "ENST00000346798.8", "another transcript"):
+        with pytest.raises(report.Refusal):
+            compiler.render(draft["template"].replace("for ENST00000346798", "for " + fake))

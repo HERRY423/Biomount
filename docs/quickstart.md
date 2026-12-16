@@ -1,73 +1,129 @@
-# 用 bm 离线检查一次证据更新
+# Check a change in research evidence offline
 
-已有对照结果时，可用 `bm report build DIR --out review.html` 生成[单文件审阅页](report-browser.md)。检查论文及图表关联、固定本地标识符或接入 CI 时，见[四项产品能力的离线验收](product-pillars.md)。
+[Proof browser](report-browser.md) · [MCP client setup](../README.md#connect-an-mcp-client) · [中文手册](zh/manual.md#用公共变更公告检查私有研究)
 
-在仓库根目录用 Python 3.9 或更高版本运行下面这一条命令。使用本地 wheel 安装过的读者可以直接运行 `bm watch --demo --text` 或 `biomount watch --demo --text`。无需挂载、联网、编译 Rust 或准备私有数据。
+## Try the historical example
 
-```bash
+From the repository root with Python 3.9 or newer, run the following command. It uses only bundled public records and the standard library.
+
+```sh
 python -m biomount watch --demo --text
 ```
 
-预期看到 **3 个字段匹配、4 个字段未覆盖**。内置演示对照 NCBI ClinVar 的历史档案 `VCV000598618.1` 与 `.10`，评审星级从 1 升到 2，提交者从 1 增至 3，最后评估日期也变了。分类保持不变。第二条记录 `VCV000587514.5` 在这份小范围公告之外，无法判定它的四个字段。这些数字统计字段，不能解释为患者数、疾病风险或临床重分类。
+Expect **3 matches and 4 uncovered fields**. Between ClinVar records `VCV000598618.1` and `.10`, the review status rose from one star to two, the submitter count changed from one to three, and the last evaluation date changed. The classification stayed the same. The example covers none of the four fields for `VCV000587514.5`. These counts refer to fields. They say nothing about patient risk.
 
-去掉 `--text` 查看 JSON。加上 `--out exercise` 可在**新目录**中查看 `audit.json`、`findings.tsv`、`README.md` 和英文 `SUMMARY.txt`。命令每次检查一次，不会启动常驻服务。演示只验核随包的历史材料，不读用户的 VCF，不安装流，不代表官方签名或实时版本。
+For the [0.3.0 release](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0), download the universal Python wheel and `SHA256SUMS` and [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
 
-## 对照本地 VCF 或文稿
+```sh
+python -m pip install --no-index --no-deps ./biomount-0.3.0-py3-none-any.whl
+bm watch --demo --text --out exercise
+bm report build exercise --out review.html
+```
 
-先按[公告指南](advisories.md)将取得的公开包安装到本地，安装时必须验证可信签名或用独立取得的摘要固定版本。可用 `bm data advisory list` 检查安装记录。未安装时命令会停止，只有一个流时可省略 `--stream`，多个流需明确选择。检查会复核已安装的公告内容与登记摘要，如需锁定特定版本还可传入 `--revision FEED_ID --expect FEED_ID`。请保护本地登记目录。
+Open `review.html` locally. The audit directory contains `README.md`, `SUMMARY.txt`, `findings.tsv` and `audit.json`. Choose a new output path each time. The demo checks a pinned historical example once, reads no private VCF and installs no feed. It has no publisher signature. A separate [signed practice file](demo/README.md) lets you try local signature verification.
 
-```bash
+In 0.3.0, omit `--text` for JSON. Current sources show a summary in a terminal and write JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
+
+## Check your own VCF or manuscript
+
+**You need a trusted feed.** The 0.3.0 release includes no hosted weekly service. If you have no feed, try the [historical replay](#trace-a-change-to-a-figure) or the [four-source sample](#check-a-four-source-observatory-release) from a source checkout. Keep real inputs and outputs in controlled storage.
+
+### Install a local advisory
+
+Obtain a reviewed advisory directory and its feed ID independently. Set `FEED_ID` to the trusted digest. Use either an independent pin as below or a publisher receipt with your own [allowed signers](verified-handoff.md). Reading the digest from the incoming folder alone checks only internal consistency.
+
+```sh
+bm --mode offline data advisory install incoming/clinvar --stream clinvar --expect "$FEED_ID"
+bm data advisory list
 bm watch cohort.vcf.gz --assembly GRCh38 --stream clinvar --text
-bm watch cohort.vcf.gz --assembly GRCh38 --stream clinvar --out review --fail-on any
 bm watch manuscript.md --stream clinvar --out mentions
 ```
 
-- VCF 可用纯文本或 gzip。已有稳定标识时，优先检查 ID 和 INFO 中的显式标识。支持 VCV、`VariationID` 和 `VRS_ID` 等。只有 `##source=ClinVar` 声明的文件才将裸数字 ID 当作 VariationID。文稿按显式标识检查。不会从基因型或 rsID 推断关联。
-- 无稳定标识的行，传入 `--assembly GRCh37` 或 `--assembly GRCh38` 才会尝试用本地参考序列核对 REF、生成 VRS 2.0 等位基因标识。在 ClinVar 公告下，还会尝试用本地 `clinvar-variants` 索引取得唯一 VariationID。支持包含 hg38、b37、GRCh38.p14 等标识的参考路径，并核对组装、contig 和已知的染色体长度。组装冲突会中止，不会打开头部声明的路径。遇到 DRAGEN 仅声明本地 `/index` 路径时，使用 `--assembly` 至少要有两条不同的主染色体长度与所选组装一致，且其他已声明的主染色体长度不能冲突。重复的 `#CHROM` 会被拒绝。内置参考只覆盖极少数窗口。大部分位点需要先[安装本地参考序列与数据](../README.md)。
-- 多 ALT 逐个匹配，按行合并重复线索。跨缺失、符号等位基因、缺参考和参考不符分别记入 `normalization.failures`。整行无标识计入 `unassessed_records`，同一行仍有未解决的 ALT 计入 `partial_records`，两者都触发覆盖缺口检查。已得到标识但公告未覆盖记入 `uncovered`。本地缺 ClinVar 索引或缺少映射分别计入 `normalization.clinvar_index_missing` 和 `normalization.clinvar_unmapped`。记录数和每个标识对应的公告字段数可能不同。命中标识仅计入复核线索 `review`，不计入已核对基线值的 `matches`。
-- `--fail-on review` 可让复核线索触发退出码 1，`--fail-on incomplete` 用于拦截覆盖缺口，`--fail-on any` 同时检查匹配、复核和缺口。输入或验核失败返回 2。没有触发所选条件返回 0，不保证覆盖完整。
-- `--text` 只展示汇总。确需在本地定位 VCF 行号和相关公告时加 `--show-local-labels --out NEW_DIR`。报告与关联摘要可能透露研究兴趣，须留在受控环境。
+Select a specific installed revision with `--revision "$FEED_ID" --expect "$FEED_ID"`. For identifier-only review, supply the manuscript or a VCF with explicit identifiers. Provide `--assembly` only when you know the reference build.
 
-## 从源码安装并追到图表
+### Check a four-source Observatory release
 
-需要进一步查看哪张图受影响时，可在源码根目录用 Bash 运行下面的示例。
+**Development checkout.** Start in a separate virtual environment at the repository root. Installation can download dependencies. The demo itself runs offline and creates a new directory.
+
+```sh
+python -m pip install '.[columnar]'
+python examples/observatory/demo.py --work first-check
+```
+
+Open `first-check/panel.html` and `first-check/paper.html`. The first uses a single unannotated GRCh38 VCF row and two archived APP revisions. The second finds a synthetic correction present in both input tables. Each returns one lead for review. Neither needs a whole genome or a local ClinVar index. This unsigned sample cannot establish study coverage.
+
+For your own data, [check a full Parquet release](observatory-sources.md#check-an-offline-parquet-release). Obtain the release and its trust material separately. If the release includes a Sigstore bundle, supply your independently trusted root. For a digest-pinned directory without an embedded signature, use `--expect "$RELEASE_ID"`.
+
+```sh
+bm watch paper.md --observatory release --trusted-root trusted_root.json --text
+```
+
+The **current source checkout** also provides a local installer for a full, officially signed `observatory.zip`. This example needs Cosign 3, an independently trusted release ID and a Sigstore root. It reads an existing archive and makes no network requests. The default maximum age is 14 days. This command requires a compatible publisher archive and is unavailable in the 0.3.0 wheel.
+
+```sh
+bm --mode offline data feed sync incoming/observatory.zip \
+  --expect "$RELEASE_ID" --trusted-root trusted_root.json --out feed-store
+bm --mode offline watch cohort.vcf.gz --assembly GRCh38 \
+  --observatory feed-store --expect "$RELEASE_ID" --trusted-root trusted_root.json --text
+```
+
+Use the [rolling index](observatory-publishing.md#install-continuous-history-in-one-sync) to install multiple missing weeks in one command. The reader verifies each weekly manifest against its signature and checks the independent index digest.
+
+When the store contains continuous weekly releases, add `--since YYYY-MM` to inspect intervening changes within the last 12 observation months. The history must extend to the start of the requested month. Gaps stop the scan. Use the latest observation to review citation notices, including older notices when the release supplies a current event table. Check the original notice type before concluding that a paper was retracted. See [signed feed installation](observatory-publishing.md#install-a-signed-observation-with-the-development-cli).
+
+With the current checkout you can also supply a `.bib` or `.bib.gz` bibliography. For annotated VCFs, use intact INFO headers for VEP `CSQ` or SnpEff `ANN`. Identifiers in annotations can identify potential leads. A classification label alone cannot establish a variant identity.
+
+For independently pinned directories, list earlier observations oldest first as repeated `--prior DIR ID` pairs. Each must connect to the next by content and date. For a snapshot or a project, attach the same trusted observation. The optional dependency graph links findings to local steps for review.
+
+```sh
+bm watch paper.bib --observatory current --expect "$ID" --since 2026-12 --prior earlier "$EARLIER_ID" --text
+bm watch --snapshot frozen --dependencies graph.json --observatory current --expect "$ID" --text
+bm watch --project study.json --observatory current --expect "$ID" --html study.html --text
+bm watch --snapshot frozen --rules figure.claim --observatory current --expect "$ID" --text
+```
+
+### Interpret a result
+
+- A VCF can be plain or gzip-compressed. Watch checks explicit VCV, `VariationID` and `VRS_ID` values. A bare numeric ID is treated as a VariationID only with `##source=ClinVar`. No genotype or rsID association is inferred. Manuscripts use explicit identifiers. A reference to an event needs human review.
+- In 0.3.0, small variants without stable identifiers need local reference bases for VRS normalization. Bundled windows cover very few sites. A local `clinvar-variants` index can supply a unique VariationID. Assembly, contig and known chromosome lengths must agree. Watch never opens a path declared in a VCF header.
+- In current sources, a compatible Observatory release can supply single-base coordinates and verified local windows for small variants. These can identify leads without a whole reference genome. Check `uncovered_requires_fasta` when a window cannot resolve an allele. A `no_delta_match` result does not verify the genome-wide reference or prove unchanged status. See [how to interpret VCF coverage](observatory-sources.md#interpret-vcf-coverage).
+- Watch handles each ALT separately. In Observatory mode, `unassessed_records` includes rows with unresolved alternatives even if another ALT or annotation produced a lead. Check `normalization.failures` for reference mismatches, missing bases or unsupported alleles. To use a full local reference and mapping index explicitly, add `--local-reference --assembly GRCh38` for GRCh38 data. Inspect `clinvar_index_missing` and `clinvar_unmapped` when present.
+- `review` counts leads. `matches` requires a verified baseline value. An `uncovered` field or absent change cannot establish that the evidence stayed the same. Counts of fields may differ from counts of records.
+- `clinvar_changes` counts distinct public VCV observations per group. Repeated mentions of one revision count once. A revision can affect several groups. A label difference includes newly available or missing labels. Review status, tumor evidence and submitter counts can change independently. `version_only` means only the revision changed **within the projected fields**. Inspect the full source before interpreting a lead. No category certifies clinical reclassification or unchanged evidence.
+- Use `--show-local-labels --out NEW_DIR` only in a trusted location. A simultaneous `--html FILE` includes the same private details. Even a list of matched public identifiers can reveal research interests.
+
+For automation, select `--fail-on matches`, `review`, `incomplete` or `any`. A triggered condition returns 1. Invalid input or failed verification returns 2. Exit 0 means the selected check did not trigger. Inspect coverage independently.
+
+## Trace a change to a figure
+
+Use Bash from a source checkout with `examples/` and `benchmarks/`. Installing the source may download build tools. To stay offline, use the verified wheel instead of the `pip install .` step or substitute `python -m biomount.brief_cli` for `bm`.
 
 ```bash
 work=$(mktemp -d)
 python -m venv "$work/venv"
 . "$work/venv/bin/activate"
 python -m pip install .
-bm watch --demo --text
-```
-
-从源码安装时，pip 可能需要下载构建工具。完全离线的机器可用已检查的本地包，把安装命令换成 `python -m pip install --no-index --no-deps /path/to/biomount-*.whl`。未安装时可在源码目录用 `python -m biomount.brief_cli` 代替 `bm`。下方演示还需要仓库中的 `examples/` 和 `benchmarks/`。
-
-```bash
 python examples/public-drift/demo.py --work "$work/case"
 BIOMOUNT_DATA_DIR="$work/case/recipient/data" bm watch \
-  --stream clinvar-replay --name study --out "$work/report"
+  --stream clinvar-replay --name study --out "$work/report" --text
 cat "$work/report/README.md"
 ```
 
-演示从 50 组历史修订生成公告，在独立的临时目录中登记模拟研究。预期看到 **4 个字段匹配，关联 3 个结论、2 个步骤和 1 份产物**。其中只有一个字段触及已登记的研究依赖。打开 `$work/case/recipient/review/README.md` 可看带本地标签的同一案例，核对星级由 1 到 2 的变化如何影响图注。报告包含研究兴趣，请留在本地。
+The example builds a local feed from 50 historical revision pairs and registers a synthetic study separately. Expect **4 matching fields linked to 3 claims, 2 steps and 1 output**. Only one field touches a declared study dependency. Open `$work/case/recipient/review/README.md` to follow the review-star change to a figure caption. Keep study labels private.
 
-每次使用新的 `--out` 目录。接入真实项目时，先按[公告指南](advisories.md)验证和安装可信来源，再指定自己的流和研究名称。用 `--fail-on matches` 可以让已确认的匹配返回 1。缺少覆盖时请单独检查 `uncovered`、`unassessed_records` 和 `unresolved_dependencies`。
-
-周度数据可参阅[四源观测与增量求值](round4-infrastructure.md)。[G1–G6 一次重放](round4-generations.md)需要 OpenSSH，演示密钥只在本地临时生成。
-
-## 用同一研究完成一次交接
-
-要让两条预先声明的规则与图表共用同一份模拟私有基线，可运行下面的完整演练。它会新建独立目录，不改动上面的研究。
+Try two rules against the same baseline in a fresh directory.
 
 ```bash
 python examples/public-drift/demo.py --decisions --work "$work/decisions"
 ```
 
-查看输出中的 `decisions`。星级从 1 到 2，分层条件 `below-two` 失效，纳入条件 `at-least-one` 仍成立。第二次故意缺行，两者都变成未决。[独立接收与复验步骤](positioning-pilot.md)介绍两次事件与完整包的权限要求。
+The change from one star to two makes `below-two` false while `at-least-one` still holds. When the example removes a row, both decisions become undetermined.
 
-## 单独核验发布方的公开记录
+For a worked editorial example, see the [ClinVar Drift Digest rehearsal](../examples/clinvar-digest/README.md). It separates historical panel observations, unsupported records and a positive control. Its practice signatures demonstrate local integrity only.
 
-继续使用上一步生成的两个公开快照。下面检查“VCV000598618 的审核星级低于 2”这一条件。演示目录只有一对快照，真实研究请传入选定的完整目录路径。
+## Replay one rule on the public snapshots
+
+Continue in the same shell. The historical example has exactly one snapshot per side. For a real comparison, specify the two exact snapshot paths.
 
 ```bash
 cat >"$work/rules.json" <<'JSON'
@@ -88,29 +144,22 @@ bm claim --baseline "$work"/case/producer/frozen/[0-9a-f]* \
 cat "$work/result/claims.json"
 ```
 
-结果为 `now_false`。旧值 1 满足条件，新值 2 不满足。两次读取各有字段路径和回执摘要。这条规则只描述审核星级，不能据此判断致病性。
+Expect `now_false`. The old value 1 passes the threshold and the new value 2 fails it. Each read includes a field path and receipt digest. This rule addresses review status only. It cannot establish pathogenicity.
 
-## 其他入口
+## Other entry points
 
-| 要做的事 | 快捷命令 | 完整入口 |
+| Task | Short command | Full command |
 | --- | --- | --- |
-| 对照已安装的公告 | `bm watch --stream clinvar --name study` | `biomount audit advisories` |
-| 比较两个快照中的规则结果 | `bm claim --baseline OLD --current NEW --rules rules.json --out result` | `biomount impact evaluate` |
-| 核验冻结快照 | `bm data verify-snapshot DIR --expect SHA256` | `biomount verify` |
-| 通过标准输入输出提供快照 | `bm --mode offline serve --snapshot DIR` | `biomount --mode offline serve` |
-| 查看本地已安装的公告 | `bm data advisory list` | `biomount advisory list` |
+| Check a registered study | `bm watch --stream clinvar --name study` | `biomount audit advisories` |
+| Compare rule outcomes | `bm claim --baseline OLD --current NEW --rules rules.json --out result` | `biomount impact evaluate` |
+| Verify a frozen snapshot | `bm data verify-snapshot DIR --expect SHA256` | `biomount verify` |
+| Serve a snapshot over stdio | `bm --mode offline serve --snapshot DIR` | `biomount --mode offline serve` |
+| List installed advisories | `bm data advisory list` | `biomount advisory list` |
 
-将 `--mode` 或兼容选项 `--private` 放在命令前，例如 `bm --mode offline data check`。运行 `bm watch --help` 等命令可查看原入口的完整参数。只使用 `bm` 时显示帮助，启动 MCP 请用 `bm serve`。
+Put global options before the verb, as in `bm --mode offline data check`. Run `bm` for help or `bm serve` to start an MCP server.
 
-## 维护者检查发行包
+## Maintain the example
 
-内置演示取自[固定历史档案](../benchmarks/results/recheck-vcv-pairs.json)，依照 [NCBI ClinVar 数据使用说明](https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/)保留出处和版本号。压缩包内含来源说明及冻结快照的 MyGene.info 归属。可用 `python examples/public-drift/build_watch_demo.py --out rebuilt.zip` 从源码重建，先核对档案摘要，新建两份公开快照来构建公告，再独立冻结范围更大的本地对照。软件和环境变化会改变快照与公告 ID。发布者需复核来源与差异，再更新 `watch_demo.py` 中的两处固定摘要。
+The demo uses [pinned ClinVar records](../benchmarks/results/recheck-vcv-pairs.json) with provenance under [NCBI’s terms](https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/). The archive includes MyGene.info attribution. Run `python examples/public-drift/build_watch_demo.py --out rebuilt.zip` to rebuild. Software and environment changes can alter snapshot and feed IDs. Review the original digests and differences before updating the pins in `watch_demo.py`.
 
-[打包工作流](../.github/workflows/package.yml)先构建源码包，再从源码包构建 wheel。它在仓库外的新虚拟环境中离线安装 wheel，重跑上面的演示并核对摘要。为使用 SPDX 许可标识并保留 LICENSE 与 NOTICE，源码构建需要 setuptools 77.0.3 以上版本。安装 wheel 无需构建工具。可在本地使用预先安装的 `build` 和 `twine` 检查包。
-
-```bash
-python -m build
-python -m twine check --strict dist/*
-```
-
-推送、拉取请求和未填写发布版本的手动运行只做检查。正式发布前，维护者须在 GitHub 为 `pypi` 环境设置审批人与受保护的发布标签，并在 PyPI 为此仓库、`package.yml` 与 `pypi` 环境配置 [Trusted Publishing](https://docs.pypi.org/trusted-publishers/)。手动选择受保护的 `vX.Y.Z` 标签并填写相同的 `X.Y.Z`，检查通过后，发布任务使用短期身份上传本次构建的包。当前开发版不满足该发布条件。
+The [packaging workflow](../.github/workflows/package.yml) builds a wheel from a source distribution, installs it offline outside the repository and checks the demo. See the [distribution guide](distribution.md) for reproducible builds and channel-specific publication requirements.

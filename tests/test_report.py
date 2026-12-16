@@ -145,8 +145,16 @@ def test_workspace_service_is_opt_in_read_only(frozen, tmp_path, monkeypatch):
 
     def rpc(method, **kw):
         return server.handle(method, kw, [None], snapshot=active)
-    assert "tools" in rpc("initialize")["capabilities"]
-    tool, = rpc("tools/list")["tools"]
+    greeting = rpc("initialize")
+    assert "tools" in greeting["capabilities"]
+    tools = {t["name"]: t for t in rpc("tools/list")["tools"]}
+    assert set(tools) == {"verify_report", "list_claims", "report_template", "evaluate_claims", "draft_claim"}
+    with pytest.raises(server.RpcError):
+        rpc("tools/call", name="watch_check")
+    assert all(t["annotations"] == {"readOnlyHint": True, "openWorldHint": False} and
+               not t["inputSchema"]["additionalProperties"] and t["name"] in greeting["instructions"]
+               for t in tools.values())
+    tool = tools["verify_report"]
     assert tool["name"] == "verify_report" and tool["annotations"]["readOnlyHint"]
     assert tool["inputSchema"]["properties"]["anchored"]["default"] is True
     assert rpc("tools/call", name="verify_report", arguments={"template": TEXT})["isError"]
@@ -154,6 +162,21 @@ def test_workspace_service_is_opt_in_read_only(frozen, tmp_path, monkeypatch):
     result = rpc("tools/call", name="verify_report", arguments={"template": template})
     assert result["structuredContent"]["scope"] == "machine_grounded_fields"
     assert result["structuredContent"]["report_id"] == compiler(frozen).render(template)[0]["report_id"]
+    page = rpc("tools/call", name="list_claims")["structuredContent"]
+    assert page["total_premises"] == 2
+    assert [(r["id"], r["premise"], r["label"]) for r in page["claims"]] == [
+        (KEY, 1, "review stars"), (KEY, 2, "exome allele frequency")]
+    assert str(directory) not in str(page) and "nextCursor" not in page
+    for layout in ("current", "sentences"):
+        draft = rpc("tools/call", name="report_template", arguments={"layout": layout})["structuredContent"]
+        assert draft["rules_sha256"] == page["rules_sha256"] and "report_id" not in draft
+        assert all(r["current"] in draft["template"] for r in page["claims"])
+        verified = rpc("tools/call", name="verify_report", arguments={"template": draft["template"]})
+        assert verified["structuredContent"]["evaluation_id"] == result["structuredContent"]["evaluation_id"]
+    for tool_name in ("list_claims", "report_template"):
+        for args in ({"rules": str(RULES)}, {"claim": KEY}, {"layout": "legacy"}, {"cursor": False},
+                     {"out": str(tmp_path / "write")}, None, []):
+            assert rpc("tools/call", name=tool_name, arguments=args)["isError"]
     assert rpc("tools/call", name="verify_report", arguments={"template": template, "anchored": False})["isError"]
     for extra in ("rules", "out", "shell", "snapshot", "key"):
         request = {"template": TEXT, extra: str(tmp_path / "write")}

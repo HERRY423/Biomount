@@ -2,8 +2,9 @@
 
 import argparse
 from collections import defaultdict
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import date
+from functools import partial
 import hashlib
 from itertools import zip_longest
 import json
@@ -49,13 +50,13 @@ def _coverage(source, scope, rows):
     _check(type(rows) is int and rows >= minimum, f"{source} below {scope} coverage floor ({minimum})")
 
 
-def _load(db, side, source, directory, scope):
+def _load(db, side, source, directory, scope, *, legacy_clinvar=False):
     path = directory / INPUTS[source]
     _regular(path)
     stamp = local._stamp(path)
     checksum = local._hash(path).removeprefix("sha256:")
     db.execute(f"CREATE TABLE {side} (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID")
-    records = observatory_sources.iter_records(source, path)
+    records = observatory_sources.iter_records(source, path, legacy_clinvar=legacy_clinvar)
     try:
         cursor = db.executemany(f"INSERT INTO {side} VALUES (?, ?)", ((k, _compact(v)) for k, v in records))
     except sqlite3.IntegrityError as exc:
@@ -87,30 +88,40 @@ def inspect_inputs(directory, scope="full"):
     return result
 
 
-def _changes(db, source, counts):
+def _changes(db, source, counts, current_events=True):
     left = db.execute("SELECT k,v FROM baseline ORDER BY k")
     right = db.execute("SELECT k,v FROM current ORDER BY k")
-    yield from _diff_rows(left, right, source, counts)
+    yield from _diff_rows(left, right, source, counts, current_events)
 
 
-def _diff_rows(left, right, source, counts):
+def _diff_rows(left, right, source, counts, current_events=True):
     for old, new in _pairs(left, right):
         if old == new:
-            counts["unchanged"] += 1
-            continue
-        change = "current_only" if not old else "baseline_only" if not new else "changed"
+            # A notice can remain relevant for years. Preserve it without
+            # inventing a change or interpreting corrections as retractions.
+            if source != "retractions" or not current_events:
+                counts["unchanged"] += 1
+                continue
+            change = "unchanged"
+        else:
+            change = "current_only" if not old else "baseline_only" if not new else "changed"
         counts[change] += 1
         yield {"source": source, "key": (old or new)[0], "change": change,
                "before": old and old[1], "after": new and new[1]}
 
 
 @contextmanager
-def _comparison(source, baseline, current, scope):
+def _comparison(source, baseline, current, scope, *, current_events=True, reference_windows=False,
+                legacy_clinvar=False):
     with _index() as db:
-        info = {"baseline": _load(db, "baseline", source, baseline, scope),
-                "current": _load(db, "current", source, current, scope),
+        info = {"baseline": _load(db, "baseline", source, baseline, scope, legacy_clinvar=legacy_clinvar),
+                "current": _load(db, "current", source, current, scope, legacy_clinvar=legacy_clinvar),
                 "counts": dict.fromkeys(KINDS, 0)}
-        yield info, _changes(db, source, info["counts"])
+        rows = _changes(db, source, info["counts"], current_events)
+        if source == "clinvar" and reference_windows:
+            info["reference_windows"] = True
+            rows = observatory_sources.with_reference_windows(rows)
+        yield info, rows
 
 
 def _batches(rows):
@@ -137,8 +148,9 @@ def _write_objects(directory, rows):
         yield obj
 
 
-def build(baseline, current, observed, out, scope="sample"):
-    return _build(baseline, current, observed, out, scope, _comparison)
+def build(baseline, current, observed, out, scope="sample", *, reference_windows=False):
+    return _build(baseline, current, observed, out, scope,
+                  partial(_comparison, reference_windows=reference_windows))
 
 
 def _build(baseline, current, observed, out, scope, comparison):
@@ -158,6 +170,10 @@ def _build(baseline, current, observed, out, scope, comparison):
         objects.mkdir(parents=True, mode=0o700)
         for source in INPUTS:
             with comparison(source, baseline, current, scope) as (info, rows):
+                if source == "clinvar":
+                    info["allele_projection"] = True
+                if source == "retractions":
+                    info["current_events"] = True
                 info["objects"] = list(_write_objects(objects, rows))
                 manifest["sources"][source] = info
         manifest["release_id"] = digest(manifest)
@@ -197,7 +213,15 @@ def _manifest(root, expect, require_full):
     _keys(manifest["sources"], INPUTS)
     names = set()
     for source, info in manifest["sources"].items():
-        _keys(info, ("baseline", "current", "counts", "objects"))
+        _check(isinstance(info, dict), "invalid observatory manifest fields")
+        expected = {"baseline", "current", "counts", "objects"}
+        if source == "clinvar" and info.get("allele_projection") is True:
+            expected.add("allele_projection")
+        if source == "retractions" and info.get("current_events") is True:
+            expected.add("current_events")
+        if "allele_projection" in expected and info.get("reference_windows") is True:
+            expected.add("reference_windows")
+        _keys(info, expected)
         for side in ("baseline", "current"):
             _file_meta(info[side])
             _coverage(source, manifest["scope"], info[side]["rows"])
@@ -220,7 +244,8 @@ def _manifest(root, expect, require_full):
             _check(name not in names and obj["bytes"] <= MAX_SIZE and obj["rows"] <= MAX_ROWS,
                    "duplicate or oversized shard")
             names.add(name)
-        _check(sum(o["rows"] for o in info["objects"]) == sum(counts.values()) - counts["unchanged"],
+        omitted = 0 if info.get("current_events") else counts["unchanged"]
+        _check(sum(o["rows"] for o in info["objects"]) == sum(counts.values()) - omitted,
                "shard count does not match manifest")
     directory = root / "objects"
     if names or directory.exists() or directory.is_symlink():
@@ -244,26 +269,80 @@ def _read_object(path, obj):
         yield from batch.to_pylist()
 
 
-def _verified_rows(root, source, info, *, decode=False):
+@contextmanager
+def _window_evidence(scope):
+    """Check all shards and releases against one sequence per RefGet digest."""
+    with ExitStack() as stack:
+        db = None
+
+        def observe(site):
+            nonlocal db
+            window = site.get("window")
+            if not window:
+                _check(scope != "full", "missing RefGet window in full ClinVar projection")
+                return
+            if db is None:
+                from .watch_vcf import assembly_probes
+
+                db = stack.enter_context(_index())
+                db.execute("CREATE TABLE evidence(refget TEXT, start INTEGER, bases TEXT, "
+                           "PRIMARY KEY(refget,start,bases)) WITHOUT ROWID")
+                for assembly in ("GRCh37", "GRCh38"):
+                    for chrom, probes in assembly_probes(assembly).items():
+                        refget = observatory_sources.CONTIGS[assembly, chrom].refget
+                        db.executemany("INSERT INTO evidence VALUES (?,?,?)",
+                                       ((refget, pos - 1, base) for pos, base in probes))
+            refget = observatory_sources._primary(site).refget
+            db.execute("INSERT OR IGNORE INTO evidence VALUES (?,?,?)", (refget, window["start"], window["bases"]))
+
+        yield observe
+        if db is None:
+            return
+        # In start order the window reaching furthest right covers every
+        # previously seen base that can overlap the next observation.
+        active, lo, prior = None, 0, ""
+        for refget, start, bases in db.execute("SELECT * FROM evidence ORDER BY refget,start"):
+            offset = start - lo
+            if refget == active and offset < len(prior):
+                overlap = min(len(bases), len(prior) - offset)
+                _check(prior[offset:offset + overlap] == bases[:overlap], "conflicting ClinVar reference windows")
+                if overlap == len(bases):
+                    continue
+            active, lo, prior = refget, start, bases
+
+
+def _verified_rows(root, source, info, *, decode=False, observe=None):
     previous = ""
     counts = dict.fromkeys(KINDS, 0)
     for obj in info["objects"]:
         for row in _read_object(root / "objects" / (obj["sha256"] + ".parquet"), obj):
             key, a, b = row["key"], row["before"], row["after"]
-            _check(row["source"] == source and key and key > previous and a != b, "invalid or unordered observation")
+            _check(row["source"] == source and key and key > previous and
+                   (a != b or (info.get("current_events") and a is not None)), "invalid or unordered observation")
             previous = key
             kind = "current_only" if a is None else "baseline_only" if b is None else "changed"
+            if a == b:
+                kind = "unchanged"
             _check(kind == row["change"], "wrong change type")
             for side, raw in (("before", a), ("after", b)):
                 if raw is not None:
                     fields = json.loads(raw)
                     _check(isinstance(fields, dict) and raw == _compact(fields), "noncanonical observation")
                     observatory_sources.validate_record(source, key, fields)
+                    if source == "clinvar":
+                        _check(info.get("allele_projection") or "allele_id" not in fields,
+                               "undeclared ClinVar allele projection")
+                        for site in fields.get("coordinates", ()):
+                            if not info.get("reference_windows"):
+                                _check("window" not in site, "undeclared ClinVar reference windows")
+                            elif observe:
+                                observe(site)
                     if decode:
                         row[side] = fields
             counts[kind] += 1
             yield row
-    counts["unchanged"] = info["counts"]["unchanged"]
+    if not info.get("current_events"):
+        counts["unchanged"] = info["counts"]["unchanged"]
     _check(counts == info["counts"], "delta counts do not match Parquet")
 
 
@@ -274,7 +353,16 @@ def _aliases(row):
     for item in (row["before"], row["after"]):
         if item is None:
             continue
-        if source == "hgnc":
+        if source == "clinvar":
+            if item.get("allele_id"):
+                yield "ALLELEID:" + str(item["allele_id"])
+            for hgvs in item.get("hgvs", ()):
+                if hgvs.startswith("NC_"):
+                    yield "CLNHGVS:" + hgvs
+            for coordinate in item.get("coordinates", ()):
+                if "window" in coordinate:
+                    yield coordinate["window"]["vrs_id"]
+        elif source == "hgnc":
             gene = item["ensembl_gene_id"]
             if gene and gene.startswith("ENSG"):
                 yield gene.partition(".")[0]
@@ -294,14 +382,35 @@ def _aliases(row):
 
 
 class _Leads:
-    """A disposable index of verified public deltas. No private identifiers go into it."""
+    """One stored copy of each verified public record, separate from its aliases."""
 
     def __init__(self, db, info):
         self.db, self.info = db, info
+        db.execute("CREATE TABLE records(id INTEGER PRIMARY KEY, source TEXT, record TEXT, kind TEXT, "
+                   "old TEXT, new TEXT, observed TEXT, release TEXT)")
+        db.execute("CREATE TABLE leads(alias TEXT, id INTEGER, PRIMARY KEY(alias,id)) WITHOUT ROWID")
+        db.execute("CREATE TABLE sites(assembly TEXT, chrom TEXT, pos INTEGER, id INTEGER, coord TEXT)")
+        db.execute("CREATE TABLE gaps(assembly TEXT, chrom TEXT, start INTEGER, end INTEGER)")
+        db.execute("CREATE INDEX by_site ON sites(assembly,chrom,pos)")
+
+    def add(self, row, manifest):
+        entry = (row["source"], row["key"], row["change"], _compact(row["before"]), _compact(row["after"]),
+                 manifest["observed"], manifest["release_id"])
+        rid = self.db.execute("INSERT INTO records VALUES (NULL,?,?,?,?,?,?,?)", entry).lastrowid
+        self.db.executemany("INSERT INTO leads VALUES (?,?)", ((k, rid) for k in set(_aliases(row))))
+        if row["source"] != "clinvar":
+            return
+        for side in (row["before"], row["after"]):
+            if not side:
+                continue
+            self.db.executemany("INSERT INTO sites VALUES (?,?,?,?,?)", (
+                (v["assembly"], v["chrom"], v["pos_vcf"], rid, _compact(v)) for v in side.get("coordinates", ())))
+            self.db.executemany("INSERT INTO gaps VALUES (?,?,?,?)", (
+                (v["assembly"], v["chrom"], v["start"], v["end"]) for v in side.get("requires_full_fasta", ())))
 
     def vcv_ids(self, limit=65536):
         """Exact negatives for numeric ClinVar VCFs. Never use a truncated set."""
-        query = "SELECT alias FROM leads WHERE alias >= 'VCV' AND alias < 'VCW' LIMIT ?"
+        query = "SELECT DISTINCT alias FROM leads WHERE alias >= 'VCV' AND alias < 'VCW' LIMIT ?"
         ids = set()
         for i, (key,) in enumerate(self.db.execute(query, (limit + 1,))):
             if i == limit:
@@ -310,26 +419,71 @@ class _Leads:
         return ids
 
     def get(self, key, default=()):
-        if key.startswith("ga4gh:"):
-            return default
-        query = "SELECT source, record, kind, old, new FROM leads WHERE alias=? ORDER BY source, record"
+        query = "SELECT source,record,kind,old,new,observed,release FROM records "
+        if key.startswith("@site/"):
+            query += "WHERE id=?"
+            key = key[6:]
+        else:
+            query += "JOIN leads USING(id) WHERE alias=? ORDER BY observed,source,record"
         return [self._lead(*r) for r in self.db.execute(query, (key,))]
 
-    def _lead(self, source, record, kind, old, new):
+    def _lead(self, source, record, kind, old, new, observed, release):
         before, after = json.loads(old), json.loads(new)
         field = {"clinvar": "clinvar.vcv", "mane": "mane.transcript", "hgnc": "gene.record",
                  "retractions": "literature.event"}[source]
-        token = digest([self.info["release_id"], source, record])
+        token = digest([release, source, record])
         old_id, new_id = (item.get("vcv") if item else None for item in (before, after))
-        return {"field": field, "keys": [record], "scope": {"stratum": kind},
+        return {"field": field, "keys": [record], "observed": observed, "scope": {"stratum": kind},
                 "before": before, "after": after, "severity": "review",
                 "versions": {"from": {"release": old_id or "baseline"},
                              "to": {"release": new_id or "current"}}}, token
 
 
+def history_start(observed, since):
+    """Return the first day of one of the twelve months ending with this observation."""
+    try:
+        start = date.fromisoformat(since + "-01")
+    except (TypeError, ValueError):
+        raise ValueError("expected --since YYYY-MM") from None
+    last = date.fromisoformat(observed)
+    months = (last.year - start.year) * 12 + last.month - start.month
+    _check(start.isoformat()[:7] == since and 0 <= months < 12, "--since must be within the last 12 observation months")
+    return start
+
+
+def _continuity(older, newer, *, weekly=True):
+    delta = date.fromisoformat(newer["observed"]) - date.fromisoformat(older["observed"])
+    _check(delta.days > 0 and older["scope"] == newer["scope"],
+           "previous observation must be earlier and have the same scope")
+    _check(not weekly or delta.days <= 7, "missing weekly observation")
+    for source in INPUTS:
+        _check(older["sources"][source]["current"] == newer["sources"][source]["baseline"],
+               f"{source} does not continue the previous observation")
+
+
+def _history(root, manifest, since, prior, trusted_root, require_full):
+    """Walk backwards until a verified observation brackets the requested start."""
+    yield root, manifest
+    if since is None:
+        _check(not prior, "--prior requires --since")
+        return
+    start = history_start(manifest["observed"], since)
+    last = date.fromisoformat(manifest["observed"])
+    for n, (path, pin) in enumerate(reversed(prior)):
+        if last <= start:
+            break
+        _check(n < 64 and isinstance(pin, str) and SHA.fullmatch(pin), "invalid prior pin or excessive history")
+        older, _ = _open_release(Path(path), pin, require_full, trusted_root)
+        _continuity(older, manifest)
+        last, manifest = date.fromisoformat(older["observed"]), older
+        yield Path(path), older
+    _check(last <= start, "insufficient verified history for --since")
+
+
 @contextmanager
 def watch_index(root, *, expect=None, require_full=True, trusted_root=None, sigstore_bundle=None,
-                signature=None, identity=None, allowed_signers=None, max_age_days=None):
+                signature=None, identity=None, allowed_signers=None, max_age_days=None,
+                since=None, prior=()):
     """Authenticate before decoding Parquet. Verify every shard before scanning a private input."""
     from . import claim_signing
     from datetime import datetime, timezone
@@ -348,14 +502,28 @@ def watch_index(root, *, expect=None, require_full=True, trusted_root=None, sigs
         age = datetime.now(timezone.utc).date() - date.fromisoformat(info["observed"])
         _check(0 <= age.days <= max_age_days, "stale or future observatory release")
     info["pinned"] = expect is not None
+    info["current_events"] = manifest["sources"]["retractions"].get("current_events", False)
+    releases = list(_history(root, manifest, since, prior, trusted_root, require_full))
+    covered = [m["sources"]["clinvar"] for _, m in releases
+               if m is manifest or m["observed"] >= since + "-01"]
+    for field in ("allele_projection", "reference_windows"):
+        info[field] = all(index.get(field, False) for index in covered)
+    if since:
+        info.update(since=since, release_ids=[m["release_id"] for _, m in reversed(releases)],
+                    earliest_observation=releases[-1][1]["observed"])
     with _index() as db:
-        db.execute("CREATE TABLE leads(alias TEXT, source TEXT, record TEXT, kind TEXT, old TEXT, new TEXT, "
-                   "PRIMARY KEY(alias,source,record)) WITHOUT ROWID")
-        for source, index in manifest["sources"].items():
-            for row in _verified_rows(root, source, index, decode=True):
-                entry = source, row["key"], row["change"], _compact(row["before"]), _compact(row["after"])
-                db.executemany("INSERT INTO leads VALUES (?,?,?,?,?,?)", ((k, *entry) for k in set(_aliases(row))))
-        yield _Leads(db, info)
+        leads = _Leads(db, info)
+        with _window_evidence(manifest["scope"]) as observe:
+            for path, release in reversed(releases):
+                for source, index in release["sources"].items():
+                    # Only the head supplies current notices. Retain each intervening
+                    # molecular change, including changes that were later reversed.
+                    include = release is manifest or (
+                        since and source != "retractions" and release["observed"] >= since + "-01")
+                    for row in _verified_rows(path, source, index, decode=True, observe=observe):
+                        if include:
+                            leads.add(row, release)
+        yield leads
 
 
 def _dependencies(path):
@@ -386,39 +554,66 @@ def _open_release(root, expect, require_full, trusted_root, sigstore_bundle=None
     return manifest, result
 
 
+def verify_series(chain, trusted_root):
+    """Authenticate and decode each pinned week once, sharing the cross-week window check."""
+    _check(trusted_root, "expected an independent Sigstore root")
+    previous = result = None
+    with _window_evidence("full") as observe:
+        # The caller can acquire the next ZIP between offline verification steps.
+        for root, pin, observed in chain:
+            with policy.mount("offline"):
+                manifest, result = _open_release(root, pin, True, trusted_root)
+                _check(manifest["observed"] == observed, "observation date differs from the rolling index")
+                if previous is not None:
+                    _continuity(previous, manifest)
+                    result["previous_release_id"] = previous["release_id"]
+                for source, info in manifest["sources"].items():
+                    for _ in _verified_rows(root, source, info, observe=observe):
+                        pass
+                previous = manifest
+    _check(result, "empty observatory history")
+    result.update(replayed=False, counts={s: i["counts"] for s, i in previous["sources"].items()})
+    return result
+
+
 def verify(root, *, expect=None, require_full=False, sigstore_bundle=None, trusted_root=None,
-           baseline=None, current=None, rules=None, previous=None, previous_id=None):
+           baseline=None, current=None, rules=None, previous=None, previous_id=None, reference_windows=False,
+           weekly=False):
     _check(bool(baseline) == bool(current), "replay requires both --baseline and --current")
     _check(not previous_id or previous, "--previous-id requires --previous")
     manifest, result = _open_release(root, expect, require_full, trusted_root, sigstore_bundle)
+    _check(not reference_windows or manifest["sources"]["clinvar"].get("reference_windows"),
+           "expected a release built with --reference-windows")
     if previous:
         prior, _ = _open_release(previous, previous_id, require_full, trusted_root)
-        _check(prior["scope"] == manifest["scope"] and prior["observed"] < manifest["observed"],
-               "previous observation must be earlier and have the same scope")
-        for source, info in prior["sources"].items():
-            _check(info["current"] == manifest["sources"][source]["baseline"],
-                   f"{source} does not continue the previous observation")
-            for _ in _verified_rows(previous, source, info):
-                pass
+        _continuity(prior, manifest, weekly=weekly)
         result["previous_release_id"] = prior["release_id"]
     total, watched = _dependencies(rules) if rules else (0, {})
     matches = set()
 
     def checked_rows(source, info):
-        for row in _verified_rows(root, source, info):
+        for row in _verified_rows(root, source, info, observe=observe):
             if source == "clinvar" and row["key"] in watched:
                 matches.update(watched[row["key"]])
             yield row
 
-    for source, info in manifest["sources"].items():
-        rows = checked_rows(source, info)
-        if baseline:
-            with _comparison(source, baseline, current, manifest["scope"]) as (replay, expected):
-                _check(all(a == b for a, b in zip_longest(rows, expected)) and
-                       all(replay[k] == info[k] for k in replay), f"{source} differs from input replay")
-        else:
-            for _ in rows:
-                pass
+    with _window_evidence(manifest["scope"]) as observe:
+        if previous:
+            for source, info in prior["sources"].items():
+                for _ in _verified_rows(previous, source, info, observe=observe):
+                    pass
+        for source, info in manifest["sources"].items():
+            rows = checked_rows(source, info)
+            if baseline:
+                with _comparison(source, baseline, current, manifest["scope"],
+                                 legacy_clinvar=source == "clinvar" and not info.get("allele_projection"),
+                                 current_events=info.get("current_events", False),
+                                 reference_windows=info.get("reference_windows", False)) as (replay, expected):
+                    _check(all(a == b for a, b in zip_longest(rows, expected)) and
+                           all(replay[k] == info[k] for k in replay), f"{source} differs from input replay")
+            else:
+                for _ in rows:
+                    pass
     if rules:
         result["local_review"] = {"rules": total, "watched_vcvs": len(watched),
                                   "candidate_rule_ordinals": sorted(matches)}
@@ -445,6 +640,8 @@ def command(argv):
     feed_signature.options(check)
     check.set_defaults(func=verify)
     for cmd in (make, check):
+        cmd.add_argument("--reference-windows", action="store_true",
+                         help="build or require bounded ClinVar windows from verified local RefGet bases")
         cmd.add_argument("--baseline", required=cmd is make, type=Path)
         cmd.add_argument("--current", required=cmd is make, type=Path)
     args = vars(parser.parse_args(argv))

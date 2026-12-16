@@ -85,16 +85,39 @@ def test_source_layers_have_unique_modules_and_isolated_imports():
             assert (f"{name}/{item.name}" if item.name == "__init__.py" else item.name) in catalog
     code = """
 import sys
+from importlib import import_module
+from importlib.util import find_spec
+from pathlib import Path
+import biomount
 from biomount.brief_cli import main
+assert "experimental" not in {Path(folder).name for folder in biomount.__path__}
+assert all(find_spec("biomount." + name) is None for name in biomount._LEGACY_EXPERIMENTS)
 assert main(["watch", "--demo"]) == 0
 assert not any(m.startswith("biomount.experimental") for m in sys.modules)
 assert all("biomount." + m not in sys.modules for m in (
     "action_cache", "adjudication", "badges", "writeback", "contribution", "fragility",
     "temporal", "sandbox", "backing", "domain_evidence", "omics", "omics_graph", "omics_rna"))
+from biomount import adjudication as first_request
+assert "biomount.experimental.omics" not in sys.modules
+assert biomount.experimental.omics.__name__ == "biomount.experimental.omics"
 from biomount.experimental import adjudication, omics
 from biomount.experimental.adjudication import command
 from biomount import adjudication as legacy
-assert legacy is adjudication and legacy.command is command
+assert first_request is legacy is adjudication and legacy.command is command
+assert adjudication.__name__ == "biomount.experimental.adjudication"
+for name in biomount.experimental.__all__:
+    module = import_module("biomount.experimental." + name)
+    assert module is getattr(biomount, name)
+    if name in biomount._LEGACY_EXPERIMENTS:
+        assert module.__name__ == "biomount.experimental." + name
+        assert find_spec("biomount." + name) is None
+from biomount.experimental.local.rna import _fields
+from biomount.local.rna import _fields as core_fields
+assert _fields is core_fields
+for name in ("arrays", "projections", "rna", "rna_objects"):
+    assert import_module("biomount.experimental.local." + name) is import_module("biomount.local." + name)
+assert find_spec("biomount.experimental.local.tenx") is None
+assert biomount.fragility.Snapshot is biomount.snapshots.Snapshot
 assert omics.__file__.replace(chr(92), "/").endswith("/experimental/omics.py")
 """
     subprocess.run([sys.executable, "-c", code], check=True, cwd=root.parent, capture_output=True, timeout=30)

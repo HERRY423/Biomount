@@ -1,16 +1,16 @@
-# 把研究条件写成可复核的规则
+# Write a claim you can replay
 
-`bm claim compile` 把本地文本编译为 [`biomount.claim.v2` 规则](claims.md)。规则只比较冻结证据中的值。它不会自行下载数据、执行表达式中的代码、推断疾病或作出临床分级。
+`bm claim compile` turns a local UTF-8 text file into [v2 rules (Chinese)](claims.md) or a [v3 claim graph](claims-v3.md). The evaluator compares values from frozen evidence. The language cannot download data, execute arbitrary code, infer a disease or assign a clinical classification.
 
-## 从一个可重放的反例开始
+## Start with a counterexample
 
-安装当前项目后，在仓库根目录运行。示例不联网，数据来自已归档的公开修订。
+Install the current project and run these Bash commands from the repository root. The example uses archived public revisions and works offline. You can replace `bm` with `python -m biomount.brief_cli`.
 
 ~~~bash
 work=$(mktemp -d)
 python examples/public-drift/claims.py --work "$work/case"
 cat > "$work/review.claim" <<'RULES'
-# 检查同一条记录的分类和审核星级分组
+# Check the classification and review threshold for the same record.
 claim below_two:
   clinvar.classification(VCV000598618, gene=BRAF) in {Uncertain_significance},
   clinvar.review_stars(VCV000598618, gene=BRAF) < 2.
@@ -22,20 +22,27 @@ bm claim --baseline "$work"/case/frozen/[0-9a-f]* \
 cat "$work/proof/review.tsv"
 ~~~
 
-该记录的分类仍为 `VUS`，审核星级从 1 变为 2。第一项仍通过，第二项不再满足“低于两星”，合取从真变假。这里的反例针对写下的条件，星级增加本身没有说明疾病风险发生了变化。
+Look for `now_false` in `review.tsv`. The classification remains a variant of uncertain significance (`VUS`). The review rating rises from one star to two. The first condition still holds, but the second fails, so their conjunction changes from true to false. This counterexample disproves the stated condition. A higher review rating alone says nothing about a change in disease risk.
 
-在 `claims.json` 中，`claims[0].proof_tree` 是这条合取的证明树。第二个子节点标记为 `counterexample`，其 RFC 6901 指针 `/claims/0/premises/1` 定位到前提。沿 `baseline.receipt` 和 `current.receipt` 可分别找到两份读集中的记录、位置和交付摘要。缺失、身份不一致或不可比的节点标为 `unresolved`，此时整条规则为 `undetermined`，不会签发该规则的完整引用。
+Open `claims.json` in the proof directory to trace the result.
 
-编译结果也适用于 `bm exp incremental` 和 `biomount impact register --rules`。复核时保留文本、编译结果、两份快照和证明目录。用 `bm claim` 的 `--verify` 与独立保存的 `--expect` 重放。编译器只写入新文件。文本和编译结果都可能包含原始研究标识，即使后续求值报告已脱敏也应妥善保护。
+1. Find the conjunction in `claims[0].proof_tree`. The second child's `result` is `counterexample`.
+2. Follow the RFC 6901 JSON Pointer in its `ref` field, `/claims/0/premises/1`, to the failed premise.
+3. Use `baseline.receipt` and `current.receipt` to find the record, field location and digest of the delivered content in `baseline.reads.json` and `current.reads.json`.
 
-## 语法与标识
+A missing observation, an identity mismatch or an incomparable measurement leaves a node `unresolved`. The claim then receives the status `undetermined` and no complete citation.
 
-- 每条规则以 `claim 标识:` 开始，至少有一项前提，用逗号连接，以英文句点结束。`#` 引出行注释。标签可用 JSON 双引号包围。只支持合取、比较与集合成员关系，无变量、递归、自定义函数或外部调用。
-- 数值比较支持 `<`、`<=`、`>=`、`>`、`==`、`!=` 和 `in {值, 值}`。允许有限的 JSON 数字及科学计数法。分类只支持相等、不等和成员关系。`Pathogenic`、`Likely_pathogenic` 分别映射为 `P`、`LP`。`P/LP` 表示独立的组合分类，不会因 `in {P, LP}` 自动命中。
-- ClinVar 支持 `clinvar.classification`、`clinvar.review_stars` 和 `clinvar.submitters`。第一个参数为不带版本后缀的 VCV。用 `gene=BRAF` 选择基因记录，或用 `record=variant/GRCh38/…/annotation.json` 明确选择变异记录。版本来自比较双方，不从行号或符号猜测。
-- 编译时传入 `--baseline DIR` 后可省略显式路径，用裸 VCV 或 `VRS:ga4gh:VA.…` 唯一解析记录。若同一 VCV 同时存在于基因和变异记录中，必须选定其中一条。VRS 标识会随规则保留，求值时再次核对双方等位基因。
+You can also use these compiled rules with `bm exp incremental` and `biomount impact register --rules`. Keep the source text, compiled JSON, both snapshots and the proof directory. To replay the result, run `bm claim` with the same inputs, `--verify` and an independently saved evaluation ID passed to `--expect`. The compiler only creates new files. Protect the text and compiled rules because both may contain raw study identifiers even when a later report is redacted.
 
-## 频率条件与证据缺口
+## Syntax and identifiers
+
+- Start a rule with `claim name:`, write at least one premise and finish with a period. Commas between premises mean that all must hold. Use `#` for a line comment and JSON double quotes for labels that need quoting. Nest conditions with `all(...)`, `any(...)` and `not(...)`. Variables, user-defined functions and external calls are unavailable.
+- Numeric comparisons support `<`, `<=`, `>=`, `>`, `==` and `!=`. The original v2 predicates also support membership tests such as `in {1, 2}`. Use finite JSON numbers, including scientific notation. ClinVar classifications allow only equality, inequality and membership. `Pathogenic` maps to `P` and `Likely_pathogenic` to `LP`. The combined category `P/LP` is a separate value and does not match `in {P, LP}`.
+- ClinVar predicates include `clinvar.classification`, `clinvar.review_stars` and `clinvar.submitters`. The first argument is a VCV accession without a version suffix. Choose a gene record with `gene=BRAF` or a variant record with `record=variant/GRCh38/…/annotation.json`. The two snapshots supply the revisions. A row number or symbol cannot establish a revision.
+- The `gene=` selector resolves to the uppercase path used by the project. For example, `gene.symbol(gene=C11orf16) == "C11orf16"` compares the exact value at `gene/C11ORF16/record.json`. Quote a symbol ending in an at sign, as in `gene="HOXA@"`. An explicit `record=` must use the frozen path. RNA feature IDs retain their original case.
+- Pass `--baseline DIR` at compile time to resolve a bare VCV accession or a `VRS:ga4gh:VA.…` allele identifier without an explicit path. Exactly one record must match. If the VCV appears in both a gene record and a variant record, select one explicitly. The compiled rule retains the VRS identifier so the evaluator can check allele identity in both snapshots.
+
+## Frequency conditions and evidence gaps
 
 ~~~text
 claim observed_frequency:
@@ -46,15 +53,15 @@ claim threshold_with_quality_checks:
       dataset=gnomad_r4, stratum=exome, min_an=10000, threshold=1e-4).
 ~~~
 
-第一条比较显式报告的 AF，要求两侧有一致的组装、数据集和分层，并有有效的 AC 和 AN。可选的 `stratum` 值为 `exome`、`genome`、`joint`。指定 `popmax` 时，当前冻结字段不足以证实人群最大 AF，结果为 `undetermined`，不会借用总体 AF 或 FAF95。
+The first claim compares the reported allele frequency (AF). Both snapshots must agree on the assembly, dataset and stratum. The allele count (AC) and allele number (AN) must be valid, and AF must agree with AC divided by AN. Choose `exome`, `genome` or `joint` for `stratum`. With `stratum=popmax`, the frozen fields cannot establish the maximum population AF, so the result is `undetermined`. Neither overall AF nor FAF95 can fill that gap.
 
-第二条是研究者自行设定的频率筛查。以 `PM2` 命名的模板检查 AF 严格小于阈值，`BA1` 和 `BS1` 检查 AF 大于或等于阈值。都要求明确的数据集、分层、最小 AN 和阈值，无默认疾病或阈值。示例数字只用于演示语法。
+The second claim applies a frequency screen with thresholds chosen by the researcher. The `PM2` template tests whether AF is strictly below the threshold. `BA1` and `BS1` test whether AF is at or above it. All three require an explicit dataset, stratum, minimum AN and threshold. There is no default disease or threshold. The numbers above illustrate the syntax only.
 
-模板还检查 AN、AC/AN 与 AF 的一致性及显式空过滤列表，并用 `context_receipt` 绑定整个 `/population_frequency`。公开 APP 演练数据的过滤字段为 `null`，因此第一条有可读数值，第二条会得到 `missing_or_failed_filters`。缺失数据不会填零。以上模板未覆盖疾病特异阈值、人群代表性及其他证据要求，不能用于自动赋予 ACMG/AMP 证据等级。
+The templates also enforce the minimum AN and require an explicitly empty filter list. A `context_receipt` covers the entire `/population_frequency` object. The public APP example records `null` for the filters. The first claim can still read the AF, while the second returns `missing_or_failed_filters`. Missing data stay unknown. These templates omit disease-specific cutoffs, population representativeness and other evidence requirements. They cannot automatically assign ACMG/AMP evidence strength.
 
-`PS4(record=…)` 和 `PP3(record=…)` 可作为尚待补证的前提。当前没有经过校验的病例对照统计量及校准后的预测证据，分别返回 `missing_case_control_evidence` 和 `missing_calibrated_predictor_evidence`。它们不能接受外部传入的真值。
+You can include `PS4(record=…)` and `PP3(record=…)` as explicit evidence gaps. Without validated case-control statistics, PS4 returns `missing_case_control_evidence`. Without calibrated predictions, PP3 returns `missing_calibrated_predictor_evidence`. Neither accepts a caller-supplied truth value.
 
-## RNA 差异表
+## RNA differential expression
 
 ~~~text
 claim alpha_demo:
@@ -62,12 +69,41 @@ claim alpha_demo:
   rna.differential(study=cells-demo, gene=f01, cell_type=Alpha, engine=permutation).delta_log2_cpm > 1.
 ~~~
 
-`study` 对应快照内的转录组研究标识。`gene` 必须是差异表中的精确 `feature_id`，不按符号、近似名称或行号匹配。`cell_type` 缺省为 `bulk`。仅在两侧分析条件可比、研究与生物学行键明确、该行已检验、列值有限且统计族校验通过时求值。
+`study` selects a transcriptome study in the snapshot. Supply the exact `feature_id` from the differential expression table as `gene`. A symbol, approximate name or row number cannot substitute for that key. The default `cell_type` is `bulk`. The evaluator requires comparable analysis settings, an unambiguous study and biological row key, a tested row, a finite column value and a validated family of statistical tests.
 
-| 选择器 | 冻结列 | 引擎 |
+| Selector | Frozen column | Analysis engine |
 | --- | --- | --- |
-| `.q` | `q_value` | `permutation`、`DESeq2` 或 `edgeR` |
-| `.log2fc` | `log2_fold_change` | 具有软件包和适配脚本记录的 `DESeq2` 或 `edgeR` |
+| `.q` | `q_value` | `permutation`, `DESeq2` or `edgeR` |
+| `.log2fc` | `log2_fold_change` | `DESeq2` or `edgeR` with recorded package and adapter script details |
 | `.delta_log2_cpm` | `delta_log2_cpm` | `permutation` |
 
-每项读取均绑定 `differential.tsv`、所选行列及统计族的摘要，使用读集内的 `selector` 反查。RNA 求值只读归档结果，不启动 R，也不在缺少模型估计时拿转化后的均值差替代。样本项目使用行键摘要并隐藏原始数值与标签。更新 Rust 二进制后可用 [增量复核](incremental.md) 对照完整 Python 求值。
+Each read binds the `differential.tsv` file, selected row and column, and digest of the test family. Use the `selector` in the read set to trace the selection. Evaluation reads archived results without starting R. A missing model estimate stays missing even if a difference in transformed means is available.
+
+For projects containing sample data, the evaluator hashes row keys and hides the original values and labels. After updating the Rust binary, you can compare the [incremental preview (Chinese)](incremental.md) with a full Python evaluation.
+
+## v3 graphs and tables
+
+Nested conditions, v3 fields, table columns and `transform=abs` automatically select v3. Flat rules using the original predicates keep the v2 format unless you pass `--v3`. The following example uses the archived public APP data. A strict report requires verifiable evidence for every premise, even when one branch of `any` is already true.
+
+~~~text
+claim review: any(mane.select(gene=APP) == ENST00000346798.8,
+                  literature.retraction(1671712) == false).
+claim transcript: vep.sift(transcript=ENST00000346798,
+                           record=variant/GRCh38/21-25891784-C-T/annotation.json) == "tolerated(0.05)".
+claim counted: gnomad.an(record=variant/GRCh38/21-25891784-C-T/annotation.json, stratum=exome) >= 1000,
+               gnomad.ac(record=variant/GRCh38/21-25891784-C-T/annotation.json, stratum=exome) >= 1.
+~~~
+
+- `gene.symbol`, `mane.select`, `constraint.LOEUF`, `constraint.pLI` and `constraint.mis_z` accept either `gene` or a full `record` path. Absolute-value comparisons are available only for `constraint.mis_z` and the signed RNA effects `.log2fc` and `.delta_log2_cpm`.
+- Supply the archived record for `vep.consequence`. Transcript-level VEP fields also require a stable ENST identifier without a version suffix.
+- The retraction flag accepts only lowercase `true` or `false`. By default, the evaluator checks the archived paper record for the PMID. You can specify a literature network path instead.
+- AC and AN thresholds must be nonnegative integers. `gnomad.faf95_popmax` requires `exome` or `genome`. Overall AF cannot substitute for the reported FAF95 in that stratum.
+- RNA and spatial tables require a `study` or `record`, a [complete row key](claims-v3.md#available-fields) and a `column`. Each table's validator checks the column name, value type and comparison operator.
+
+These two predicates select rows in the same study by feature and by pathway, respectively.
+
+~~~text
+claim tables:
+  rna.differential(study=cells-demo, cell_type=Alpha, feature_id=f01, column=q_value) < 0.05,
+  rna.gsea(study=cells-demo, cell_type=Alpha, pathway=module-one, column=q_value) < 0.05.
+~~~

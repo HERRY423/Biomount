@@ -11,6 +11,46 @@ permissions:
   contents: read
 
 jobs:
+  manylinux:
+    name: manylinux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Build and test inside the native glibc 2.28 image
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          version=$(python3 -c 'import biomount; print(biomount.__version__)')
+          bash scripts/manylinux.sh "$version" "$RUNNER_TEMP/portable"
+      - name: Check wheel compatibility on the host too
+        run: |
+          cd "$RUNNER_TEMP/portable/native"
+          sha256sum --check SHA256SUMS
+          python3 -m venv "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check/bin/python" -m pip install --no-index --no-deps *-manylinux_2_28_${{ matrix.arch }}.whl
+          for exe in mcpfs mcpfs-fusefs mcpfs-virtiofs; do
+            "$RUNNER_TEMP/check/bin/$exe" --capabilities-json
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mcpfs-manylinux_2_28_${{ matrix.arch }}
+          path: ${{ runner.temp }}/portable/native/
+          if-no-files-found: error
+          retention-days: 7
+
   mount:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -21,15 +61,18 @@ jobs:
       - name: Install FUSE dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y busybox fuse3 libfuse3-dev libssl-dev pkg-config python3-venv
+          sudo apt-get install -y busybox fuse3 binutils cmake openssl python3-venv
           test -c /dev/fuse
       - name: Build and negotiate the in-tree runtime
         run: bash scripts/install_mcpfs.sh
+      - name: Confirm the TLS client checks both issuer and hostname
+        run: python3 tests/mcpfs_tls.py rust/mcpfs/target/release/mcpfs-fusefs
       - name: Verify the companion Linux wheel in an isolated prefix
         run: |
           python3 -m venv "$RUNNER_TEMP/pack"
           "$RUNNER_TEMP/pack/bin/python" -m pip install wheel==0.48.0
-          "$RUNNER_TEMP/pack/bin/python" scripts/distribution.py runtime --version 0.3.0 \
+          version=$(python3 -c 'import biomount; print(biomount.__version__)')
+          "$RUNNER_TEMP/pack/bin/python" scripts/distribution.py runtime --version "$version" \
             --binaries rust/mcpfs/target/release --out "$RUNNER_TEMP/native"
           (cd "$RUNNER_TEMP/native" && sha256sum --check SHA256SUMS)
           python3 -m venv "$RUNNER_TEMP/runtime"
@@ -80,17 +123,20 @@ jobs:
           trap 'sudo rm -rf -- "$fixture"' EXIT
           git archive HEAD | tar -x -C "$fixture"
           /usr/bin/python3 -m venv "$fixture/peer"
-          "$fixture/peer/bin/pip" install biomcp-cli==0.9.3 pytest
-          install -m 755 rust/mcpfs/target/release/mcpfs-fusefs "$fixture/peer/bin/"
+          "$fixture/peer/bin/pip" install biomcp-cli==0.9.3 pytest "pyarrow>=17"
+          install -m 755 rust/mcpfs/target/release/mcpfs{,-fusefs} "$fixture/peer/bin/"
           export PATH="$fixture/peer/bin:$PATH" MCPFS_FUSEFS="$fixture/peer/bin/mcpfs-fusefs"
           cd "$fixture"
           if unshare -Urn true; then
             unshare -Urn python3 -m pytest tests/test_peer_gateway.py -q
             unshare -Urnm python3 tests/fuse_smoke.py --federation
+            MCPFS_TEST_MIXED=biomcp MCPFS_TEST_PARQUET=1 unshare -Urnm python3 tests/mcpfs_kernel.py
           else
             sudo chown -hR root:root "$fixture"
             sudo env PATH="$PATH" unshare --net -- python3 -m pytest tests/test_peer_gateway.py -q
             sudo env PATH="$PATH" MCPFS_FUSEFS="$MCPFS_FUSEFS" unshare --mount --net -- python3 tests/fuse_smoke.py --federation
+            sudo env PATH="$PATH" MCPFS_FUSEFS="$MCPFS_FUSEFS" MCPFS_TEST_MIXED=biomcp MCPFS_TEST_PARQUET=1 \
+              unshare --mount --net -- python3 tests/mcpfs_kernel.py
           fi
       - name: Grade a frozen variant audit through the kernel mount
         run: python3 -m benchmarks.snapshot_eval --route mcpfs

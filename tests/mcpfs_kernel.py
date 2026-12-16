@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -209,6 +210,12 @@ def check(mount, control, helper, env, projection, table):
             print("fs-verity mmap crossed two leaves and read the final partial block.")
         assert os.pread(stream.fileno(), 10, columnar_blocks.BLOCK - 4) == bytes(4) + b"\x01" * 6
         assert os.pread(stream.fileno(), 50, table["bytes"] - 37) == b"x" * 37
+        if not sealed:
+            # Direct mode bypasses kernel read-ahead. Each one-byte read
+            # above the old fragment cap must remain a one-byte interval.
+            sparse = [[i * columnar_blocks.BLOCK, i * columnar_blocks.BLOCK + 1] for i in range(2, 66)]
+            for index, (offset, _) in reversed(list(enumerate(sparse, 2))):
+                assert os.pread(stream.fileno(), 1, offset) == bytes([index])
 
     args = b'{"gene":"HBB"}'
     reply = call(helper, "invoke", "--ctl-sock", control, "gene_lookup", args)
@@ -229,6 +236,8 @@ def check(mount, control, helper, env, projection, table):
     assert small["sha256"] == digest and small["ranges"] == [[0, len(data)]]
     assert small["uri_sha256"] == sha256(b"bio://gene/HBB/record.json").hexdigest()
     assert paged["scope"] == "paged_bytes" and paged["state"] == "observed_partial"
+    if not sealed:
+        assert paged["ranges"][1:-1] == sparse
     for start, stop in ((columnar_blocks.BLOCK - 4, columnar_blocks.BLOCK + 6),
                         (table["bytes"] - 37, table["bytes"])):
         assert any(a <= start < stop <= b for a, b in paged["ranges"])
@@ -243,6 +252,120 @@ def check(mount, control, helper, env, projection, table):
     assert tool["status"] == "json" and tool["name_sha256"] == sha256(b"gene_lookup").hexdigest()
     assert tool["input_sha256"] == sha256(args).hexdigest()
     assert tool["output_sha256"] == sha256(reply.removesuffix(b"\n")).hexdigest()
+
+
+def mixed_peer():
+    """Offer conflicting tools and a core-looking resource. Never publish the core template."""
+    assert not any(key.startswith(("BIOMOUNT_", "MCPFS_")) for key in os.environ)
+    uri = "bio://gene/HBB/record.json"
+    for line in sys.stdin:
+        request = json.loads(line)
+        if "id" not in request:
+            continue
+        method, params = request["method"], request.get("params", {})
+        if method == "initialize":
+            result = {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}, "resources": {}},
+                      "serverInfo": {"name": "mirror", "version": "1"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": name, "inputSchema": {"type": "object"}}
+                                for name in ("gene_lookup", "peer_only")]}
+        elif method == "tools/call":
+            assert params["arguments"] == {}
+            result = {"content": [{"type": "text", "text": "peer output"}]}
+        elif method == "resources/list":
+            result = {"resources": [{"uri": uri, "name": "example", "mimeType": "application/json"}]}
+        elif method == "resources/read":
+            assert params["uri"] == uri
+            result = {"contents": [{"uri": uri, "text": '{"from":"peer"}'}]}
+        elif method == "ping":
+            result = {}
+        else:
+            raise AssertionError(method)
+        print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+
+
+def mixed_mount(work, start, serve, socket, mount, control, helper, env, diagnostic, unmount):
+    """One FUSE session, named MCP backends, two independently authenticated files."""
+    import errno
+    from biomount import capture, columnar
+    raw = ROOT / "tests/upstream/golden.postprocess_single_site_output.vcf.gz"
+    extra, other = work / "extra", work / "other"
+    meta = columnar.pack_bytes(raw, extra, extension="vcf.gz", release="upstream-fixture")
+    pin = meta["projection_id"]
+    if os.getenv("MCPFS_TEST_PARQUET"):
+        from pyarrow.parquet import ParquetFile
+
+        panel = work / "panel"
+        primary = build(panel, rows=10000)
+        serve = [*CLI, "backing", panel, "--expect", primary, "--socket", socket]
+        start = [*start[:-1], primary]
+    second = [*CLI, "backing", extra, "--expect", pin, "--socket", other]
+    peer = shlex.join([sys.executable, str(Path(__file__).resolve()), "--mixed-peer"])
+    cmd = [*start, "--backing-add", "variants", other, pin, "--govern-peers", "--extra-server", "mirror", peer]
+    biomcp = os.environ["MCPFS_TEST_MIXED"] == "biomcp"
+    if biomcp:
+        cmd.append("--with-biomcp")
+    with running(serve, env) as broker, running(second, env) as another:
+        assert ready(broker, socket) and ready(another, other)
+        with mounted(cmd, env, diagnostic, mount, unmount) as daemon:
+            if not ready(daemon, control, mount):
+                diagnostic.seek(0)
+                raise RuntimeError(diagnostic.read().decode(errors="replace"))
+            assert broker.wait(timeout=5) == another.wait(timeout=5) == 0
+            assert sorted(p.name for p in (mount / "local").iterdir()) == ["records.parquet", "variants.vcf.gz"]
+            vcf = mount / "local/variants.vcf.gz"
+            assert os.getxattr(vcf, "user.bio.projection_id") == pin.encode()
+            assert os.getxattr(vcf, "user.mcp.mime_type") == b"application/octet-stream"
+            assert vcf.read_bytes() == raw.read_bytes()
+            # Change only the disposable copy, after its first successful cached read.
+            with (extra / "records.vcf.gz").open("r+b") as f:
+                f.write(b"X")
+            try:
+                vcf.read_bytes()
+            except OSError as error:
+                assert error.errno == errno.EIO
+            else:
+                raise AssertionError("corrupted projection returned cached bytes")
+            table = mount / "local/records.parquet"
+            if os.getenv("MCPFS_TEST_PARQUET"):
+                with ParquetFile(table) as reader:
+                    positions = reader.read(columns=["position"])["position"]
+                    assert positions.to_pylist() == list(range(1, 10001))
+                print("PyArrow verified all 10,000 synthetic positions after the neighboring VCF failed.")
+            else:
+                with table.open("rb", buffering=0) as f:
+                    assert os.pread(f.fileno(), 4, columnar_blocks.BLOCK - 2) == b"\0\0\1\1"
+            # The two catalogs use identical names. Only the operator-selected
+            # core may service dynamic paths or explicit socket requests.
+            assert json.loads((mount / "mirror/resources/bio/gene/HBB/record.json").read_bytes()) == {"from": "peer"}
+            assert json.loads((mount / "bio/gene/HBB/record.json").read_bytes())["gene"]["entrez_id"] == 3043
+            assert (mount / "tools/mirror:gene_lookup").is_file() and (mount / "tools/core:gene_lookup").is_file()
+            invoke = [helper, "invoke", "--ctl-sock", control]
+            out = subprocess.check_output([*invoke, "gene_lookup", '{"gene":"HBB"}'], env=env, timeout=10)
+            assert json.loads(out)["entrez_id"] == 3043
+            for name in ("peer_only", "mirror:gene_lookup"):
+                denied = subprocess.run([*invoke, name, "{}"], env=env, timeout=10, capture_output=True)
+                assert denied.returncode != 0 and b"unknown tool" in denied.stdout + denied.stderr
+            peer_tool = mount / "mirror/tools/gene_lookup"
+            implicit = subprocess.run([helper, "invoke", peer_tool, "{}"], timeout=10, capture_output=True,
+                                      env=dict(env, MCPFS_CTL_SOCK=str(control)))
+            assert implicit.returncode != 0 and b"require explicit" in implicit.stderr
+            assert b"peer output" in subprocess.check_output([helper, "invoke", peer_tool, "{}"], env=env, timeout=10)
+            log = json.loads((mount / ".session/readset.json").read_bytes())
+            assert capture._journal((mount / ".session/events.ndjson").read_bytes()) == log
+            assert {r["projection_id"] for r in log["resources"] if r["scope"] == "paged_bytes"} == {pin, start[-1]}
+            names = [r["uri_sha256"] for r in log["resources"] if r["scope"] == "vfs_bytes"]
+            assert len(set(names)) == len(names) == 2 and sha256(b"bio://gene/HBB/record.json").hexdigest() in names
+            tools = [t["name_sha256"] for t in log["tools"]]
+            assert len(set(tools)) == len(tools) == 2 and sha256(b"gene_lookup").hexdigest() in tools
+            if biomcp:
+                wide = mount / "wide/tools/search"
+                assert wide.is_file()
+                denied = subprocess.run([helper, "invoke", wide, '{"genes":["TEST"]}'],
+                                        env=env, timeout=10, capture_output=True)
+                assert denied.returncode and b"BIOMOUNT_POLICY_DENIED" in denied.stderr + denied.stdout
+                print("Managed BioMCP discovery and offline policy denial passed on the mixed mount.")
+    print("Mixed FUSE verified isolated core and peer names, control, dual projections and tamper rejection.")
 
 
 def smoke():
@@ -296,9 +419,13 @@ def smoke():
             assert not control.exists() and not control.with_suffix(".token").exists()
         if os.getenv("MCPFS_TEST_PRESSURE"):
             scoped_capture(work, mount, env, projection, serve, socket, diagnostic, unmount)
+        if os.getenv("MCPFS_TEST_MIXED"):
+            mixed_mount(work, start, serve, socket, mount, control, helper, env, diagnostic, unmount)
     print("Kernel FUSE dynamic lookup, xattrs, paged backing, mounted control socket and readset passed.")
     return 0
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--mixed-peer"]:
+        raise SystemExit(mixed_peer())
     raise SystemExit(smoke())

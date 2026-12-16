@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use mcpfs_vfs::{CatalogLimits, ROOT, ToolStatus, Vfs, parse_mount, tool_input};
+use mcpfs_vfs::{CatalogLimits, ToolStatus, Vfs, parse_mount, tool_input};
+use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::runtime::{Builder, Runtime};
@@ -26,6 +27,9 @@ const MAX_REPLY: usize = 16 * 1024 * 1024;
 const READY: u8 = 0xa1;
 const BUSY: u8 = 0xa2;
 const DENIED: u8 = 0xa3;
+// A path-based helper discards the server name. Refuse this ambiguous
+// shortcut on mixed mounts before transmitting any tool name or arguments.
+const NAMED_CORE: u8 = 0xa4;
 type Token = [u8; 32];
 
 fn uid() -> u32 {
@@ -124,7 +128,7 @@ impl Bridge {
     fn start(endpoint: Endpoint) -> Result<Self> {
         endpoint.check()?;
         let mut token = [0; 32];
-        openssl::rand::rand_bytes(&mut token)?;
+        getrandom::fill(&mut token).context("generating the private control credential")?;
         let mut file = File::options()
             .create_new(true)
             .write(true)
@@ -185,11 +189,13 @@ async fn dispatch(mut stream: UnixStream, vfs: Arc<Vfs>, expected: Token) -> Res
         stream.write_u8(READY).await?;
         let mut supplied = [0; 32];
         stream.read_exact(&mut supplied).await?;
-        if !openssl::memcmp::eq(&supplied, &expected) {
+        if !bool::from(supplied.ct_eq(&expected)) {
             stream.write_u8(DENIED).await?;
             anyhow::bail!("invalid control credential");
         }
-        stream.write_u8(READY).await?;
+        stream
+            .write_u8(if vfs.named_mount() { NAMED_CORE } else { READY })
+            .await?;
         let n = stream.read_u16().await? as usize;
         let length = stream.read_u32().await? as usize;
         ensure!(
@@ -209,8 +215,7 @@ async fn dispatch(mut stream: UnixStream, vfs: Arc<Vfs>, expected: Token) -> Res
         Ok::<_, anyhow::Error>((name, arguments))
     })
     .await??;
-    let tools = vfs.lookup(ROOT, OsStr::new("tools")).ok();
-    let Some(node) = tools.and_then(|dir| vfs.lookup(dir.ino, OsStr::new(&name)).ok()) else {
+    let Some(ino) = vfs.control_tool(&name) else {
         return reply(
             stream,
             RUN_FAILED,
@@ -218,7 +223,6 @@ async fn dispatch(mut stream: UnixStream, vfs: Arc<Vfs>, expected: Token) -> Res
         )
         .await;
     };
-    let ino = node.ino;
     let fh = vfs.open(ino).await.ok().context("tool unavailable")?.fh;
     let output = vfs.invoke(ino, fh, arguments).await;
     vfs.release(ino, fh);
@@ -250,6 +254,14 @@ async fn reply(mut stream: UnixStream, status: i32, body: &[u8]) -> Result<()> {
 }
 
 pub fn invoke(path: &Path, tool: &OsStr, args: &[OsString]) -> Result<bool> {
+    invoke_inner(path, tool, args, true)
+}
+
+pub fn invoke_from_path(path: &Path, tool: &OsStr, args: &[OsString]) -> Result<bool> {
+    invoke_inner(path, tool, args, false)
+}
+
+fn invoke_inner(path: &Path, tool: &OsStr, args: &[OsString], explicit: bool) -> Result<bool> {
     let tool = tool
         .to_str()
         .filter(|s| valid(s))
@@ -284,10 +296,14 @@ pub fn invoke(path: &Path, tool: &OsStr, args: &[OsString]) -> Result<bool> {
                     _ => anyhow::bail!("unexpected control handshake"),
                 }
                 stream.write_all(&token).await?;
-                ensure!(
-                    stream.read_u8().await? == READY,
-                    "control authentication failed"
-                );
+                match stream.read_u8().await? {
+                    READY => (),
+                    NAMED_CORE if explicit => (),
+                    NAMED_CORE => anyhow::bail!(
+                        "named mounts require explicit invoke --ctl-sock for core tools"
+                    ),
+                    _ => anyhow::bail!("control authentication failed"),
+                }
                 Ok::<_, anyhow::Error>(())
             })
             .await??;

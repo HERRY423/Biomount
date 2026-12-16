@@ -336,7 +336,7 @@ def _pathway_changes(snapshots, item):
     return lines
 
 
-def _page(key, indices, items, rows, private, record, snapshots):
+def _page(key, indices, items, rows, private, record, snapshots, *, legacy_links=False):
     entity = items[indices[0]]["entity"]
     label = key if private else entity["label"]
     lines = [f"# {_md(label)} · {_md(entity['type'])}", "", msg(
@@ -357,14 +357,27 @@ def _page(key, indices, items, rows, private, record, snapshots):
         link = _md(path) if private else f"[{path}](../../snapshots/{side}/{path})"
         if not private and entity["type"] == "transcriptome" and record(side, path).get("tables_sha256"):
             base = f"../../snapshots/{side}/" + path.rpartition("/")[0]
-            link += (msg(" · [Study]({}/summary.md) · [Differential expression]({}/differential.tsv) · "
-                         "[Background]({}/background.tsv) · [Enrichment]({}/enrichment.tsv)", base, base, base, base))
+            if legacy_links:
+                link += msg(" · [Study]({}/summary.md) · [Differential expression]({}/differential.tsv) · "
+                            "[Background]({}/background.tsv) · [Enrichment]({}/enrichment.tsv)", base, base, base, base)
+            else:
+                link += msg(" · [Sample QC]({0}/samples.tsv) · [Donor coverage]({0}/libraries.tsv) · "
+                            "[Differential expression]({0}/differential.tsv) · [Background]({0}/background.tsv) · "
+                            "[Enrichment]({0}/enrichment.tsv)", base)
             if record(side, path).get("gsea"):
                 link += msg(" · [GSEA]({}/gsea.tsv) · [Gene ranks]({}/ranks.tsv)", base, base)
+            if not legacy_links:
+                link += msg(" · [Original study summary (Chinese)]({}/summary.md)", base)
         if not private and entity["type"] == "spatial" and record(side, path).get("tables_sha256"):
             base = f"../../snapshots/{side}/" + path.rpartition("/")[0]
-            link += (msg(" · [Section]({}/summary.md) · [Interactive map]({}/map.html) · [Gene "
-                         "statistics]({}/genes.tsv) · [Regional expression]({}/expression.tsv)", base, base, base, base))
+            if legacy_links:
+                link += msg(" · [Section]({}/summary.md) · [Interactive map]({}/map.html) · [Gene "
+                            "statistics]({}/genes.tsv) · [Regional expression]({}/expression.tsv)", base, base, base, base)
+            else:
+                link += msg(" · [Spot QC]({0}/spots.tsv) · [Region coverage]({0}/regions.tsv) · "
+                            "[Gene statistics]({0}/genes.tsv) · [Regional expression]({0}/expression.tsv) · "
+                            "[Original section summary (Chinese)]({0}/summary.md) · "
+                            "[Interactive map (Chinese)]({0}/map.html)", base)
         lines.append(f"| {name} | {link} | `{sha}` |")
     lines += ["", msg("## Release comparison"), "", msg("`item` is the zero-based index in `diff/drift.json`. One task may include several fields."), ""]
     changes = [i for i in indices if items[i]["status"] in PRIORITY]
@@ -546,7 +559,7 @@ def _readme(report, snapshots, specs, queue, coverage, affected, groups, record)
     return "\n".join(lines) + "\n"
 
 
-def views(report, snapshots):
+def views(report, snapshots, *, replay_files=None):
     """Render all human views without a live catalog, network request or machine-specific path."""
     private = report["contains_sample_data"]
     items = report["items"]
@@ -583,6 +596,14 @@ def views(report, snapshots):
                       "queued": sum(_queued(items[i]) for i in indices),
                       "not_comparable": sum(items[i]["status"] == "NOT_COMPARABLE" for i in indices),
                       "contains_sample_data": private})
-        yield page_path(key), MD, _page(key, indices, items, rows, private, record, snapshots).encode()
+        path = page_path(key)
+        args = key, indices, items, rows, private, record, snapshots
+        body = _page(*args).encode()
+        # Signed workspaces predate the explicit language labels on original sources.
+        # Rebuild the old links only for replay. The caller still compares every byte.
+        if (replay_files and path in replay_files and not private and entity["type"] in ("transcriptome", "spatial")
+                and digest(body) != replay_files[path]["sha256"]):
+            body = _page(*args, legacy_links=True).encode()
+        yield path, MD, body
     yield INDEX, TSV, _tsv(["entity_id", "entity", "type", "stable_id", "detail", "queued",
                             "not_comparable", "contains_sample_data"], index)

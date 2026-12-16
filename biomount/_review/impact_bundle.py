@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import impact, review
+from .config import msg, render_language
 from .impact_storage import Payloads
 from .local import updates
 from .projects import json_bytes
@@ -21,41 +22,43 @@ def _outputs(reg):
 
 
 def _index(result, artifacts, runs, files):
-    lines = ["# 研究证据移交包", "",
-             "本包保存登记基线、选中证据、版本事件及每次比较的结果。请在本地复核后再使用。", "",
-             "[起始快照](baseline/evidence.json) · [版本记录](journal.json) · [登记依赖](registration.json)", "",
-             "已附登记时的外部产物。" if artifacts else "未附外部产物。工作区中的表格与图仍可直接查阅。", "",
-             "`biomount impact verify --bundle .` 可离线重放比较和计划。用 `--expect` 核对独立保存的包摘要。"
-             "重放不执行外部软件，不重新拟合模型。", ""]
+    lines = [msg("# Research evidence handoff"), "",
+             msg("Review the registered baseline, selected evidence, release events and comparison results locally."), "",
+             msg("[Baseline](baseline/evidence.json) · [Release history](journal.json) · [Dependencies](registration.json)"), "",
+             msg("Registered external outputs are included.") if artifacts else
+             msg("External outputs are absent. The workspace still includes tables and figures."), "",
+             msg("Run `biomount impact verify --bundle .` offline to replay comparisons and plans. "
+                 "Use `--expect` with an independently saved bundle ID. Replay skips external tools and model fitting."), ""]
     if "claim_rules_sha256" in result:
-        lines += ["**包含原始规则、结论标识和研究阈值。请将完整移交包保存在受限环境。**", ""]
+        lines += [msg("**Contains the original rules, claim IDs and research thresholds. Keep this bundle in restricted storage.**"), ""]
     if result["contains_sample_data"]:
-        lines += ["**内含样本数据，请限定访问范围。**", ""]
+        lines += [msg("**Restrict access to this bundle. It contains sample data.**"), ""]
     elif artifacts:
-        lines += ["## 登记原件", ""]
+        lines += [msg("## Registered outputs"), ""]
         for path in sorted(artifacts):
-            lines.append(f"- [查看原件](artifacts/{quote(path)}) · {review._md(path, 240)}")
+            lines.append(msg("- [View original](artifacts/{}) · {}", quote(path), review._md(path, 240)))
         lines.append("")
-    lines += ["## 版本变化与运行回执", ""]
+    lines += [msg("## Release changes and run receipts"), ""]
     for item in result["events"]:
         path = Path(item["directory"]).name
-        scope = "项目和工作流中 " if "evaluation" in item else ""
-        lines.append(f'- [第 {item["sequence"]} 次切换](events/{path}/README.md) · {review._md(item["dataset"])}'
-                     f' · {scope}{item["affected_claims"]} 条结论和 {item["affected_outputs"]} 个产物待处理')
+        scope = msg("Project and workflow · ") if "evaluation" in item else ""
+        lines.append(msg("- [Activation {}](events/{}/README.md) · {} · {}Claims to review {} · Outputs to review {}",
+                         item["sequence"], path, review._md(item["dataset"]), scope,
+                         item["affected_claims"], item["affected_outputs"]))
         if "evaluation" in item:
             counts = item["evaluation"]["summary"]
             pending = sum(v for k, v in counts.items() if k != "still_holds")
-            lines.append(f'  - [另有 {pending} 条研究规则需复核](events/{path}/evaluation/claims.json)')
+            lines.append(msg("  - [Additional rules to review · {}](events/{}/evaluation/claims.json)", pending, path))
         if "tracking" in item:
-            lines.append(f'  - [结论与产物索引](events/{path}/review/index.tsv) · '
-                         f'[待解决项](events/{path}/review/unresolved.tsv)（{item["unresolved"]} 项）')
+            lines.append(msg("  - [Claims and outputs](events/{}/review/index.tsv) · "
+                             "[Unresolved items](events/{}/review/unresolved.tsv) ({})", path, path, item["unresolved"]))
         for ident in sorted(k for k, v in runs.items() if v == item["impact_id"]):
-            lines.append(f'  - [执行步骤](runs/{ident}/steps.tsv) · [运行回执与退出码](runs/{ident}/run.json)')
+            lines.append(msg("  - [Steps](runs/{}/steps.tsv) · [Receipt and exit codes](runs/{}/run.json)", ident, ident))
             if not result["contains_sample_data"]:
                 prefix = f"runs/{ident}/outputs/"
                 for name in sorted(k for k in files if k.startswith(prefix)):
                     step, _, label = name[len(prefix):].partition("/")
-                    lines.append(f"  - [查看返回产物]({quote(name)}) · {review._md(step)} · {review._md(label, 240)}")
+                    lines.append(msg("  - [View returned output]({}) · {} · {}", quote(name), review._md(step), review._md(label, 240)))
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -179,9 +182,12 @@ def verify(directory, expect=None, *, claim=None, output=None):
         if files.get("artifacts/" + path) != sha:
             raise ValueError("bundle artifact differs from the registered baseline")
     runs = bundle.get("runs", {})
-    if (bundle["contains_sample_data"] != result["contains_sample_data"]
-            or files["README.md"] != digest(_index(result, artifacts, runs, files))):
-        raise ValueError("bundle index or privacy marker mismatch")
+    # Bundle indexes and event pages can be written in different languages.
+    # Select the original rendering, then verify every byte as before.
+    with render_language(impact._page_language(root, b"# Research evidence handoff")):
+        if (bundle["contains_sample_data"] != result["contains_sample_data"]
+                or files["README.md"] != digest(_index(result, artifacts, runs, files))):
+            raise ValueError("bundle index or privacy marker mismatch")
     allowed = {"README.md", "journal.json"} | {"artifacts/" + p for p in artifacts}
     for ident, event_id in runs.items():
         record = _run(safe_path(root, f"runs/{ident}"), result)

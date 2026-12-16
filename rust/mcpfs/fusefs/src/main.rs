@@ -6,14 +6,15 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
 use fuser::MountOption;
-use mcpfs_vfs::{CatalogLimits, Vfs, parse_mount};
+use mcpfs_vfs::{CatalogLimits, Server, Vfs, parse_mount};
 use tokio::runtime::Runtime;
 
 const USAGE: &str = "\
 mcpfs-fusefs mount [--ctl-sock PATH] [CATALOG_OPTIONS] SERVER_URI MOUNTPOINT [--initialize-first] [--resource URI]... [-- PROGRAM ARG...]
-mcpfs-fusefs mount MOUNTPOINT --server NAME URI [--initialize-first] [--resource URI]... [--bearer-token-env VAR] [--command PROGRAM ARG...] [--server NAME URI ...]...
+mcpfs-fusefs mount [--ctl-sock PATH] [CATALOG_OPTIONS] MOUNTPOINT --server NAME URI [--initialize-first] [--resource URI]... [--bearer-token-env VAR] [--command PROGRAM ARG...] [--server NAME URI ...]...
 
-In a named mount, --command consumes arguments up to the next --server.";
+In a named mount, --command consumes arguments up to the next --server.
+The control socket and dynamic templates select only the stdio server named core.";
 
 fn mount(args: &[OsString]) -> Result<bool> {
     let (control, args) = match args {
@@ -23,8 +24,8 @@ fn mount(args: &[OsString]) -> Result<bool> {
     let (catalog, args) = CatalogLimits::parse(args)?;
     let (mountpoint, servers) = parse_mount(args)?;
     ensure!(
-        control.is_none() || args[1] != "--server",
-        "control socket requires an unnamed server"
+        control.is_none() || Server::core_index(&servers).is_some(),
+        "control socket requires a stdio core in named mounts"
     );
     ensure!(
         mountpoint.is_dir(),

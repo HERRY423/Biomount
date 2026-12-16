@@ -103,3 +103,17 @@ a session read set and an exact JSON Pointer, then register the claim with
 `biomount evidence cite`. Workflows consume those citations using
 `biomount workflow plan`. A `review` step requires evidence or an identity check
 before its dependent analyses can run.
+
+## 8. Check a report against an operator-selected comparison
+
+Use `bm watch --demo --text` to see how coverage gaps are reported. To verify
+claims, connect to a workspace that the operator started with `--report-rules`.
+Call `list_claims` with `{}`, then pass each `nextCursor` as `cursor` until the
+response has no next page. Use `evaluate_claims` for the complete rule decisions.
+Treat `draft_claim` as a proposed condition for human review. If `watch_check`
+is available, examine its observation date, scope and gaps separately.
+Call `report_template` with `{}` for all premises.
+Check the rules digests match and pass its `template` to `verify_report`.
+Check the verified report's evaluation ID against the rule decisions. A `biomount.claim.v3` graph
+can contain disjunctions and negations. Read each evaluated claim's status
+and retain any unresolved evidence. Keep interpretation separate.

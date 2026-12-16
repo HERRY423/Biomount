@@ -3,9 +3,9 @@
 import json
 import re
 
-from .projects import json_bytes
-from .recheck import _atomic
-from .snapshots import digest, safe_path
+from ..projects import json_bytes
+from ..recheck import _atomic
+from ..snapshots import digest, safe_path
 
 REF = "org.opencontainers.image.ref.name"
 TITLE = "org.opencontainers.image.title"

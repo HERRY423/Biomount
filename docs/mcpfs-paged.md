@@ -1,12 +1,12 @@
-# 在 mcpfs 中按块读取已固定的 Parquet
+# Read a pinned Parquet file through mcpfs
 
-Linux 上可把一份 [Biomount v2 列式投影](columnar.md) 暴露为挂载点内的 `local/records.parquet`。读者可直接使用支持随机读取的 Parquet 工具。只向获准读取**整张表**的用户开放挂载点。按块校验不提供行级或列级授权。
+On Linux, expose a [Biomount v2 projection](columnar.md) as `local/records.parquet` under a mount point. Parquet clients can read ranges directly. Grant access only to users authorized to read the **entire table**. Block verification provides no row or column permissions.
 
-## 挂载与读取
+## Mount and read a table
 
-需要通过运行时能力检查的 `mcpfs-fusefs`、可用的 FUSE 和 `fusermount3`。接续[离线演练](columnar.md#离线复查一个-clinvar-位点)，沿用可信导出时单独保存的 `id`、临时目录 `work` 和本地发布。外部投影应先用可信本地发布和独立取得的 ID 完整复核。直接读取待挂目录中的 ID 无法防止整个目录被替换。
+Install a compatible `mcpfs-fusefs` runtime, FUSE and `fusermount3`. Continue the [offline ClinVar example](columnar.md#query-a-clinvar-site-offline) with the same `work` directory, local release and `id` saved at trusted export. For an external projection, first verify the entire table against a trusted local release and an independent ID. Reading the ID from the incoming directory cannot detect wholesale replacement.
 
-以下命令在同一 Bash 会话中执行。下例使用单一离线服务。也可同时挂载项目、快照或工作区，表的授权独立于这些视图。每次挂载都需要重新启动一次文件描述符服务。
+Run these commands in the same Bash session. This example uses one offline server. You can also mount a project, snapshot or workspace. Each view has separate permissions. Start a fresh descriptor broker for every mount.
 
 ```bash
 (
@@ -41,20 +41,26 @@ rmdir "$run/mnt" "$run"
 )
 ```
 
-`backing` 默认等待 30 秒，允许指定 1 至 3600 秒。端点仅接收一个连接，交接结束后删除。已打开的描述符持续有效，替换文件名不会切换已挂载的数据。若挂载失败或需要更换版本，请使用新端点重新挂载。挂载前会核对运行时版本和请求的功能，旧版 mcpfs 将被拒绝。
+`backing` waits 30 seconds by default and accepts a timeout from 1 to 3,600 seconds. The endpoint accepts one connection and disappears after handoff. Open descriptors stay valid when a pathname changes. After a failure or a version change, remount with a fresh endpoint. The mount checks runtime version and requested capabilities and rejects incompatible mcpfs builds.
 
-## 读取和校验的边界
+## Open several projections
 
-1. 管理员指定现有的投影目录、独立保存的 64 位小写十六进制投影 ID 和新建的绝对套接字路径。路径最长 107 字节，避免符号链接。父目录须归当前用户所有，权限为 `0700`。套接字权限为 `0600`。Linux 双方用 `SO_PEERCRED` 检查有效 UID。同一 UID 下的其他进程、宿主机和挂载程序均处在信任范围内。
-2. 启动时 mcpfs 读取一对显式配置 `MCPFS_BACKING_SOCKET` 和 `MCPFS_BACKING_EXPECT`。Python 服务仅通过本地 `SOCK_SEQPACKET` 一次性交付规范化的清单内容（去除 `projection_id`，至多 64 KiB）和两个只读的 `SCM_RIGHTS` 描述符，依次对应数据与证明。接收端等待响应上限为 3 秒，核对清单 SHA-256、格式、版本字段、文件类型、打开模式及两个文件的长度。数据路径、描述符及文件正文都不经过 MCP。访客和 MCP 服务不能选择宿主路径。
-3. 缓存未命中时通过 `pread` 取得覆盖请求的完整 64 KiB 块，末块按实际长度读取。叶摘要为 `SHA256(0x00 || block)`，证明页最多 4096 字节，每页至多 128 个摘要，父摘要为 `SHA256(0x01 || page)`。逐层核对至投影 ID 绑定的根。页脚与首部遵循相同校验。任一相关数据或证明失败，整次请求返回 I/O 错误，先前已验证的片段也不会部分返回。
-4. FUSE and virtiofs pin the open handle before dispatching reads to bounded workers. Requests above 1 MiB return a short read. Each projection retains up to 64 verified blocks (4 MiB). Concurrent misses for the same block share one verification. A change in size, mtime or ctime on either descriptor invalidates the cache. Timestamps are invalidation hints. A cached slice comes from the original verified buffer, so this is not a continuous check of storage health.
+Start a separate single-use broker for each projection. Repeat `--backing-add LABEL SOCKET ID` with or without a default projection. If you supply `--backing-socket` and `--backing-expect`, the default label is `records`. A mount supports up to eight projections. Use unique labels matching `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`. Each socket path must differ from all other endpoints and the control credential path. A failed verification stops the entire mount. Restart brokers that have already handed off before retrying. See the [combined mount example](mcpfs-architecture.md#combine-local-files-and-managed-servers).
+
+The label determines the filename `local/LABEL.EXTENSION`. A v2 manifest defaults to Parquet. An explicit `profile=opaque` supplies raw `application/octet-stream` bytes. Allowed extensions are `vcf.gz`, `vcf`, `bam`, `cram`, `h5ad` and `bin`. An extension alone cannot establish format validity. Authorization covers the entire file. Only the administrator can supply local descriptors. Other MCP servers cannot select a projection.
+
+## What a read verifies
+
+1. The administrator supplies the projection directory, an independently retained 64-digit lowercase hexadecimal ID and a new absolute socket path of at most 107 bytes. Avoid symbolic links. The current user must own the parent directory with mode `0700`. The socket uses `0600`. Both Linux peers check the effective UID through `SO_PEERCRED`. Trust extends to other processes under that UID, the host and the mount process.
+2. At startup mcpfs reads `MCPFS_BACKING_SOCKET`, `MCPFS_BACKING_EXPECT` and an optional `MCPFS_BACKING_FILES` array of triples. The Python broker sends the canonical manifest without `projection_id` (up to 64 KiB) once over a local `SOCK_SEQPACKET` socket. It passes two read-only descriptors via `SCM_RIGHTS` in data and proof order. The receiver waits at most three seconds, checks manifest SHA-256, format and version fields, file types, open modes and lengths. Data paths, descriptors and contents stay outside MCP. Guests and MCP servers cannot select host paths.
+3. On a cache miss, `pread` fetches complete 64 KiB blocks, with the final block read at its actual length. Leaf hashes use `SHA256(0x00 || block)`. A proof page contains at most 128 digests in 4,096 bytes. Parent hashes use `SHA256(0x01 || page)`. The reader verifies the path to the root bound by the projection ID, including reads of headers and footers. Failure of any required data or proof produces an I/O error for the whole request. No partial results are returned.
+4. FUSE and virtiofs pin the open handle before dispatching reads to bounded workers. Requests above 1 MiB return a short read. The mount divides a budget of 64 verified blocks (4 MiB) evenly among projections, rounding each share down. Concurrent misses for the same block share one verification. A change in size, mtime or ctime on either descriptor invalidates the cache. Timestamps are invalidation hints. A cached slice comes from the original verified buffer, so this is not a continuous check of storage health.
 5. Ordinary files use direct I/O. On Linux, successful `FS_IOC_MEASURE_VERITY` on **both** the data and proof descriptors enables the kernel page cache and read-only memory mapping. The runtime cannot turn verity on. It still verifies each cold fill against the independent projection root. Check `user.bio.io_mode` for `direct` or `fs-verity`. Kernel caching and read-ahead mean VFS requests cannot establish what a process actually consumed. No zero-copy or throughput guarantee is implied.
 6. To test this on Linux x86-64, set `MCPFS_TEST_FSVERITY` to a private writable test directory on a filesystem with verity enabled and run `python tests/mcpfs_kernel.py`. The test seals only its temporary synthetic pair. Without that variable it checks direct I/O.
 
-按块读取仅认证实际访问的内容。未读取区域中的损坏可能一直未被发现。挂载阶段不会重算整张表的 SHA-256、重放源记录、重验 Parquet 语义或验证发布者身份。需要这些检查时，请结合 `columnar verify` 与来源审核。单次传递仅支持一份 v2 投影，未开放任意二进制文件、H5AD、远程路径或其他 MCP 服务器。离线策略本身也不提供操作系统级网络隔离。
+Block checks authenticate only the bytes read. Damage elsewhere can go undetected. Mounting skips full SHA-256 recomputation, source replay, Parquet semantic checks and publisher authentication. Use `bm data columnar verify` and review provenance for these checks. Inspect opaque formats and their origins separately. Offline mode alone provides no operating-system network isolation.
 
-## 无 FUSE 的测试
+## Test without FUSE
 
 ```bash
 python -m pytest -q tests/test_backing.py
@@ -64,4 +70,4 @@ python tests/mcpfs_backing_fixture.py "$base/bytes" --synthetic
 python tests/mcpfs_backing_fixture.py "$base/large" --sparse-gib 10
 ```
 
-第一份样本用 PyArrow 写出真实 Parquet 编码，所有记录均为合成数据。后两份只测试字节读取与证明，不能交给 Parquet 解码器。稀疏文件覆盖 4 GiB 以上偏移和多层证明，生成证明仍会扫描全部逻辑字节。样本没有源登记库，输出 ID 仅用于本地测试。Rust 的 `paged::tests::authenticated_boundary_reads_and_denials` 还检查跨块读取、末块、错误摘要、事后改写和截短。
+The first fixture contains synthetic records encoded as Parquet by PyArrow. The other two exercise byte reads and proofs only. Do not pass them to a Parquet decoder. The sparse file tests offsets beyond 4 GiB and multilevel proofs. Generating proofs still scans every logical byte. The fixtures lack a source registry. Use their IDs only for local tests. The Rust test `paged::tests::authenticated_boundary_reads_and_denials` covers cross-block reads, final blocks, incorrect digests, mutation and truncation.

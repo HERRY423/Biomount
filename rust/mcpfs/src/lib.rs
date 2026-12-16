@@ -35,7 +35,7 @@ pub fn run_helper(args: &[OsString]) -> Result<bool> {
                             .is_some_and(|p| p == "tools")
                     })
                     .context("MCPFS_CTL_SOCK needs a tools/NAME path")?;
-                return mcpfs_ioctl::control::invoke(Path::new(&socket), name, rest);
+                return mcpfs_ioctl::control::invoke_from_path(Path::new(&socket), name, rest);
             }
             mcpfs_ioctl::invoke_cli(file, rest)
         }

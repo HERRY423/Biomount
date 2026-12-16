@@ -12,7 +12,7 @@ import tempfile
 from . import advisory_store, drift, execution, observations, policy, review, row_evidence
 from .clinvar_variants import CLASSES
 from .discovery import at
-from .projects import json_bytes
+from .projects import GENE_KEY, json_bytes
 from .readset import ReadSet, claim_id
 from .recheck import _atomic, _safe_output
 from .snapshots import Snapshot, digest, safe_path
@@ -35,7 +35,7 @@ RNA = "rna.differential"
 RNA_COLUMNS = {RNA + ".q": "q_value", RNA + ".log2fc": "log2_fold_change",
                RNA + ".delta_log2_cpm": "delta_log2_cpm"}
 RNA_PATH = re.compile(r"transcriptome/[a-z0-9][a-z0-9-]{0,95}/record\.json")
-RECORD = re.compile(r"(?:gene/[A-Z0-9][A-Z0-9.-]*/record\.json|"
+RECORD = re.compile(rf"(?:gene/{GENE_KEY}/record\.json|"
                     r"variant/GRCh3[78]/[A-Za-z0-9_.-]+/annotation\.json|sha256:[a-f0-9]{64})")
 VALID = {
     CLASS: lambda x: isinstance(x, str) and x in (*CLASSES.values(), "conflicting"),

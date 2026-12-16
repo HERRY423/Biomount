@@ -5,6 +5,7 @@ import json
 import re
 
 from . import review
+from .config import msg
 from .projects import WINDOWS_DEVICES, json_bytes
 from .snapshots import digest
 
@@ -151,21 +152,21 @@ def _detail(row, plan, steps, private, tracked):
     md = review._md
     step = row["step"]
     lines = [f'## {md(step)} · {md(row["action"])}', "",
-             f'本次变化 {md(row["transition"])}，起始步骤 {md(row.get("roots", []))}。', ""]
+             msg("Transition {} · Originating steps {}", md(row["transition"]), md(row.get("roots", []))), ""]
     if "integrity" in row:
-        lines += [f'文件核验 {md(row["integrity"])}，关联结论 {md(row["claims"])}。', "",
-                  f'登记摘要 {md(row["baseline_sha256"])}，当前摘要 {md(row["observed_sha256"])}。', ""]
+        lines += [msg("File integrity {} · Related claims {}", md(row["integrity"]), md(row["claims"])), "",
+                  msg("Registered digest {} · Observed digest {}", md(row["baseline_sha256"]), md(row["observed_sha256"])), ""]
     elif row.get("outputs"):
-        lines += [f'依赖产物 {md(row["outputs"], 600)}。', ""]
+        lines += [msg("Related outputs {}", md(row["outputs"], 600)), ""]
     if row.get("items"):
-        lines += [f'可在[证据队列](../../workspace/review/queue.tsv)查看比较项 {md(row["items"])}。', ""]
+        lines += [msg("See items {} in the [evidence queue](../../workspace/review/queue.tsv).", md(row["items"])), ""]
     if not plan or step not in steps:
         return lines
     linked = set()
     for origin in dict.fromkeys([step, *row.get("roots", [])]):
         detail = steps[origin]
         if detail["reasons"]:
-            lines += [f'步骤 {md(origin)} 的判定依据为 {md(detail["reasons"], 400)}。', ""]
+            lines += [msg("Reasons for step {} · {}", md(origin), md(detail["reasons"], 400)), ""]
         for dep in plan["steps"][origin]["evidence"]:
             path = dep.get("baseline_record", "")
             if not private and path and path.startswith("transcriptome/") and path not in linked:
@@ -174,11 +175,12 @@ def _detail(row, plan, steps, private, tracked):
                 for entry in tracked:
                     if entry["study"] != study:
                         continue
-                    refs = [f'[{label}](../../{entry[key]})' for key, label in (
-                        ("changes", "成员变化"), ("statistics", "原始与校正统计量变化"), ("mapping_issues", "映射问题"))
-                            if entry.get(key)]
+                    labels = (("changes", msg("Membership changes")),
+                              ("statistics", msg("Changes in raw and adjusted statistics")),
+                              ("mapping_issues", msg("Mapping issues")))
+                    refs = [f'[{label}](../../{entry[key]})' for key, label in labels if entry.get(key)]
                     if entry.get("selected"):
-                        refs.append(f"[所用派生规则](../../workspace/snapshots/current/transcriptome/{study}/recipe.json)")
+                        refs.append(msg("[Derivation rules](../../workspace/snapshots/current/transcriptome/{}/recipe.json)", study))
                     if refs:
                         lines += [" · ".join(refs), ""]
             if not dep.get("selector"):
@@ -186,21 +188,22 @@ def _detail(row, plan, steps, private, tracked):
             selector = dep["selector"]
             lines += [f'### {md(dep["field"])} · {md(selector.get("column") or "row")}', ""]
             if private:
-                lines += ["样本相关行键和数值仅在受限快照中查看。", ""]
+                lines += [msg("View sample row keys and values only in the restricted snapshot."), ""]
                 continue
             before = dep["baseline_record"].rpartition("/")[0] + "/" + dep["baseline_evidence"]["table"]
             after = dep["current_record"].rpartition("/")[0] + "/" + dep["current_evidence"]["table"]
-            lines += [f'行键 {md(selector["row"], 600)}。', "",
-                      f'[基线值](../../workspace/snapshots/baseline/{before}) {md(dep["before"], 1000)} → '
-                      f'[候选值](../../workspace/snapshots/current/{after}) {md(dep["after"], 1000)}。', ""]
+            lines += [msg("Row key {}", md(selector["row"], 600)), "",
+                      msg("[Baseline](../../workspace/snapshots/baseline/{}) {} → "
+                          "[Candidate](../../workspace/snapshots/current/{}) {}",
+                          before, md(dep["before"], 1000), after, md(dep["after"], 1000)), ""]
             if "predicate" in dep:
-                lines += [f'预先登记的条件 {md(dep["predicate"])}，满足条件的状态 '
-                          f'{md(dep["baseline_pass"])} → {md(dep["current_pass"])}。', ""]
+                lines += [msg("Registered condition {} · Passed {} → {}", md(dep["predicate"]),
+                              md(dep["baseline_pass"]), md(dep["current_pass"])), ""]
             if dep["family_changed"]:
                 a, b = dep["baseline_evidence"]["family_size"], dep["current_evidence"]["family_size"]
-                size = f"参检数仍为 {a}" if a == b else f"参检数从 {a} 变为 {b}"
-                lines += [f'校正家族或家族内原始 p 值已变化，{size}。', ""]
-            lines += [f'{md(dep["reason"])}。', ""]
+                size = msg("the test count stayed at {}", a) if a == b else msg("the test count changed from {} to {}", a, b)
+                lines += [msg("The adjustment family or its raw p-values changed and {}.", size), ""]
+            lines += [msg("Reason · {}", md(dep["reason"])), ""]
     return lines
 
 
@@ -231,15 +234,15 @@ def render(baseline, previous, current, plan, steps, bindings, claims, artifacts
             grouped[row[kind]].append(row)
         for label, rows in sorted(grouped.items()):
             page = "review/" + pages[kind][label]
-            heading = "研究结论" if kind == "claim" else "计算产物"
+            heading = msg("Study claim") if kind == "claim" else msg("Computed output")
             lines = [f'# {heading} · {review._md(label, 400)}', "",
-                     "[发布追踪](../tracking.tsv) · [待解决项](../unresolved.tsv) · [事件概览](../../README.md)", ""]
+                     msg("[Release tracking](../tracking.tsv) · [Unresolved items](../unresolved.tsv) · [Event overview](../../README.md)"), ""]
             if kind == "claim" and statements.get(label):
                 lines += [review._md(statements[label], 2000), ""]
             other = "output" if kind == "claim" else "claim"
             links = sorted({key for r in rows for key in r.get(other + "s", []) if key in pages[other]})
             if links:
-                lines += ["关联" + ("产物" if kind == "claim" else "结论") + " · " +
+                lines += [(msg("Related outputs") if kind == "claim" else msg("Related claims")) + " · " +
                           " · ".join(f"[{review._md(key, 400)}](../{pages[other][key]})" for key in links), ""]
             for row in rows:
                 lines += _detail(row, plan, steps, private, tracked)

@@ -342,11 +342,20 @@ def test_session_replays_pinned_ndjson_with_real_nextflow_retries(tmp_path, snap
 
     path = tmp_path / "events.ndjson"
     path.write_bytes(encode(lines[:1]))
+    # Byte-accurate gaps on one projection must survive a real workflow
+    # handoff even when the VFS returns one byte from each of many pages.
+    page = dict(fh=3, projection_id="c" * 64, scope="paged_bytes",
+                state="open", size=128 * 65536, released=False, ranges=[])
+    lines.append(dict(event="open", resource=page))
+    lines.extend(dict(event="read", fh=3, offset=i * 65536, length=1) for i in reversed(range(128)))
+    lines.append(dict(event="release", fh=3))
+    partial = dict(page, state="observed_partial", ranges=[[i * 65536, i * 65536 + 1] for i in range(128)],
+                   released=True)
     with bm.session(observed=path, trace=upstream("nf-core-rnaseq-trace.txt")) as run:
         path.write_bytes(encode(lines))
-    assert run.receipt["resources"] == [expected] and run.receipt["tools"] == [tool, tool]
+    assert run.receipt["resources"] == [expected, partial] and run.receipt["tools"] == [tool, tool]
     assert run.receipt["nextflow"]["same_name_after_failure"] == 4
-    assert capture._journal(json_bytes(run.receipt))["resources"] == [expected]
+    assert capture._journal(json_bytes(run.receipt))["resources"] == [expected, partial]
     for changes in ({"truncated": True}, {"dropped_resources": 2}, {"start_sha256": None}):
         with pytest.raises(ValueError, match="observation window"):
             capture._journal(json_bytes({**run.receipt, **changes}))
@@ -358,3 +367,35 @@ def test_session_replays_pinned_ndjson_with_real_nextflow_retries(tmp_path, snap
                 encode([*lines[:2], dict(event="read", fh=1, offset=0, length=2**64)])):
         with pytest.raises(ValueError):
             capture._journal(bad)
+
+
+def test_fragment_budgets_count_only_disjoint_ranges_and_preserve_holes(monkeypatch):
+    monkeypatch.setattr(capture, "BASE_RANGES", 2)
+    monkeypatch.setattr(capture, "SHARED_RANGES", 2)
+    monkeypatch.setattr(capture, "HANDLE_RANGES", 4)
+    entries = [dict(event="start", format=capture.OBSERVED, scope="vfs_calls_only")]
+    for fh in (1, 2):
+        entries.append(dict(event="open", resource=dict(fh=fh, projection_id="b" * 64, scope="paged_bytes",
+                                                       state="open", size=10, released=False, ranges=[])))
+
+    def read(fh, offset, length=1):
+        return dict(event="read", fh=fh, offset=offset, length=length)
+
+    def replay(*more):
+        raw = b"".join(json.dumps(dict(e, seq=i), separators=(",", ":")).encode() + b"\n"
+                       for i, e in enumerate([*entries, *more]))
+        return capture._journal(raw)["resources"]
+
+    entries.extend(read(1, offset) for offset in (8, 4, 0, 2, 0))
+    entries.extend([read(2, 0), read(2, 3)])
+    assert replay()[0]["ranges"] == [[0, 1], [2, 3], [4, 5], [8, 9]]
+    for fh in (1, 2):
+        with pytest.raises(ValueError, match="coverage overflow"):
+            replay(read(fh, 6))
+    first, second = replay(read(1, 1, 7), read(2, 6), read(2, 3))
+    assert first["ranges"] == [[0, 9]] and first["state"] == "observed_partial"
+    assert second["ranges"] == [[0, 1], [3, 4], [6, 7]]
+    assert replay(read(1, 1, 7), read(1, 9))[0]["state"] == "byte_complete"
+    monkeypatch.setattr(capture, "SHARED_RANGES", 10)
+    with pytest.raises(ValueError, match="coverage overflow"):
+        replay(read(1, 6))

@@ -43,3 +43,9 @@ For panel genes a pre-assembled dossier already exists:
 Keep each tool's `.provenance` and the dossier's `record.json`. Check `components`
 for `not_found`, `upstream_error`, or `error` before reporting a missing result.
 Record the database release separately when the source makes it available.
+
+For a report-enabled comparison, call `list_claims` to identify the operator's
+gene, MANE and constraint fields. Obtain a complete template from
+`report_template` and pass it to `verify_report`. Copy its measured fields
+and record the evaluation ID. Keep background discussion separate from the
+checked measurements.

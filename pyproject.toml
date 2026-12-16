@@ -7,6 +7,15 @@ name = "biomount"
 version = "0.3.0"
 description = "Verify frozen biological evidence and check research claims for changes offline, via CLI, MCP or mcpfs"
 readme = "README.md"
+authors = [{name = "Biomount contributors"}]
+keywords = ["bioinformatics", "clinvar", "vcf", "mcp", "reproducibility", "genomics"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3 :: Only",
+    "Typing :: Typed",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -25,6 +34,8 @@ bm = "biomount.brief_cli:main"
 biomountd = "biomount.daemon:main"
 
 [project.urls]
+Releases = "https://github.com/HERRY423/Biomount/releases"
+Issues = "https://github.com/HERRY423/Biomount/issues"
 Repository = "https://github.com/HERRY423/Biomount"
 Documentation = "https://github.com/HERRY423/Biomount/blob/main/docs/quickstart.md"
 
@@ -37,4 +48,4 @@ packages = [
 include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
-biomount = ["*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "data/citations/*.xml.gz", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+biomount = ["py.typed", "*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "data/citations/*.xml.gz", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]

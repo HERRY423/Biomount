@@ -6,6 +6,7 @@ import json
 from collections import Counter
 
 from . import execution, impact_views, review, workflow
+from .config import msg
 from .snapshots import digest
 
 STEP = ["step", "action", "transition", "direct", "after", "roots", "fields", "items", "reasons", "state_sha256"]
@@ -144,27 +145,28 @@ def derive(view, previous, prior_steps, plan, bindings, observed, event, delta, 
     overview.update(counts)
     if not private:
         change += ' · ' + (event["from"] or {}).get("release", "∅") + " → " + event["to"]["release"]
-    scope = "项目和工作流声明中，" if has_rules else ""
-    lines = [f'# 第 {event["sequence"]} 次版本切换 · {review._md(change)}', "",
-             f'与上次相比，{overview["event_material"]} 项证据实质变化，{overview["table_changes"]} 个研究视图发生变化。'
-             f'与登记基线相比，{scope}{len(affected)} 条结论、{outputs} 个已登记产物仍需处理。', "",
-             "[研究结论](claims.tsv) · [计算产物](artifacts.tsv) · [步骤依赖](steps.tsv) · [研究视图](tables.tsv)", "",
-             "[按结论或产物查阅](review/index.tsv) · [通路发布追踪](review/tracking.tsv) · "
-             f'[缺失、不可比和未追踪项](review/unresolved.tsv)（{counts["unresolved"]} 项）', "",
-             "[基线至当前的证据工作区](workspace/review/README.md) · [上次至本次的变化](event-drift.json)", "",
-             "使用 items 中的编号在工作区查证据，event_items 指向上次至本次的变化。roots 给出起始步骤。"
-             "transition 标明本次新变化、持续状态或恢复。"
-             "产物哈希异常和不可比证据需先复核。结论变化需要研究者判读。", ""]
+    scope = msg("Project and workflow scope · ") if has_rules else ""
+    lines = [msg("# Release activation {} · {}", event["sequence"], review._md(change)), "",
+             msg("Since the last activation · Material evidence changes {} · Study views changed {}. "
+                 "Compared with the registered baseline · {}Claims to review {} · Outputs to review {}.",
+                 overview["event_material"], overview["table_changes"], scope, len(affected), outputs), "",
+             msg("[Claims](claims.tsv) · [Outputs](artifacts.tsv) · [Dependencies](steps.tsv) · [Study views](tables.tsv)"), "",
+             msg("[Browse claims and outputs](review/index.tsv) · [Pathway releases](review/tracking.tsv) · "
+                 "[Missing, incomparable or untracked items](review/unresolved.tsv) ({})", counts["unresolved"]), "",
+             msg("[Baseline to current workspace](workspace/review/README.md) · [Changes since last activation](event-drift.json)"), "",
+             msg("Use `items` to find evidence in the workspace and `event_items` for the latest changes. "
+                 "The `roots` column lists the first affected steps. The `transition` column shows new, ongoing or resolved changes. "
+                 "Check mismatched output hashes and incomparable evidence first. Researchers must interpret claim changes."), ""]
     if plan:
-        lines += ["[证据重算计划](plan.json) 已纳入登记产物的完整性检查。执行前请再次核对本地文件。", ""]
+        lines += [msg("The [rerun plan](plan.json) checks registered outputs. Recheck local files before execution."), ""]
     if steps:
-        lines += ["| 步骤 | 当前动作 | 本次变化 | 影响来源 | 证据 |", "|---|---|---|---|---|"]
+        lines += [msg("| Step | Action | Transition | Origin | Evidence |"), "|---|---|---|---|---|"]
         for r in steps.values():
             lines.append("| " + " | ".join(review._md(v) for v in
                          (r["step"], r["action"], r["transition"], r["roots"], r["fields"])) + " |")
         lines.append("")
     if private:
-        lines += ["工作区内含样本数据，请保存在受限目录。汇总表使用匿名步骤和哈希标识。", ""]
+        lines += [msg("Keep this workspace in restricted storage. It contains sample data. Summary tables use anonymous steps and hashed IDs."), ""]
     files = {"README.md": "\n".join(lines).encode(), "claims.tsv": review._tsv(CLAIM, claims),
              "artifacts.tsv": review._tsv(ARTIFACT, artifacts), "steps.tsv": review._tsv(STEP, steps.values()),
              "tables.tsv": review._tsv(TABLE, changed)}

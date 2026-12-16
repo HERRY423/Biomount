@@ -1,5 +1,8 @@
 """Publish one reviewed weekly artifact from the protected GitHub workflow only."""
 
+from datetime import date, datetime, timezone
+import filecmp
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,15 +14,19 @@ import sys
 import tempfile
 import zipfile
 
+from biomount.execution import digest
 from biomount.feed_signature import ISSUER, LIMIT, OBSERVATORY_IDENTITY
-from biomount.observatory import MAX_MANIFEST, MAX_SIZE
+from biomount.feed_sync import MAX_FILES, MAX_PACK, MAX_ROLLING, SIGNATURE, rolling_bytes
+from biomount.observatory import FORMAT, INPUTS, MAX_MANIFEST, MAX_SIZE, _continuity
+from biomount.projects import json_bytes
+from scripts.observatory_inputs import MAX_CANDIDATE
 
 REPO = "HERRY423/Biomount"
 GIT_REF = "refs/heads/observatory"
 REGISTRY = "ghcr.io/herry423/biomount-observatory"
-SIGNATURE = "manifest.sigstore.json"
 OBJECT = re.compile(r"objects/[0-9a-f]{64}\.parquet")
-MAX_PACK = 1536 * 1024 * 1024  # Keep the Git transfer below the hosting service's 2 GiB push limit.
+INDEX = "rolling.json"
+ASSET = "observatory.zip"
 
 
 def command(*args, cwd=None, stdout=subprocess.PIPE):
@@ -50,11 +57,14 @@ def unpack(archive, target):
     (target / "objects").mkdir(parents=True)
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
-        if len(names) != len(set(names)) or "manifest.json" not in names:
-            raise ValueError("duplicate entries or missing manifest")
+        if (len(names) != len(set(names)) or "manifest.json" not in names
+                or len(names) - names.count("objects/") + 1 > MAX_FILES):
+            raise ValueError("duplicate entries, missing manifest or too many shards for signed sync")
         total = 0
         for item in z.infolist():
             name = item.filename
+            if item.orig_filename != name or item.flag_bits & 1:
+                raise ValueError("invalid artifact name or encrypted entry")
             manifest = name == "manifest.json"
             total += item.file_size
             if name == "objects/" and not item.file_size and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFDIR):
@@ -62,14 +72,21 @@ def unpack(archive, target):
             if (
                 (not manifest and not OBJECT.fullmatch(name))
                 or stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG)
-                or item.file_size > (MAX_MANIFEST if manifest else MAX_SIZE) or total > MAX_PACK
+                or not 0 < item.file_size <= (MAX_MANIFEST if manifest else MAX_SIZE) or total > MAX_PACK
             ):
                 raise ValueError("unexpected or oversized observatory artifact entry")
             with z.open(item) as src, (target / name).open("xb") as dest:
                 shutil.copyfileobj(src, dest)
 
 
-def download(artifact_id, release_id, target):
+def _sha256(stream):
+    checksum = hashlib.sha256()
+    for block in iter(lambda: stream.read(1 << 20), b""):
+        checksum.update(block)
+    return checksum.hexdigest()
+
+
+def download(artifact_id, release_id, target, *, require_digest=False):
     def api(path):
         return json.loads(command("gh", "api", f"repos/{REPO}{path}"))
 
@@ -80,33 +97,160 @@ def download(artifact_id, release_id, target):
     candidate_origin(meta, api(f'/actions/runs/{meta["workflow_run"]["id"]}'))
     with tempfile.TemporaryFile() as archive:
         command("gh", "api", f"repos/{REPO}{path}/zip", stdout=archive)
+        size = archive.seek(0, 2)
+        archive.seek(0)
+        if (not 0 < size <= MAX_PACK or ((require_digest or "digest" in meta) and
+                (size != meta["size_in_bytes"] or meta.get("digest") != "sha256:" + _sha256(archive)))):
+            raise ValueError("downloaded artifact size or SHA-256 differs from the official Actions receipt")
         unpack(archive, target)
     # Full semantic validation is shared with recipients. Do this before keyless signing.
     command(sys.executable, "-m", "biomount.brief_cli", "--mode", "offline", "data", "observatory",
             "verify", target, "--expect", release_id, "--require-full", stdout=None)
     manifest = json.loads((target / "manifest.json").read_bytes())
-    if manifest["scope"] != "full" or set(manifest["sources"]) != {"clinvar", "mane", "hgnc", "retractions"}:
+    if manifest["scope"] != "full" or set(manifest["sources"]) != set(INPUTS):
         raise ValueError("only the full public four-source projection can be released")
     return manifest["observed"]
+
+
+def check_signature(target):
+    if not 0 < (target / SIGNATURE).stat().st_size <= LIMIT:
+        raise ValueError("invalid Sigstore bundle size")
+    bundle = json.loads((target / SIGNATURE).read_bytes())
+    entries = bundle["verificationMaterial"]["tlogEntries"]
+    if (not bundle.get("messageSignature") or not isinstance(entries, list) or not entries
+            or not all(entry["inclusionProof"]["checkpoint"]["envelope"] for entry in entries)):
+        raise ValueError("missing Rekor inclusion proof")
+    command("cosign", "verify-blob", "--bundle", SIGNATURE, "--certificate-identity", OBSERVATORY_IDENTITY,
+            "--certificate-oidc-issuer", ISSUER, "manifest.json", cwd=target)
 
 
 def sign_or_check(target):
     if not (target / SIGNATURE).exists():
         command("cosign", "sign-blob", "--yes", "--oidc-provider", "github-actions",
                 "--bundle", SIGNATURE, "manifest.json", cwd=target)
-    bundle = json.loads((target / SIGNATURE).read_bytes())
-    entries = bundle["verificationMaterial"]["tlogEntries"]
-    if not entries or not all(entry["inclusionProof"]["checkpoint"]["envelope"] for entry in entries):
-        raise ValueError("missing Rekor inclusion proof")
-    command("cosign", "verify-blob", "--bundle", SIGNATURE, "--certificate-identity", OBSERVATORY_IDENTITY,
-            "--certificate-oidc-issuer", ISSUER, "manifest.json", cwd=target)
+    check_signature(target)
 
 
 def files(target):
     return ["manifest.json", *(f"objects/{p.name}" for p in sorted((target / "objects").iterdir()))]
 
 
-def publish_git(target, release_id, repo):
+def release_catalog():
+    """List all dated assets, including drafts from interrupted uploads."""
+    query = ('.[] | select(.tag_name | startswith("observatory-")) | '
+             '{tag_name, draft, prerelease, body: (.body // ""), '
+             'assets: [.assets[] | {name, size, state}]} | @json')
+    raw = command("gh", "api", "--paginate", "--jq", query, f"repos/{REPO}/releases?per_page=100")
+    catalog = {}
+    for line in raw.splitlines():
+        row = json.loads(line)
+        tag = re.fullmatch(r"observatory-(\d{4}-\d\d-\d\d)", row["tag_name"])
+        if not tag:
+            continue
+        if tag[1] in catalog:
+            raise ValueError("ambiguous dated observatory release")
+        catalog[tag[1]] = row
+    return catalog
+
+
+def rolling_history(observed, release_id, catalog):
+    """Bracket the earliest queryable month. Never invent weeks across a gap."""
+    latest = date.fromisoformat(observed)
+    start = date(latest.year - int(latest.month < 12), latest.month % 12 + 1, 1)
+    entries = [{"observed": observed, "release_id": release_id}]
+    for label in sorted(catalog, reverse=True):
+        prior = date.fromisoformat(label)
+        row = catalog[label]
+        if prior > latest:
+            raise ValueError("refusing to publish behind a newer observation")
+        # Advancing past an interrupted publication would make that draft
+        # impossible to resume, even when more than a week has elapsed.
+        if row["draft"] and label != observed:
+            raise ValueError("complete the previous weekly publication before continuing")
+        if (latest - prior).days > 7:
+            print(f"Weekly gap after {label}. Historical coverage starts at {latest.isoformat()}.")
+            break
+        # The original notes line is a locator only. The signed Git manifest
+        # must independently authenticate both the date and the digest.
+        match = re.fullmatch(r"Signed public observation ([a-f0-9]{64})", row["body"].partition("\n")[0].strip())
+        if not match or row["prerelease"]:
+            raise ValueError("unexpected weekly release identity or status")
+        if label == observed:
+            if match[1] != release_id:
+                raise ValueError("conflicting release for this date")
+            continue
+        archives = [a for a in row["assets"] if a["name"] == ASSET]
+        if (len(archives) != 1 or archives[0]["state"] != "uploaded"
+                or not 0 < archives[0]["size"] <= MAX_PACK):
+            raise ValueError("complete the previous weekly publication before continuing")
+        entries.append({"observed": label, "release_id": match[1]})
+        latest = prior
+        if latest <= start or len(entries) == MAX_ROLLING:
+            break
+    return list(reversed(entries))
+
+
+def prepare_index(target, release_id, observed, catalog):
+    """Reject unpublishable candidates before requesting any signature or writing a mirror."""
+    if date.fromisoformat(observed) > datetime.now(timezone.utc).date():
+        raise ValueError("future observation")
+    sources = json.loads((target / "manifest.json").read_bytes())["sources"]
+    if not (sources["clinvar"].get("allele_projection") and sources["retractions"].get("current_events")):
+        raise ValueError("expected a current allele projection and current retraction events")
+    names = files(target)
+    size = sum((target / name).stat().st_size for name in names)
+    # Allow for the signature and both ZIP headers per entry, including the directory trailer.
+    if (len(names) + 1 > MAX_FILES or size > MAX_CANDIDATE
+            or size + LIMIT + 256 * (len(names) + 1) > MAX_PACK):
+        raise ValueError("candidate exceeds publication size budget")
+    history = rolling_history(observed, release_id, catalog)
+    (target.parent / INDEX).write_bytes(rolling_bytes(history))
+    return history
+
+
+def check_history(git, repo, entries, current):
+    """Fetch only signed manifests, never materialize historical data trees."""
+    for entry in reversed(entries[:-1]):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, limit in (("manifest.json", MAX_MANIFEST), (SIGNATURE, LIMIT)):
+                obj = f'FETCH_HEAD:releases/{entry["release_id"]}/{name}'
+                if not 0 < int(git("cat-file", "-s", obj)) <= limit:
+                    raise ValueError("unexpected history object size")
+                with (root / name).open("xb") as out:
+                    command("git", "-c", "credential.helper=!gh auth git-credential",
+                            "cat-file", "blob", obj, cwd=repo, stdout=out)
+            check_signature(root)  # Verification only, never re-sign a historical manifest.
+            raw = (root / "manifest.json").read_bytes()
+            prior = json.loads(raw)
+            if (raw != json_bytes(prior) or prior["scope"] != "full" or prior["format"] != FORMAT
+                    or prior["observed"] != entry["observed"] or set(prior["sources"]) != set(INPUTS)
+                    or prior["release_id"] != entry["release_id"]
+                    or digest({k: v for k, v in prior.items() if k != "release_id"}) != entry["release_id"]):
+                raise ValueError("mismatched historical release identity")
+            _continuity(prior, current)
+            current = prior
+
+
+def _check_publications(catalog, git_ids, release_id):
+    # A Git push precedes GHCR and the public release. Even without a draft,
+    # an interrupted run must finish with the same ID before another can sign.
+    public = set()
+    for row in catalog.values():
+        first = row["body"].partition("\n")[0].strip()
+        match = re.fullmatch(r"Signed public observation ([a-f0-9]{64})", first)
+        if not match or row["prerelease"] or match[1] in public:
+            raise ValueError("ambiguous publication history")
+        if row["draft"]:
+            if match[1] != release_id:
+                raise ValueError("complete the previous weekly publication before continuing")
+        else:
+            public.add(match[1])
+    if not public <= git_ids or git_ids - public - {release_id}:
+        raise ValueError("incomplete observatory publication. Reconcile Git and public releases before signing")
+
+
+def publish_git(target, release_id, repo, *, history=(), catalog=None):
     # A bare, single-branch repository. Never check out or execute anything in the data branch.
     remote = f"https://github.com/{REPO}.git"
     command("git", "init", "--bare", "--quiet", repo)
@@ -122,6 +266,10 @@ def publish_git(target, release_id, repo):
         git("fetch", "-q", "--depth=1", "--no-tags", "--filter=blob:none", "origin", GIT_REF)
         git("read-tree", "FETCH_HEAD")
         parent = ["-p", "FETCH_HEAD"]
+    ids = set(git("ls-tree", "-d", "--name-only", "FETCH_HEAD:releases").splitlines()) if parent else set()
+    _check_publications(catalog or {}, ids, release_id)
+    if history:
+        check_history(git, repo, history, json.loads((target / "manifest.json").read_bytes()))
     prefix = f"releases/{release_id}/"
     blobs = {name: git("hash-object", "-w", "--no-filters", target / name) for name in files(target)}
     existing = {}
@@ -191,20 +339,58 @@ def release_archive(target, archive):
         raise ValueError("oversized observatory asset")
 
 
-def publish_release(target, release_id, observed):
-    import filecmp
+def publish_release(target, release_id, observed, history, existing):
+    """Finish a matching draft after an interrupted upload. Never overwrite a public asset."""
     tag = "observatory-" + observed
-    archive = target.parent / "observatory.zip"
+    archive, index = target.parent / ASSET, target.parent / INDEX
+    raw = rolling_bytes(history)
+    if history[-1] != {"observed": observed, "release_id": release_id} or index.read_bytes() != raw:
+        raise ValueError("rolling index differs from verified publication history")
     release_archive(target, archive)
-    # Never replace an existing asset, even on retry.
-    tags = json.loads(command("gh", "release", "list", "--repo", REPO, "--limit", "100", "--json", "tagName"))
-    if not any(row["tagName"] == tag for row in tags):
+    pin = hashlib.sha256(raw).hexdigest()
+    clinvar = json.loads((target / "manifest.json").read_bytes())["sources"]["clinvar"]
+    windows = "included" if clinvar.get("reference_windows") else "absent"
+    count = len(history)
+    noun = "observation" if count == 1 else "observations"
+    month = observed[:7]
+    if history[0]["observed"] <= month + "-01":
+        guidance = f"Use the rolling index with `--since {month}` to check this month's observations."
+    else:
+        guidance = ("Use observatory.zip for the current observation. "
+                    "The index does not yet cover the first day of a month for `--since`.")
+    notes = (f"Signed public observation {release_id}\n\n"
+             f"The rolling.json index covers {count} {noun} from {history[0]['observed']} to {observed}.\n\n"
+             f"ClinVar reference windows for the current observation are {windows}.\n\n"
+             f"Verify both pins independently. Index pins are `--expect {release_id} --history-sha256 {pin}`.\n\n"
+             f"{guidance}")
+    assets = [archive, index]
+    if existing is None:
         command("gh", "release", "create", tag, "--repo", REPO, "--target", os.environ["GITHUB_SHA"],
-                "--latest=false", "--title", tag, "--notes", f"Signed public observation {release_id}", archive)
-    downloaded = target.parent / "received.zip"
-    command("gh", "release", "download", tag, "--repo", REPO, "--pattern", archive.name, "--output", downloaded)
-    if not filecmp.cmp(archive, downloaded, shallow=False):
-        raise ValueError("conflicting observatory release asset")
+                "--draft", "--title", tag, "--notes", notes)
+        existing = {"draft": True, "assets": [], "body": notes}
+    present = {a["name"]: a for a in existing["assets"]}
+    if (len(present) != len(existing["assets"]) or not present.keys() <= {ASSET, INDEX}
+            or existing["body"].replace("\r\n", "\n").strip() != notes):
+        raise ValueError("conflicting observatory release metadata")
+    # Check what is already there before adding anything to a draft.
+    for asset in sorted(assets, key=lambda p: p.name not in present):
+        if asset.name not in present:
+            if not existing["draft"]:
+                raise ValueError("incomplete public observatory release")
+            command("gh", "release", "upload", tag, "--repo", REPO, asset)
+        elif present[asset.name]["state"] != "uploaded" or present[asset.name]["size"] != asset.stat().st_size:
+            raise ValueError("conflicting observatory release asset")
+        downloaded = target.parent / ("received-" + asset.name)
+        command("gh", "release", "download", tag, "--repo", REPO, "--pattern", asset.name, "--output", downloaded)
+        if not filecmp.cmp(asset, downloaded, shallow=False):
+            raise ValueError("conflicting observatory release asset")
+        downloaded.unlink()
+    if existing["draft"]:
+        command("gh", "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest=false")
+    print(notes)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as out:
+            print(notes, file=out)
 
 
 def main():
@@ -216,10 +402,12 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         root = Path(work).resolve()
         target = root / "candidate"
-        observed = download(artifact, ident, target)
-        publish_git(target, ident, root / "mirror.git")
+        observed = download(artifact, ident, target, require_digest=True)
+        catalog = release_catalog()
+        history = prepare_index(target, ident, observed, catalog)
+        publish_git(target, ident, root / "mirror.git", history=history, catalog=catalog)
         publish_registry(target, ident, observed, root / "layout")
-        publish_release(target, ident, observed)
+        publish_release(target, ident, observed, history, catalog.get(observed))
 
 
 if __name__ == "__main__":

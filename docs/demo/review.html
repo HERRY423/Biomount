@@ -1,0 +1,313 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; style-src 'sha256-/Z7Ot3w+TziOTcD2A3LIHBed34eIHBAE3wWW2nAHEdA='; script-src 'sha256-wwPxowJUk2j7+sCr9SbyfV6Cy0PpBm3YJ6pqLZcNEsk='">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biomount · Offline evidence review</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f2;color:#193738;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+main,aside,footer{width:min(94%,60rem);margin:auto}
+aside{padding:1.45rem 0;border-bottom:1px solid #bdcfca;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+aside strong{margin-right:auto;letter-spacing:.12em;color:#105c54}
+aside strong:before{content:"";display:inline-block;width:1em;height:1em;margin-right:.6em;
+background:linear-gradient(132deg,#006c62 46%,transparent 47% 58%,#dd804a 59%);border-radius:35% 0}
+h1{font:normal clamp(2.3rem,6vw,4rem)/1.08 Georgia,serif;margin:.58em 0 .45em;letter-spacing:-.04em}
+h2,h3,h4{font-size:1rem;margin:0}h2{font-size:1.12rem;flex:1}h4{margin-top:1rem}
+small{font:600 .77rem/1.5 system-ui;letter-spacing:.09em;text-transform:uppercase;color:#506b69}
+.metrics,.pair{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+.metrics{background:#16554f;color:#deefea;border-radius:12px;overflow:hidden}
+.metrics div{padding:.9rem 1.3rem;font-size:.88rem;border-left:1px solid #ffffff30}
+.metrics strong{display:block;font:2.25rem/1.2 Georgia,serif;color:white}
+p,footer{color:#40605d}details{padding:.5rem 0}summary{cursor:pointer;color:#105f58;font-weight:600}
+summary:hover{text-decoration:underline}
+dl,pre{font: .85rem/1.6 monospace;background:#eff3f0;padding:1rem;white-space:pre-wrap;margin:.5rem 0}
+dl{display:grid;grid-template-columns:26% auto;gap:.4rem 1rem}dt{font-weight:bold}dd{margin:0}
+nav,header,.trust{display:flex;align-items:center;gap:.85rem;flex-wrap:wrap}
+nav{margin:1.8rem 0 .5rem}input,select,button{min-width:0;max-width:100%;font:inherit;padding:.57rem .8rem;
+background:white;border:1px solid #a4beb8;border-radius:7px;color:inherit}
+input{flex:1 1 14rem}button{background:#174f4a;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}#pager{margin-top:.6rem}
+article{background:#fff;border:1px solid #d4dfda;border-radius:12px;margin:1rem 0;padding:1.25rem}
+header{padding-bottom:.85rem;border-bottom:1px solid #dce6df}section{margin-top:1rem}
+.pair{grid-template-columns:1fr 1fr;gap:1rem;margin:.75rem 0}
+.pair div{padding:.8rem 1rem;border-left:3px solid #9dafa9;background:#f3f5f4}
+.pair div+div{background:#e9f4ef;border-color:#338373}
+.pair strong{display:block;font-size:1.12rem}
+b,#check{font-size:.85rem;padding:.2rem .65rem;border-radius:5px}
+.ok{color:#11574e;background:#def1e8}.warn{color:#8f3815;background:#fce6d7}
+.practice{padding:1rem 1.25rem;border:1px solid #c7d6cf;border-radius:12px;background:white}
+.practice p{margin:.35rem 0 .85rem}#outcome{display:block;margin-top:.6rem}#outcome:empty{display:none}
+.prose strong,.prose p{break-after:avoid}.prose{box-decoration-break:clone}
+#matches,footer{font-size:.9rem}footer{padding:1rem 0 3rem}.trust{margin-top:1rem}
+@media(max-width:600px){.metrics{grid-template-columns:1fr 1fr}.pair,dl{grid-template-columns:1fr}.pair{gap:.4rem}
+article{padding:.85rem}nav input{flex-basis:100%}nav button,select{font-size:.9rem}}
+@media print{nav,.trust,button{display:none}body,article,.metrics,.metrics strong{background:white;color:black}
+header,summary,h3{break-after:avoid}.pair{break-inside:avoid}article{border-radius:0}main,aside,footer{width:100%}}
+
+.prose{margin:1.2rem 0 1.8rem;padding:1rem 1.25rem;border-left:5px solid #aa5400;
+background:#fff3d2;color:#653500;overflow-wrap:anywhere}
+.prose strong{letter-spacing:.08em;font-size:.85rem;color:#753600}
+.prose p{margin:.5rem 0;color:inherit}.prose .notes{white-space:pre-wrap;line-height:1.6}
+.prose code{display:block;font-size:.76rem;margin-top:.75rem}
+.ledger{background:#e7f4ee;color:#154f3f;border-left:5px solid #28745c;margin-bottom:1.3rem}
+</style></head><body>
+<aside><strong>BIOMOUNT</strong><small>Offline review</small><span id="check" role="status">Browser check pending</span></aside>
+<main><section class="practice"><strong>Practice signature</strong>
+<p>Check this historical audit using the included example key. Anyone can create a practice key.
+This exercise cannot identify a publisher.</p>
+<button id="practice" type="button">Verify practice signature</button>
+<span role="status" id="outcome"></span></section><div id="review"><h1>Advisory review</h1><div class="metrics"><div><strong>3</strong>Matches</div><div><strong>0</strong>Review</div><div><strong>4</strong>Uncovered fields</div><div><strong>0</strong>Unassessed records</div></div>
+<p>Historical exercise · No publisher signature. The audit digest and finding counts were checked. Advisory values describe the feed. Input records, feed signatures and coverage were not replayed. An uncovered field remains unknown.</p><details><summary>Provenance · No external ID supplied · Signature supplied · unchecked</summary>
+<dl><dt>Source ID</dt><dd>901d54e7c4fb70676ba1ceb293a6faa802234e7b45a9177c606e8a19122c2795</dd><dt>baseline</dt><dd>b38c9104f0de45d522c9db6dc999a878f4f71abc639314b61585e56c40b4a595</dd><dt>demo</dt><dd>{&quot;archive_sha256&quot;: &quot;c448b4c3de91775457fe0d09a748922af1fc51cd42756f9918ef9ae68c5b91bf&quot;, &quot;coverage&quot;: &quot;VCV000598618 only. VCV000587514 is outside this panel.&quot;, &quot;notice&quot;: &quot;Bundled historical exercise only. Not an official feed or a clinical interpretation.&quot;, &quot;observed&quot;: &quot;2026-12-12&quot;, &quot;source&quot;: &quot;NCBI ClinVar&quot;, &quot;trust&quot;: &quot;package digest pins, no publisher signature&quot;}</dd><dt>dependencies_sha256</dt><dd>Unavailable</dd><dt>feed_id</dt><dd>66fcf4aa4644275a1e40a2814611e65572896795a6d19b70c6e464f711fa1811</dd><dt>format</dt><dd>biomount.advisory-audit.v1</dd><dt>input_kind</dt><dd>snapshot</dd><dt>local_labels</dt><dd>true</dd><dt>readset_sha256</dt><dd>Unavailable</dd><dt>software_sha256</dt><dd>c660174baeb65e94bd22cbf3a0421bb1b7c070b85dec44b98da670a13f6b744d</dd><dt>summary</dt><dd>{&quot;advisories&quot;: 3, &quot;already_current&quot;: 0, &quot;claims&quot;: 0, &quot;matches&quot;: 3, &quot;outputs&quot;: 0, &quot;review&quot;: 0, &quot;steps&quot;: 0, &quot;unassessed_records&quot;: 0, &quot;unchanged&quot;: 1, &quot;uncovered&quot;: 4, &quot;unresolved_dependencies&quot;: 0}</dd></dl></details>
+<nav><input id="query" type="search" aria-label="Search evidence" placeholder="Search fields, values or receipts">
+<select id="status" aria-label="Result filter"><option value="">All results</option><option value="match">Match (3)</option></select>
+<button id="expand" type="button">Expand proofs</button></nav>
+<div id="matches" role="status"></div><div id="cards"><article data-status="match"><header><small>01</small><h2>clinvar.review_status</h2><b class="ok">match</b></header><div class="pair"><div><small>Advisory · Old</small><strong>1</strong></div><div><small>Advisory · New</small><strong>2</strong></div></div><details><summary>Finding · matched</summary><dl><dt>advisory_id</dt><dd>BM-4b1e0c287ec807d11139731ac1a8c80972fe7f19619b8ac69faa3d2631fd5a37</dd><dt>claims</dt><dd>{}</dd><dt>keys</dt><dd>[&quot;VCV000598618&quot;]</dd><dt>local_release</dt><dd>VCV000598618.1</dd><dt>material</dt><dd>true</dd><dt>outputs</dt><dd>[]</dd><dt>pointer</dt><dd>/clinvar_variants/rows/1/stars</dd><dt>reason</dt><dd>matched</dd><dt>record</dt><dd>gene/BRAF/record.json</dd><dt>severity</dt><dd>STRENGTHENED</dd><dt>steps</dt><dd>[]</dd><dt>stratum</dt><dd>Unavailable</dd><dt>versions</dt><dd>[&quot;VCV000598618.1&quot;, &quot;VCV000598618.10&quot;]</dd></dl></details></article><article data-status="match"><header><small>02</small><h2>clinvar.submitters</h2><b class="ok">match</b></header><div class="pair"><div><small>Advisory · Old</small><strong>1</strong></div><div><small>Advisory · New</small><strong>3</strong></div></div><details><summary>Finding · matched</summary><dl><dt>advisory_id</dt><dd>BM-968da8718801e8e2f6270c3e97739562814c9bf2e076728fcb10b40cdd6915b0</dd><dt>claims</dt><dd>{}</dd><dt>keys</dt><dd>[&quot;VCV000598618&quot;]</dd><dt>local_release</dt><dd>VCV000598618.1</dd><dt>material</dt><dd>false</dd><dt>outputs</dt><dd>[]</dd><dt>pointer</dt><dd>/clinvar_variants/rows/1/submitters</dd><dt>reason</dt><dd>matched</dd><dt>record</dt><dd>gene/BRAF/record.json</dd><dt>severity</dt><dd>STRENGTHENED</dd><dt>steps</dt><dd>[]</dd><dt>stratum</dt><dd>Unavailable</dd><dt>versions</dt><dd>[&quot;VCV000598618.1&quot;, &quot;VCV000598618.10&quot;]</dd></dl></details></article><article data-status="match"><header><small>03</small><h2>clinvar.last_evaluated</h2><b class="ok">match</b></header><div class="pair"><div><small>Advisory · Old</small><strong>2018-09-06</strong></div><div><small>Advisory · New</small><strong>2026-01-27</strong></div></div><details><summary>Finding · matched</summary><dl><dt>advisory_id</dt><dd>BM-7c21d4978e73fbf90333ae92dd510a72f9b48d1362431b90dc6ec4aa1a476ae6</dd><dt>claims</dt><dd>{}</dd><dt>keys</dt><dd>[&quot;VCV000598618&quot;]</dd><dt>local_release</dt><dd>VCV000598618.1</dd><dt>material</dt><dd>false</dd><dt>outputs</dt><dd>[]</dd><dt>pointer</dt><dd>/clinvar_variants/rows/1/last_evaluated</dd><dt>reason</dt><dd>matched</dd><dt>record</dt><dd>gene/BRAF/record.json</dd><dt>severity</dt><dd>REVIEW</dd><dt>steps</dt><dd>[]</dd><dt>stratum</dt><dd>Unavailable</dd><dt>versions</dt><dd>[&quot;VCV000598618.1&quot;, &quot;VCV000598618.10&quot;]</dd></dl></details></article></div></div></main>
+<footer>Research use only. Keep this file private. Verify its SHA-256 independently before opening.
+The browser checks embedded hashes. Authorship requires a separate signature check.</footer>
+<div hidden id="archive">{"id":"901d54e7c4fb70676ba1ceb293a6faa802234e7b45a9177c606e8a19122c2795","preimage":"eyJiYXNlbGluZSI6ImIzOGM5MTA0ZjBkZTQ1ZDUyMmM5ZGI2ZGM5OTlhODc4ZjRmNzFhYmM2MzkzMTRiNjE1ODVlNTZjNDBiNGE1OTUiLCJkZW1vIjp7ImFyY2hpdmVfc2hhMjU2IjoiYzQ0OGI0YzNkZTkxNzc1NDU3ZmUwZDA5YTc0ODkyMmFmMWZjNTFjZDQyNzU2Zjk5MThlZjlhZTY4YzViOTFiZiIsImNvdmVyYWdlIjoiVkNWMDAwNTk4NjE4IG9ubHkuIFZDVjAwMDU4NzUxNCBpcyBvdXRzaWRlIHRoaXMgcGFuZWwuIiwibm90aWNlIjoiQnVuZGxlZCBoaXN0b3JpY2FsIGV4ZXJjaXNlIG9ubHkuIE5vdCBhbiBvZmZpY2lhbCBmZWVkIG9yIGEgY2xpbmljYWwgaW50ZXJwcmV0YXRpb24uIiwib2JzZXJ2ZWQiOiIyMDI2LTEyLTEyIiwic291cmNlIjoiTkNCSSBDbGluVmFyIiwidHJ1c3QiOiJwYWNrYWdlIGRpZ2VzdCBwaW5zLCBubyBwdWJsaXNoZXIgc2lnbmF0dXJlIn0sImRlcGVuZGVuY2llc19zaGEyNTYiOm51bGwsImZlZWRfaWQiOiI2NmZjZjRhYTQ2NDQyNzVhMWU0MGEyODE0NjExZTY1NTcyODk2Nzk1YTZkMTliNzBjNmU0NjRmNzExZmExODExIiwiZmluZGluZ3MiOlt7ImFkdmlzb3J5X2lkIjoiQk0tNGIxZTBjMjg3ZWM4MDdkMTExMzk3MzFhYzFhOGM4MDk3MmZlN2YxOTYxOWI4YWM2OWZhYTNkMjYzMWZkNWEzNyIsImFmdGVyIjoyLCJiZWZvcmUiOjEsImNsYWltcyI6e30sImZpZWxkIjoiY2xpbnZhci5yZXZpZXdfc3RhdHVzIiwia2V5cyI6WyJWQ1YwMDA1OTg2MTgiXSwibG9jYWxfcmVsZWFzZSI6IlZDVjAwMDU5ODYxOC4xIiwibWF0ZXJpYWwiOnRydWUsIm91dHB1dHMiOltdLCJwb2ludGVyIjoiL2NsaW52YXJfdmFyaWFudHMvcm93cy8xL3N0YXJzIiwicmVhc29uIjoibWF0Y2hlZCIsInJlY29yZCI6ImdlbmUvQlJBRi9yZWNvcmQuanNvbiIsInNldmVyaXR5IjoiU1RSRU5HVEhFTkVEIiwic3RhdGUiOiJtYXRjaCIsInN0ZXBzIjpbXSwic3RyYXR1bSI6bnVsbCwidmVyc2lvbnMiOlsiVkNWMDAwNTk4NjE4LjEiLCJWQ1YwMDA1OTg2MTguMTAiXX0seyJhZHZpc29yeV9pZCI6IkJNLTk2OGRhODcxODgwMWU4ZTJmNjI3MGMzZTk3NzM5NTYyODE0YzliZjJlMDc2NzI4ZmNiMTBiNDBjZGQ2OTE1YjAiLCJhZnRlciI6MywiYmVmb3JlIjoxLCJjbGFpbXMiOnt9LCJmaWVsZCI6ImNsaW52YXIuc3VibWl0dGVycyIsImtleXMiOlsiVkNWMDAwNTk4NjE4Il0sImxvY2FsX3JlbGVhc2UiOiJWQ1YwMDA1OTg2MTguMSIsIm1hdGVyaWFsIjpmYWxzZSwib3V0cHV0cyI6W10sInBvaW50ZXIiOiIvY2xpbnZhcl92YXJpYW50cy9yb3dzLzEvc3VibWl0dGVycyIsInJlYXNvbiI6Im1hdGNoZWQiLCJyZWNvcmQiOiJnZW5lL0JSQUYvcmVjb3JkLmpzb24iLCJzZXZlcml0eSI6IlNUUkVOR1RIRU5FRCIsInN0YXRlIjoibWF0Y2giLCJzdGVwcyI6W10sInN0cmF0dW0iOm51bGwsInZlcnNpb25zIjpbIlZDVjAwMDU5ODYxOC4xIiwiVkNWMDAwNTk4NjE4LjEwIl19LHsiYWR2aXNvcnlfaWQiOiJCTS03YzIxZDQ5NzhlNzNmYmY5MDMzM2FlOTJkZDUxMGE3MmY5YjQ4ZDEzNjI0MzFiOTBkYzZlYzRhYTFhNDc2YWU2IiwiYWZ0ZXIiOiIyMDI2LTAxLTI3IiwiYmVmb3JlIjoiMjAxOC0wOS0wNiIsImNsYWltcyI6e30sImZpZWxkIjoiY2xpbnZhci5sYXN0X2V2YWx1YXRlZCIsImtleXMiOlsiVkNWMDAwNTk4NjE4Il0sImxvY2FsX3JlbGVhc2UiOiJWQ1YwMDA1OTg2MTguMSIsIm1hdGVyaWFsIjpmYWxzZSwib3V0cHV0cyI6W10sInBvaW50ZXIiOiIvY2xpbnZhcl92YXJpYW50cy9yb3dzLzEvbGFzdF9ldmFsdWF0ZWQiLCJyZWFzb24iOiJtYXRjaGVkIiwicmVjb3JkIjoiZ2VuZS9CUkFGL3JlY29yZC5qc29uIiwic2V2ZXJpdHkiOiJSRVZJRVciLCJzdGF0ZSI6Im1hdGNoIiwic3RlcHMiOltdLCJzdHJhdHVtIjpudWxsLCJ2ZXJzaW9ucyI6WyJWQ1YwMDA1OTg2MTguMSIsIlZDVjAwMDU5ODYxOC4xMCJdfV0sImZvcm1hdCI6ImJpb21vdW50LmFkdmlzb3J5LWF1ZGl0LnYxIiwiaW5wdXRfa2luZCI6InNuYXBzaG90IiwibG9jYWxfbGFiZWxzIjp0cnVlLCJyZWFkc2V0X3NoYTI1NiI6bnVsbCwic29mdHdhcmVfc2hhMjU2IjoiYzY2MDE3NGJhZWI2NWU5NGJkMjJjYmYzYTA0MjFiYjFiN2MwNzBiODVkZWM0NGI5OGRhNjcwYTEzZjZiNzQ0ZCIsInN1bW1hcnkiOnsiYWR2aXNvcmllcyI6MywiYWxyZWFkeV9jdXJyZW50IjowLCJjbGFpbXMiOjAsIm1hdGNoZXMiOjMsIm91dHB1dHMiOjAsInJldmlldyI6MCwic3RlcHMiOjAsInVuYXNzZXNzZWRfcmVjb3JkcyI6MCwidW5jaGFuZ2VkIjoxLCJ1bmNvdmVyZWQiOjQsInVucmVzb2x2ZWRfZGVwZW5kZW5jaWVzIjowfX0=","files":{"audit.json":"ewogICJhdWRpdF9pZCI6ICI5MDFkNTRlN2M0ZmI3MDY3NmJhMWNlYjI5M2E2ZmFhODAyMjM0ZTdiNDVhOTE3N2M2MDZlOGExOTEyMmMyNzk1IiwKICAiYmFzZWxpbmUiOiAiYjM4YzkxMDRmMGRlNDVkNTIyYzlkYjZkYzk5OWE4NzhmNGY3MWFiYzYzOTMxNGI2MTU4NWU1NmM0MGI0YTU5NSIsCiAgImRlbW8iOiB7CiAgICAiYXJjaGl2ZV9zaGEyNTYiOiAiYzQ0OGI0YzNkZTkxNzc1NDU3ZmUwZDA5YTc0ODkyMmFmMWZjNTFjZDQyNzU2Zjk5MThlZjlhZTY4YzViOTFiZiIsCiAgICAiY292ZXJhZ2UiOiAiVkNWMDAwNTk4NjE4IG9ubHkuIFZDVjAwMDU4NzUxNCBpcyBvdXRzaWRlIHRoaXMgcGFuZWwuIiwKICAgICJub3RpY2UiOiAiQnVuZGxlZCBoaXN0b3JpY2FsIGV4ZXJjaXNlIG9ubHkuIE5vdCBhbiBvZmZpY2lhbCBmZWVkIG9yIGEgY2xpbmljYWwgaW50ZXJwcmV0YXRpb24uIiwKICAgICJvYnNlcnZlZCI6ICIyMDI2LTEyLTEyIiwKICAgICJzb3VyY2UiOiAiTkNCSSBDbGluVmFyIiwKICAgICJ0cnVzdCI6ICJwYWNrYWdlIGRpZ2VzdCBwaW5zLCBubyBwdWJsaXNoZXIgc2lnbmF0dXJlIgogIH0sCiAgImRlcGVuZGVuY2llc19zaGEyNTYiOiBudWxsLAogICJmZWVkX2lkIjogIjY2ZmNmNGFhNDY0NDI3NWExZTQwYTI4MTQ2MTFlNjU1NzI4OTY3OTVhNmQxOWI3MGM2ZTQ2NGY3MTFmYTE4MTEiLAogICJmaW5kaW5ncyI6IFsKICAgIHsKICAgICAgImFkdmlzb3J5X2lkIjogIkJNLTRiMWUwYzI4N2VjODA3ZDExMTM5NzMxYWMxYThjODA5NzJmZTdmMTk2MTliOGFjNjlmYWEzZDI2MzFmZDVhMzciLAogICAgICAiYWZ0ZXIiOiAyLAogICAgICAiYmVmb3JlIjogMSwKICAgICAgImNsYWltcyI6IHt9LAogICAgICAiZmllbGQiOiAiY2xpbnZhci5yZXZpZXdfc3RhdHVzIiwKICAgICAgImtleXMiOiBbCiAgICAgICAgIlZDVjAwMDU5ODYxOCIKICAgICAgXSwKICAgICAgImxvY2FsX3JlbGVhc2UiOiAiVkNWMDAwNTk4NjE4LjEiLAogICAgICAibWF0ZXJpYWwiOiB0cnVlLAogICAgICAib3V0cHV0cyI6IFtdLAogICAgICAicG9pbnRlciI6ICIvY2xpbnZhcl92YXJpYW50cy9yb3dzLzEvc3RhcnMiLAogICAgICAicmVhc29uIjogIm1hdGNoZWQiLAogICAgICAicmVjb3JkIjogImdlbmUvQlJBRi9yZWNvcmQuanNvbiIsCiAgICAgICJzZXZlcml0eSI6ICJTVFJFTkdUSEVORUQiLAogICAgICAic3RhdGUiOiAibWF0Y2giLAogICAgICAic3RlcHMiOiBbXSwKICAgICAgInN0cmF0dW0iOiBudWxsLAogICAgICAidmVyc2lvbnMiOiBbCiAgICAgICAgIlZDVjAwMDU5ODYxOC4xIiwKICAgICAgICAiVkNWMDAwNTk4NjE4LjEwIgogICAgICBdCiAgICB9LAogICAgewogICAgICAiYWR2aXNvcnlfaWQiOiAiQk0tOTY4ZGE4NzE4ODAxZThlMmY2MjcwYzNlOTc3Mzk1NjI4MTRjOWJmMmUwNzY3MjhmY2IxMGI0MGNkZDY5MTViMCIsCiAgICAgICJhZnRlciI6IDMsCiAgICAgICJiZWZvcmUiOiAxLAogICAgICAiY2xhaW1zIjoge30sCiAgICAgICJmaWVsZCI6ICJjbGludmFyLnN1Ym1pdHRlcnMiLAogICAgICAia2V5cyI6IFsKICAgICAgICAiVkNWMDAwNTk4NjE4IgogICAgICBdLAogICAgICAibG9jYWxfcmVsZWFzZSI6ICJWQ1YwMDA1OTg2MTguMSIsCiAgICAgICJtYXRlcmlhbCI6IGZhbHNlLAogICAgICAib3V0cHV0cyI6IFtdLAogICAgICAicG9pbnRlciI6ICIvY2xpbnZhcl92YXJpYW50cy9yb3dzLzEvc3VibWl0dGVycyIsCiAgICAgICJyZWFzb24iOiAibWF0Y2hlZCIsCiAgICAgICJyZWNvcmQiOiAiZ2VuZS9CUkFGL3JlY29yZC5qc29uIiwKICAgICAgInNldmVyaXR5IjogIlNUUkVOR1RIRU5FRCIsCiAgICAgICJzdGF0ZSI6ICJtYXRjaCIsCiAgICAgICJzdGVwcyI6IFtdLAogICAgICAic3RyYXR1bSI6IG51bGwsCiAgICAgICJ2ZXJzaW9ucyI6IFsKICAgICAgICAiVkNWMDAwNTk4NjE4LjEiLAogICAgICAgICJWQ1YwMDA1OTg2MTguMTAiCiAgICAgIF0KICAgIH0sCiAgICB7CiAgICAgICJhZHZpc29yeV9pZCI6ICJCTS03YzIxZDQ5NzhlNzNmYmY5MDMzM2FlOTJkZDUxMGE3MmY5YjQ4ZDEzNjI0MzFiOTBkYzZlYzRhYTFhNDc2YWU2IiwKICAgICAgImFmdGVyIjogIjIwMjYtMDEtMjciLAogICAgICAiYmVmb3JlIjogIjIwMTgtMDktMDYiLAogICAgICAiY2xhaW1zIjoge30sCiAgICAgICJmaWVsZCI6ICJjbGludmFyLmxhc3RfZXZhbHVhdGVkIiwKICAgICAgImtleXMiOiBbCiAgICAgICAgIlZDVjAwMDU5ODYxOCIKICAgICAgXSwKICAgICAgImxvY2FsX3JlbGVhc2UiOiAiVkNWMDAwNTk4NjE4LjEiLAogICAgICAibWF0ZXJpYWwiOiBmYWxzZSwKICAgICAgIm91dHB1dHMiOiBbXSwKICAgICAgInBvaW50ZXIiOiAiL2NsaW52YXJfdmFyaWFudHMvcm93cy8xL2xhc3RfZXZhbHVhdGVkIiwKICAgICAgInJlYXNvbiI6ICJtYXRjaGVkIiwKICAgICAgInJlY29yZCI6ICJnZW5lL0JSQUYvcmVjb3JkLmpzb24iLAogICAgICAic2V2ZXJpdHkiOiAiUkVWSUVXIiwKICAgICAgInN0YXRlIjogIm1hdGNoIiwKICAgICAgInN0ZXBzIjogW10sCiAgICAgICJzdHJhdHVtIjogbnVsbCwKICAgICAgInZlcnNpb25zIjogWwogICAgICAgICJWQ1YwMDA1OTg2MTguMSIsCiAgICAgICAgIlZDVjAwMDU5ODYxOC4xMCIKICAgICAgXQogICAgfQogIF0sCiAgImZvcm1hdCI6ICJiaW9tb3VudC5hZHZpc29yeS1hdWRpdC52MSIsCiAgImlucHV0X2tpbmQiOiAic25hcHNob3QiLAogICJsb2NhbF9sYWJlbHMiOiB0cnVlLAogICJyZWFkc2V0X3NoYTI1NiI6IG51bGwsCiAgInNvZnR3YXJlX3NoYTI1NiI6ICJjNjYwMTc0YmFlYjY1ZTk0YmQyMmNiZjNhMDQyMWJiMWI3YzA3MGI4NWRlYzQ0Yjk4ZGE2NzBhMTNmNmI3NDRkIiwKICAic3VtbWFyeSI6IHsKICAgICJhZHZpc29yaWVzIjogMywKICAgICJhbHJlYWR5X2N1cnJlbnQiOiAwLAogICAgImNsYWltcyI6IDAsCiAgICAibWF0Y2hlcyI6IDMsCiAgICAib3V0cHV0cyI6IDAsCiAgICAicmV2aWV3IjogMCwKICAgICJzdGVwcyI6IDAsCiAgICAidW5hc3Nlc3NlZF9yZWNvcmRzIjogMCwKICAgICJ1bmNoYW5nZWQiOiAxLAogICAgInVuY292ZXJlZCI6IDQsCiAgICAidW5yZXNvbHZlZF9kZXBlbmRlbmNpZXMiOiAwCiAgfQp9Cg==","audit.sig":"LS0tLS1CRUdJTiBTU0ggU0lHTkFUVVJFLS0tLS0KVTFOSVUwbEhBQUFBQVFBQUFETUFBQUFMYzNOb0xXVmtNalUxTVRrQUFBQWdqQkxKVFpySzFJbmZvSTlhNTRhZE9kMFFyQgpJUFBZV3g0VmI4QmhFYkprSUFBQUFYWW1sdmJXOTFiblF0WTJ4aGFXMHRkMkYwWTJndGRqRUFBQUFBQUFBQUJuTm9ZVFV4Ck1nQUFBRk1BQUFBTGMzTm9MV1ZrTWpVMU1Ua0FBQUJBQnZyYkpvTmtCdWV6a3owbVVZNVZIYkN4WTBoTm5ieGMyTzhUS3YKQTdpc0phVVphVkxCNEJNU2VLUEJmNUFteG9WRFRDTkhreEVJcUJKbUZvY3NDNUJnPT0KLS0tLS1FTkQgU1NIIFNJR05BVFVSRS0tLS0tCg=="},"view":"37f2e9cd1bb027711b15a6253823d801ef74a7984c203c8413e45ee2b2b2e4ce","practice_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIwSyU2aytSJ36CPWueGnTndEKwSDz2FseFW/AYRGyZC biomount-practice"}</div><script>
+'use strict';
+const $ = id => document.getElementById(id);
+const encode = s => new TextEncoder().encode(s);
+const decode = b => new TextDecoder('utf-8',{fatal:true}).decode(b);
+function unpack(s){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s);
+  const raw=atob(s), out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+  return out;
+}
+const hash = async b => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),
+                                   x=>x.toString(16).padStart(2,'0')).join('');
+function check(ok){if(!ok)throw Error('invalid evidence')}
+const cards = [...document.querySelectorAll('article')];
+const texts = cards.map(x=>x.textContent.toLowerCase());
+// Large lists are constructed from verified source data, in bounded windows.
+// No raw evidence is interpreted as markup.
+function el(kind,text,style){
+  const x=document.createElement(kind);
+  if(text!==undefined)x.textContent=text;
+  if(style)x.className=style;
+  return x;
+}
+function pages(sourceDoc){
+  const watch=!!sourceDoc.findings, report=!!sourceDoc.report_id || !!sourceDoc.bindings;
+  const doc=report?JSON.parse(decode(file('claims.json'))):sourceDoc;
+  const data=watch?doc.findings:doc.claims, batch={}, size=50;
+  if(!watch)for(const s of ['baseline','current'])batch[s]=JSON.parse(decode(file(s+'.reads.json'))).reads;
+  const states=data.map(r=>r.state || r.status), labels=data.map(r=>JSON.stringify(r).toLowerCase());
+  const details=(p,label,data)=>{
+    const d=el('details');
+    d.append(el('summary',label),el('pre',JSON.stringify(data,null,2)));
+    p.append(d);
+  };
+  function render(i){
+    const row=data[i], a=el('article'), h=el('header'), state=states[i];
+    h.append(el('small',i+1),el('h2',row.field || row.id),
+             el('b',state.replaceAll('_',' '),['still_holds','match'].includes(state)?'ok':'warn'));
+    a.append(h);
+    if(watch){
+      if(row.clinvar_changes)a.append(el('p','ClinVar projected differences · '+row.clinvar_changes.join(', ')));
+      const pair=el('div',undefined,'pair');
+      for(const [field,label] of [['before','Old'],['after','New']]){
+        const side=el('div'),v=row[field];
+        side.append(el('small',label),el('strong',v==null?'Unavailable':typeof v==='string'?v:JSON.stringify(v)));
+        pair.append(side);
+      }
+      a.append(pair);
+      details(a,'Finding · '+row.reason,row);
+    }else{
+      details(a,'Claim and witnesses',row);
+      const seen=new Set(), stack=row.root?[row.root]:[], terms=row.premises?[...row.premises]:[];
+      while(stack.length){
+        const id=stack.pop();
+        if(seen.has(id))continue;
+        seen.add(id);
+        const node=doc.proof_tree[id];
+        stack.push(...node.children);
+        terms.push({id,...node});
+      }
+      for(const term of terms){
+        const receipts={};
+        for(const s of ['baseline','current']){
+          receipts[s]=Object.fromEntries(Object.entries(term[s]||{}).filter(([k])=>k==='receipt'||k.endsWith('_receipt'))
+            .map(([,ref])=>[ref,batch[s][ref].selection]));
+        }
+        details(a,term.field||term.selector?.field||term.operator,{term,receipts});
+      }
+    }
+    return a;
+  }
+  let matches=[],page=0;
+  function show(){
+    const start=page*size,end=Math.min(start+size,matches.length);
+    $('cards').replaceChildren(...matches.slice(start,end).map(render));
+    $('expand').textContent='Expand proofs';
+    $('matches').textContent=(end?start+1:0)+'–'+end+' of '+matches.length+' matching · '+data.length+' total';
+    $('prev').disabled=!start;
+    $('next').disabled=end===matches.length;
+  }
+  function find(){
+    const term=$('query').value.trim().toLowerCase(), status=$('status').value;
+    matches=[];
+    for(let i=0;i<data.length;i++)if((!status||states[i]===status)&&labels[i].includes(term))matches.push(i);
+    page=0;
+    show();
+  }
+  $('query').oninput=$('status').onchange=find;
+  $('prev').onclick=()=>{if(page){page--;show()}};
+  $('next').onclick=()=>{if((page+1)*size<matches.length){page++;show()}};
+  find();
+}
+function filter(){
+  const term=$('query').value.trim().toLowerCase(), status=$('status').value;
+  let n=0;
+  cards.forEach((el,i)=>{
+    el.hidden=!!((status && status!==el.dataset.status)||!texts[i].includes(term));
+    if(!el.hidden)n++;
+  });
+  $('matches').textContent=n+' of '+cards.length+' shown';
+}
+$('query').oninput=$('status').onchange=filter;
+$('expand').onclick=()=>{
+  const open=$('expand').textContent==='Expand proofs';
+  for(const d of document.querySelectorAll('article details'))d.open=open;
+  $('expand').textContent=open?'Collapse proofs':'Expand proofs';
+};
+let closed=[];
+window.addEventListener('beforeprint',()=>{
+  closed=[...document.querySelectorAll('details:not([open])')];
+  closed.forEach(d=>d.open=true);
+});
+window.addEventListener('afterprint',()=>closed.forEach(d=>d.open=false));
+// Verification only applies to the view we checked. Revoke it if the
+// archive, ledger or visible text changes while WebCrypto is running.
+let invalid=false;
+function failClosed(){
+  invalid=true;
+  $('review').hidden=true;
+  $('check').textContent='Integrity check failed or unavailable. Verify the original files offline.';
+  $('check').className='warn';
+  if($('outcome'))$('outcome').textContent='';
+  for(const id of ['verify','practice'])if($(id))$(id).disabled=true;
+}
+const observed=new MutationObserver(records=>{
+  for(const {target} of records){
+    if(target===$('matches')||target===$('expand')||($('pager')&&target===$('cards')))continue;
+    failClosed();
+    return;
+  }
+});
+for(const id of ['review','archive']){
+  observed.observe($(id),{subtree:true,characterData:true,childList:true,attributeFilter:['class','style','id']});
+}
+for(const section of document.querySelectorAll('.prose,.ledger')){
+  observed.observe(section,{subtree:true,characterData:true,childList:true,attributes:true});
+}
+let source;
+const file=name=>unpack(source.files[name]);
+async function integrity(){
+  source=JSON.parse($('archive').textContent);
+  check(await hash(encode($('review').textContent))===source.view);
+  const raw=unpack(source.preimage);
+  check(await hash(raw)===source.id);
+  const meta=JSON.parse(decode(raw));
+  const watch=Object.hasOwn(source.files,'audit.json');
+  const graph=!watch&&!Object.hasOwn(source.files,'proof.json');
+  const signed=JSON.parse(decode(file(watch?'audit.json':graph?'claims.json':'proof.json')));
+  const id=watch?'audit_id':graph?'evaluation_id':'report_id';
+  check(signed[id]===source.id);
+  delete signed[id];
+  check(JSON.stringify(signed)===JSON.stringify(meta));
+  if(!watch){
+    for(const [name,expected] of Object.entries(graph?signed.files_sha256:signed.files))check(await hash(file(name))===expected);
+  }
+  if(!watch&&!graph&&signed.profile==='annotated_memo'){
+    check(signed.narrative_verified===false && signed.machine_grounded===false &&
+          signed.scope==='verified_evidence_only' && signed.narrative_sha256===signed.files['narrative.txt']);
+    const rawLedger=unpack(source.strict.preimage);
+    check(await hash(rawLedger)===signed.verified_evidence_sha256 &&
+          $('evidence-id').textContent===signed.verified_evidence_sha256);
+    const ledger=JSON.parse(JSON.stringify(signed));
+    for(const k of ['profile','verified_evidence_sha256','narrative_sha256','narrative_verified','guarded_symbols'])delete ledger[k];
+    ledger.scope='machine_grounded_fields';
+    ledger.machine_grounded=true;
+    ledger.signer=null;
+    delete ledger.files['narrative.txt'];
+    ledger.files['report.html']=await hash(unpack(source.strict.html));
+    check(JSON.stringify(ledger)===JSON.stringify(JSON.parse(decode(rawLedger))));
+    const text=name=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file(name)).replace(/\r\n?/g,'\n');
+    check($('memo-ledger').textContent===text('report.txt') && $('narrative').textContent===text('narrative.txt'));
+    check($('memo-ledger').closest('.ledger') && $('narrative').closest('.prose'));
+    check(!document.querySelector('.prose[hidden],.prose [hidden],.ledger[hidden],.ledger [hidden]'));
+    check(document.querySelector('.prose strong').textContent==='UNVERIFIED PROSE');
+    check(document.querySelector('.prose code').textContent==='Narrative SHA-256 · '+signed.narrative_sha256);
+  }else check(!$('narrative')&&!$('memo-ledger')&&!source.strict&&!source.files['narrative.txt']);
+  check(!invalid);
+  return signed;
+}
+const verified=integrity();
+verified.then(signed=>{
+  if($('pager'))pages(signed);else filter();
+  $('check').textContent=$('narrative')?'Hashes match · prose unverified':'Embedded hashes match';
+  $('check').className=$('narrative')||$('practice')?'warn':'ok';
+}).catch(failClosed);
+
+function reader(bytes){
+  let i=0;
+  const take=n=>{check(n>=0 && n<=bytes.length-i);i+=n;return bytes.slice(i-n,i)};
+  const number=()=>new DataView(take(4).buffer).getUint32(0);
+  return {take,number,field:()=>take(number()),done:()=>check(i===bytes.length)};
+}
+function field(bytes){
+  const prefix=new Uint8Array(4);
+  new DataView(prefix.buffer).setUint32(0,bytes.length);
+  return [prefix,bytes];
+}
+const practice=$('practice'), output=$('outcome');
+let attempt=0;
+(practice||$('verify')).onclick=async()=>{
+  const current=++attempt;
+  output.className='';
+  output.textContent='Checking…';
+  try{
+    const meta=await verified;
+    check(!invalid && current===attempt);
+    const watch=Object.hasOwn(source.files,'audit.json'), report=Object.hasOwn(source.files,'proof.json');
+    const purpose=watch?'watch':report?'report':'claim-v3', stem=watch?'audit':report?'proof':'claims';
+    const name='biomount-claim-'+purpose+'-v1';
+    const identity=practice?'biomount-practice':$('principal').value.trim();
+    check((!report || identity===meta.signer) && /^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$/.test(identity));
+    const [algorithm,encoded]=(practice?source.practice_key:$('key').value).trim().split(/\s+/);
+    check(algorithm==='ssh-ed25519');
+    const text=decode(file(stem+'.sig'));
+    const block=/^-----BEGIN SSH SIGNATURE-----\n([A-Za-z0-9+/=\n]+)-----END SSH SIGNATURE-----\n$/.exec(text);
+    const r=reader(unpack(block[1]));
+    check(decode(r.take(6))==='SSHSIG' && r.number()===1);
+    const blob=r.field(), pub=reader(blob);
+    check(btoa(String.fromCharCode(...blob))===encoded && decode(pub.field())===algorithm);
+    const raw=pub.field(); pub.done(); check(raw.length===32);
+    const ns=r.field(),empty=r.field(),hashName=r.field(),algo=decode(hashName);
+    check(decode(ns)===name && !empty.length && ['sha256','sha512'].includes(algo));
+    const sig=reader(r.field());r.done();
+    check(decode(sig.field())===algorithm);
+    const signature=sig.field();sig.done();check(signature.length===64);
+    const subject=JSON.stringify({identity,namespace:name,sha256:await hash(file(stem+'.json'))},null,2)+'\n';
+    const digest=await crypto.subtle.digest(algo==='sha512'?'SHA-512':'SHA-256',encode(subject));
+    const payload=await new Blob([encode('SSHSIG'),...field(ns),...field(empty),...field(hashName),...field(new Uint8Array(digest))]).arrayBuffer();
+    const key=await crypto.subtle.importKey('raw',raw,'Ed25519',false,['verify']);
+    check(await crypto.subtle.verify('Ed25519',key,signature,payload));
+    if(invalid||current!==attempt)return;
+    if(practice){
+      check(watch && meta.demo);
+      output.textContent='Signature matches the included practice key. Publisher identity is unverified.';
+      output.className='warn';
+      return;
+    }
+    output.textContent='Source signature matches the supplied public key and identity. Verify the HTML file separately.';
+    if($('narrative'))output.textContent+=' The prose remains unverified.';
+    output.className=$('narrative')?'warn':'ok';
+  }catch{
+    if(invalid||current!==attempt)return;
+    output.textContent='Signature failed or Ed25519 unavailable. Check with OpenSSH.';
+    output.className='warn';
+  }
+};
+if(!practice)$('key').oninput=$('principal').oninput=()=>{attempt++;output.textContent=''};
+</script></body></html>

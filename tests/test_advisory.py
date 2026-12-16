@@ -417,3 +417,56 @@ def test_demo_localized_presentation_preserves_evidence(tmp_path, monkeypatch):
     assert (zh / "README.md").read_text(encoding="utf-8").startswith("# 本地证据公告审计")
     for name in ("audit.json", "findings.tsv"):
         assert (en / name).read_bytes() == (zh / name).read_bytes()
+
+
+def test_literature_claims_are_bound_to_one_pmid_in_a_multi_paper_record(tmp_path):
+    from biomount import claim_v3
+    from biomount.local import literature
+    from test_literature import PROJECT, SOURCE
+
+    literature.install([SOURCE], "r1")
+    snapshot = Snapshot(freeze(tmp_path / "store", project=Project.load(PROJECT))["directory"])
+    field = "literature.retraction"
+    term = {"field": field, "record": "literature/vep-mane/network.json", "op": "==", "value": False}
+    nodes = {name: {**term, "pmid": pmid} for name, pmid in
+             (("one", "11125122"), ("other", "19474294"), ("absent", "987654321"))}
+    rules = {"format": claim_v3.FORMAT, "nodes": nodes, "claims": [{"id": k, "root": k} for k in nodes]}
+    # Synthetic coverage gap. No actual retraction is assumed.
+    gap = {"field": field, "keys": ["PMID:11125122"], "scope": {}, "value_sha256": None}
+    feed = advisory._envelope("lit", FIRST, "1"*64, "2"*64, "3"*64, "4"*64, [gap])
+    report = Index(feed).scan(snapshot, labels=True, rules=rules)
+    finding, = report["findings"]
+    assert finding["claims"] == {"one": "REVIEW"}
+    assert report["summary"]["unresolved_dependencies"] == 1
+
+
+def test_claim_frequency_guards_use_the_right_stratum(tmp_path, monkeypatch):
+    from biomount import claim_v3
+    from biomount.reference import chromosome
+    from test_claims import AF
+
+    project = Project.parse({"format": "biomount.project.v1", "name": "panel", "assembly": "GRCh38",
+                             "variants": ["11-5227002-T-A"]})
+    vrs = "ga4gh:VA.JGrSjQEcYOJ14vlkvm7sIyYSgHfpC5UG"
+    record = {"results": [{"assembly": "GRCh38", "normalization_status": "normalized",
+                           "refget": chromosome("GRCh38", "11").refget, "vrs_id": vrs,
+                           "spdi": "NC_000011.10:5227001:T:A"}],
+              "population_frequency": {"reference_assembly": "GRCh38", "dataset": "gnomad_r4",
+                                       "coverage": {"exome": "observed"},
+                                       "exome": {"af": 0.0, "an": 20000, "ac": 0, "filters": [],
+                                                 "faf95": {"popmax": 0.00001, "popmax_population": "afr"}}}}
+    monkeypatch.setattr("biomount.snapshots.acquire", lambda kind, *_: {} if kind == "releases" else record)
+    snap = Snapshot(freeze(tmp_path / "store", project=project)["directory"])
+    nodes = {k: {**AF, "field": "gnomad." + k, "value": 1} for k in ("an", "ac", "faf95_popmax")}
+    nodes["other"] = {**nodes["an"], "stratum": "genome"}
+    nodes["af"] = AF
+    rules = {"format": claim_v3.FORMAT, "nodes": nodes, "claims": [{"id": k, "root": k} for k in nodes]}
+    row = {"keys": [vrs], "value_sha256": None,
+           "scope": {"assembly": "GRCh38", "dataset": "gnomad_r4", "stratum": "exome"}}
+    changes = [{**row, "field": key} for key in ("gnomad.af", "gnomad.af.context")]
+    feed = advisory._envelope("frequency", FIRST, "1"*64, "2"*64, "3"*64, "4"*64, changes)
+    report = Index(feed).scan(snap, labels=True, rules=rules)
+    assert report["summary"]["unresolved_dependencies"] == 1
+    assert {r["field"] for r in report["findings"]} == {"gnomad.af", "gnomad.af.context"}
+    for finding in report["findings"]:
+        assert finding["claims"] == dict.fromkeys(("an", "ac", "af", "faf95_popmax"), "REVIEW")

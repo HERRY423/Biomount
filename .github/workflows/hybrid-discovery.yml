@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Fetch the fixed public ClinVar panel
@@ -34,7 +34,7 @@ jobs:
             --observed "$(date -u +%F)" --out "$dest"
           sudo chown -R "$(id -u):$(id -g)" "$dest"
           python -m biomount advisory verify "$dest" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: review-clinvar-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clinvar-candidate/feed.json
@@ -46,31 +46,38 @@ jobs:
     timeout-minutes: 30
     env:
       CASE: examples/hybrid-discovery
+      REFERENCE_URL: https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_assembly_structure/Primary_Assembly/assembled_chromosomes/FASTA/chr21.fna.gz
       VEP_REV: 2beada0d57ca6234f467b14a6c60280f4a082717
       IMAGE: ensemblorg/ensembl-vep@sha256:ff3c7e20d68e7e499c0bd79d398c7c121465db65f311ee87df425b2b600b853e
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Fetch fixed public inputs for APP
         run: |
+          set -euo pipefail
+          (cd "$CASE" && sha256sum -c SHA256SUMS)
           python "$CASE/refresh.py" --out "$RUNNER_TEMP/current-inputs"
-          curl -fsSL --retry 3 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_000021.9&rettype=fasta&retmode=text' -o "$RUNNER_TEMP/chr21.fa"
+          (cd "$RUNNER_TEMP/current-inputs" && sha256sum clinvar-current.xml.gz ensembl-app.json.gz gnomad.json pubmed.xml) > "$RUNNER_TEMP/capture.sha256"
+          curl -fsSL --retry 3 "$REFERENCE_URL" -o "$RUNNER_TEMP/chr21.fa.gz"
           curl -fsSL --retry 3 "https://codeload.github.com/Ensembl/ensembl-vep/tar.gz/$VEP_REV" -o "$RUNNER_TEMP/vep.tgz"
+          echo "67655543cf0344c86377ac2f522339b26badae696b2ef502f4e85697ed0918a0  $RUNNER_TEMP/vep.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/vep.tgz" -C "$RUNNER_TEMP" "ensembl-vep-$VEP_REV/t/testdata/cache"
           docker pull "$IMAGE"
       - name: Verify the fixed baseline and compare local releases with networking disabled
+        id: compare
         run: |
-          (cd "$CASE" && sha256sum -c SHA256SUMS)
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/current-inputs" && sha256sum -c ../capture.sha256)
           tar -xzf "$CASE/baseline.tar.gz" -C "$RUNNER_TEMP"
           base=$(cat "$CASE/baseline.id")
           py=$(command -v python)
           work="$RUNNER_TEMP/app-case"
           mkdir -p "$work"
-          sudo unshare --net -- "$py" "$CASE/prepare.py" --work "$work" --reference "$RUNNER_TEMP/chr21.fa" \
+          sudo unshare --net -- "$py" "$CASE/prepare.py" --work "$work" --reference "$RUNNER_TEMP/chr21.fa.gz" --reference-url "$REFERENCE_URL" \
             --cache-dir "$RUNNER_TEMP/ensembl-vep-$VEP_REV/t/testdata/cache" --inputs "$RUNNER_TEMP/current-inputs"
           sudo unshare --net -- "$py" -m biomount --mode offline verify "$RUNNER_TEMP/$base" --expect "$base"
           rc=0
@@ -90,24 +97,26 @@ jobs:
             if [ "$gate" -gt 1 ]; then exit "$gate"; fi
             if [ "$gate" -eq 1 ]; then rc=1; fi
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/public-report/evaluation"
+            echo "report=ready" >> "$GITHUB_OUTPUT"
             sudo unshare --net -- "$py" -m biomount advisory build --public --stream app \
               --baseline "$RUNNER_TEMP/$base" --current "$work/monitor/snapshots/$now" \
               --observed "$(date -u +%F)" --out "$RUNNER_TEMP/app-candidate"
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/app-candidate"
             python -m biomount advisory verify "$RUNNER_TEMP/app-candidate" >> "$GITHUB_STEP_SUMMARY"
+            echo "candidate=ready" >> "$GITHUB_OUTPUT"
           fi
           exit "$rc"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.compare.outputs.candidate == 'ready' }}
         with:
           name: review-app-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/app-candidate/feed.json
           if-no-files-found: error
           retention-days: 90
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() && steps.compare.outputs.report == 'ready' }}
         with:
           name: public-app-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/public-report
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90

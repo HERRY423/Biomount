@@ -5,3 +5,4 @@ sample/** -text
 tests/upstream/** -text
 # Retain the tab-delimited empty table cells in the exact PMC object.
 tests/upstream/PMC4796320.1.txt binary
+docs/demo/review.html -text

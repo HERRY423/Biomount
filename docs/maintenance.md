@@ -6,9 +6,9 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 616 |
-| Runtime source lines | 46,849 |
-| All source lines | 75,046 |
+| Repository files | 665 |
+| Runtime source lines | 50,598 |
+| All source lines | 84,244 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
 | Long CLI commands | 34 |
@@ -29,6 +29,10 @@ Source lines include blank lines and comments in .py, .rs, .pl, .R and .sh files
 
 Local release checks do not establish publication, remote policy enforcement, external model performance, clinical validity or user adoption.
 
+## First-run checks
+
+`tests/test_english_entry.py` follows local links from the README, checks anchors and requires an explicit language label for historical Chinese material. It exercises the first CLI command, the documented MCP request and the [public practice signature](demo/README.md). After changing the embedded viewer, run `python scripts/signed_demo.py practice.html` in a clean checkout, review the result and update the example and its published digest together.
+
 ## Command migration
 
 | Development builds | Candidate |
@@ -47,6 +51,8 @@ Local release checks do not establish publication, remote policy enforcement, ex
 
 ## Source layout
 
-Source groups under `biomount/` separate the catalog adapters, analysis readers, claim evidence, feeds, review workflows and service helpers. The package uses a single import path for each module. A grouped source such as `_feeds/watch_vcf.py` still has the canonical name `biomount.watch_vcf`. The private directory names are not import paths. Runtime provenance records the logical filename and refuses duplicate sources. Experimental consumers can explicitly import `biomount.experimental` to see the compatible module aliases.
+Source groups under `biomount/` separate the catalog adapters, analysis readers, claim evidence, feeds, review workflows and service helpers. The package uses a single import path for each module. A grouped source such as `_feeds/watch_vcf.py` still has the canonical name `biomount.watch_vcf`. The private directory names are not import paths. Runtime provenance records the logical filename and refuses duplicate sources. Experimental modules use a separate package. The core search path excludes the experimental directory. Full execution provenance still covers its source files.
+
+For a private dotted import such as `import biomount.omics`, switch to `import biomount.experimental.omics as omics`. Existing explicit requests such as `from biomount import omics` resolve lazily to the same module as `from biomount.experimental import omics`. New integrations should use the latter. The contribution helper remains available at `biomount.contribution` for the public advisory review path.
 
 The frozen sandbox resolves the checkout and backend relative to its own file. Its source remains at the root until that freeze is lifted. Its short command is opt-in. Neither the weekly builder nor the default demo requires KVM or experimental imports.

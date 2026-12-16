@@ -324,3 +324,41 @@ def test_shared_payload_link_fallback_and_damaged_source(tmp_path, monkeypatch):
         two.write_bytes(b"damaged")
         with pytest.raises(ValueError, match="digest mismatch"):
             payloads.write(tmp_path / "three", data)
+
+
+def test_handoff_replays_event_and_index_in_their_original_languages(root, monkeypatch):
+    from biomount import impact_bundle
+
+    monkeypatch.setenv("BIOMOUNT_LANG", "en")
+    install(root)
+    graph = json.loads((root / "dependencies.json").read_bytes())
+    graph["steps"][-1].update(claims=["chart"], outputs=["chart.svg"])
+    (root / "dependencies.json").write_text(json.dumps(graph))
+    (root / "chart.svg").write_text("example output")
+    register(root, artifacts_root=root)
+    install(root, "two", "cells-current")
+    event, = events(sync=True)
+    pages = Path(event["directory"])
+    assert (pages / "README.md").read_text().startswith("# Release activation ")
+    for kind, label in (("claim", "Study claim"), ("output", "Computed output")):
+        page, = (pages / "review" / f"by-{kind}").glob("*.md")
+        assert page.read_text().startswith("# " + label)
+
+    # The event and the later bundle export may have different locales.
+    monkeypatch.setenv("BIOMOUNT_LANG", "zh")
+    dest = root.parent / "mixed"
+    receipt = impact_bundle.export("test", dest)
+    index = dest / "README.md"
+    assert index.read_text(encoding="utf-8").startswith("# 研究证据移交包")
+    monkeypatch.setenv("BIOMOUNT_LANG", "en")
+    assert impact_bundle.verify(dest, expect=receipt["bundle_id"])["events"][0]["impact_id"] == event["impact_id"]
+
+    # A self-consistent digest cannot substitute an unrelated translated index.
+    index.write_text("# Research evidence handoff\n", encoding="utf-8")
+    manifest = dest / "bundle.json"
+    bundle = json.loads(manifest.read_bytes())
+    bundle.pop("id")
+    bundle["files"]["README.md"] = snapshots.digest(index.read_bytes())
+    manifest.write_text(json.dumps(impact._seal(bundle)))
+    with pytest.raises(ValueError, match="bundle index"):
+        impact_bundle.verify(dest)

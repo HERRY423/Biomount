@@ -11,12 +11,12 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import advisory_store, attest, claim_signing, claims, drift, execution, policy, row_evidence
-from .discovery import at
-from .projects import json_bytes
-from .readset import ReadSet
-from .recheck import _atomic, _safe_output
-from .snapshots import Snapshot, digest, safe_path
+from .. import advisory_store, attest, claim_signing, claims, drift, execution, policy, row_evidence
+from ..discovery import at
+from ..projects import json_bytes
+from ..readset import ReadSet
+from ..recheck import _atomic, _safe_output
+from ..snapshots import Snapshot, digest, safe_path
 
 FORMAT = "biomount.contribution.v1"
 MAX_FILE = 4 * 1024**2
@@ -59,7 +59,7 @@ def _counterexample(args, current):
         raise ValueError("a historical counterexample requires --baseline, --rules and --claim")
     baseline = Snapshot(args.baseline)
     _public(baseline)
-    from . import claim_v3
+    from .. import claim_v3
     rules = claims.read_rules(args.rules.read_bytes())
     key = action_key(baseline, current, rules, container_sha256=args.container_sha256)
     snaps = {"baseline": baseline, "current": current}

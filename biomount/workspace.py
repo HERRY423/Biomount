@@ -32,7 +32,7 @@ def _coverage_lost(item):
             or item.get("coverage_lost") is True)
 
 
-def _derived(report, snapshots=None):
+def _derived(report, snapshots=None, *, replay_files=None):
     yield "diff/drift.json", JSON, json_bytes(report)
     yield "diff/report.md", "text/markdown", markdown(report).encode()
     for name in (*BINS, "coverage_lost"):
@@ -46,7 +46,7 @@ def _derived(report, snapshots=None):
                                                                        ("baseline_ref", "current_ref"))))
         yield f"diff/{name}.tsv", "text/tab-separated-values", out.getvalue().encode()
     if snapshots is not None:
-        yield from review.views(report, snapshots)
+        yield from review.views(report, snapshots, replay_files=replay_files)
 
 
 class Workspace(FrozenResources):
@@ -151,7 +151,7 @@ class Workspace(FrozenResources):
             # select the rendering only. All outputs must still match exactly.
             language = "zh" if self.read("diff/report.md")[1].startswith("# 证据漂移报告\n".encode()) else "en"
             with render_language(language):
-                for path, mime, body in _derived(fresh, self.snapshots if self.has_review else None):
+                for path, mime, body in _derived(fresh, self.snapshots if self.has_review else None, replay_files=self.views):
                     if path not in self.views or self.read(path) != (mime, body):
                         raise ValueError("workspace comparison differs from current rules or frozen evidence; build a fresh workspace")
                     reproduced.add(path)

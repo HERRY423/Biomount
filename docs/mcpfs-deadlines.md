@@ -1,18 +1,18 @@
-# 让慢请求有时间完成
+# Set time limits for slow reads and tool calls
 
-固定版本 [mcpfs 的请求实现](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) 给 `resources/read` 和 `tools/call` 各留五秒。这个限制对本地文件读取、远端查询和工具调用同样生效。目录发现、订阅和连接另有超时。Biomount 还为上游请求单独计时，默认等四秒，届时可能返回 `BIOMOUNT_PENDING`。
+The [original mcpfs implementation](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) allowed five seconds each for `resources/read` and `tools/call`. This applied to local reads, remote lookups and tool calls. Catalog discovery, subscriptions and connections have separate timeouts. Biomount’s independent upstream deadline defaults to four seconds. A request can return `BIOMOUNT_PENDING` at that point.
 
-[请求实现](../rust/mcpfs/vfs/src/mcp.rs) 复用锁定的 rmcp 3.6.0 的请求机制。旧二进制需要重新构建。安装脚本和 VFS 探针在固定提交上使用同一组补丁。自行选择其他 mcpfs 提交时，这组补丁不会应用。
+The [current request implementation](../rust/mcpfs/vfs/src/mcp.rs) uses rmcp 3.6.0. Rebuild older binaries with `bash scripts/install_mcpfs.sh`. The installer and VFS probes use the runtime in this checkout. The installer rejects overrides of the pinned upstream revision.
 
-## 本轮默认值
+## Defaults for mounts and tool sessions
 
-在补丁版上，`biomount mount` 和 [`mcpfs serve`](mcpfs-control.md) 在两个 MCP 时限变量都未显式指定时采用 **5 秒空闲、30 秒总上限**。单服务 `biomount mount` 还会把未指定的 `BIOMOUNT_DEADLINE` 设为 25 秒，给排队、编码和返回留出余量。多服务挂载和独立工具桥保留各自上游的配置。任一时限变量已设置时按下表解析，保留原有上游预算。
+When both MCP deadline variables are unset, `biomount mount` and [`mcpfs serve`](mcpfs-control.md) use a **five-second idle limit and a 30-second total limit**. For a single-server mount, an unset `BIOMOUNT_DEADLINE` becomes 25 seconds to leave room for queuing, encoding and the reply. Multiple servers and standalone tool sessions keep their own upstream configuration. If either MCP variable is set, the table below applies and the upstream budget is preserved.
 
-可用 `biomount mount DIR --fast-fail-s 4` 或 `mcpfs serve --ctl-sock PATH --fast-fail-s 4 -- PROGRAM` 压测固定时限，覆盖两个 MCP 变量，忽略进度续期。超时不撤销已发生的服务端操作，长任务仍可能返回等待标记。
+To test a fixed deadline, run `biomount mount DIR --fast-fail-s 4` or `mcpfs serve --ctl-sock PATH --fast-fail-s 4 -- PROGRAM`. This overrides both MCP variables and disables progress extensions. Timeouts cannot reverse server-side effects. Long tasks may still return a pending marker.
 
-## 在 Linux 上启用
+## Configure a Linux mount
 
-下面的示例让服务端最多等上游 25 秒。客户端等待进度的空闲期限为 5 秒，单次 RPC 的响应总上限为 30 秒。
+This example gives the upstream service 25 seconds, with a five-second idle limit and a 30-second total per RPC.
 
 ~~~bash
 scripts/install_mcpfs.sh
@@ -21,34 +21,34 @@ MCPFS_REQUEST_IDLE_MS=5000 MCPFS_REQUEST_MAX_MS=30000 BIOMOUNT_DEADLINE=25 \
   scripts/mount.sh "$HOME/bio"
 ~~~
 
-| 环境变量 | 默认值 | 适用范围 |
+| Variable | Underlying default | Scope |
 | --- | --- | --- |
-| `MCPFS_REQUEST_IDLE_MS` | 5000 毫秒 | 两次匹配进度消息之间，或发出请求到首次进度消息之间的等待时间 |
-| `MCPFS_REQUEST_MAX_MS` | 与空闲期限相同 | 即使进度持续到达，客户端也不会接受晚于这个期限的成功响应 |
-| `BIOMOUNT_DEADLINE` | 4 秒 | Biomount 上游请求的等待预算，独立于 VFS 设置 |
+| `MCPFS_REQUEST_IDLE_MS` | 5,000 ms | Wait for the first matching progress notification or the next one |
+| `MCPFS_REQUEST_MAX_MS` | Same as idle limit | Reject a successful response beyond this limit even during continuous progress |
+| `BIOMOUNT_DEADLINE` | 4 seconds | Biomount’s upstream wait budget, independent of the VFS |
 
-前两个设置在挂载进程级生效，覆盖该进程下的各个 MCP 服务。只接受十进制整数，要求 `100 ≤ IDLE_MS ≤ MAX_MS ≤ 120000`。无效设置在连接前报错。只改空闲期限即可使用新的固定时限。直接启动底层驱动且没有注入这两个变量时，单次请求最多等待五秒。
+The MCP variables apply to every server in the mount process. Use decimal integers satisfying `100 ≤ IDLE_MS ≤ MAX_MS ≤ 120000`. Invalid settings fail before connection. Setting only the idle limit gives a fixed deadline. A directly launched low-level driver without either variable waits up to five seconds.
 
-总上限严格大于空闲期限时，rmcp 按连接和请求令牌匹配 `notifications/progress`。Biomount 的标准输入输出服务在操作进行期间约每秒发送一次已等待时间。建议将空闲期限设为几秒，为线程调度留出余量。计时消息只说明请求仍在处理中，无法证明上游取得进展或已经读取任何证据。没有进度消息或令牌不匹配时，空闲时限不会延长。
+When the total exceeds the idle limit, rmcp matches `notifications/progress` by connection and request token. Biomount’s stdio server reports elapsed time about once per second while work is pending. Leave several seconds for scheduling. These messages indicate pending work only. They cannot establish upstream progress or evidence access. Missing or mismatched notifications never extend the idle limit.
 
-超时后，rmcp 尝试发出取消通知。补丁为排队、响应和取消的整个交换过程设置外层计时器，最多额外给取消 250 毫秒。文件打开、其他 RPC、线程调度和解析不在这一次 RPC 的响应预算内。取消无法保证远端任务停止，也不会自动重新执行工具。遇到 `BIOMOUNT_PENDING` 时后台缓存仍可能继续填充。应检查返回结果，尤其要避免重复执行可能产生副作用的工具。
+On timeout, rmcp attempts cancellation. An outer timer bounds queuing, response and cancellation with at most 250 ms extra for cancellation. File open, other RPCs, scheduling and parsing can add time outside the RPC response budget. The remote operation may still complete. There is no automatic tool retry. A background cache fill can continue after `BIOMOUNT_PENDING`. Check the result before repeating an operation with side effects.
 
-**证据边界保持不变。** 进度消息、成功返回或普通文件读取都不产生可引用的 ReadSet。需要证明时使用专门的读取或规则求值命令。
+Progress, a successful response and an ordinary file read do not create a citable ReadSet. Use an explicit evidence read or rule evaluation when you need a proof.
 
-## 离线验证
+## Verify offline
 
-需要本地固定的 mcpfs 源码和缓存好的 Rust 依赖。以下命令从仓库根目录运行，不需要内核挂载。构建包装脚本会在退出时撤销本次临时应用的补丁，并保留用户原有的补丁和暂存变更。
+Use this checkout and cached Rust dependencies. Run the following from the repository root. No kernel mount is needed.
 
 ~~~bash
 cargo test --offline --locked \
   --manifest-path rust/mcpfs/Cargo.toml -p mcpfs-vfs
 cargo build --offline --locked \
   --manifest-path tests/vfs_probe/Cargo.toml --example deadlines
-python tests/mcpfs_deadlines.py tests/vfs_probe/target/debug/examples/deadlines
-python -m pytest -q tests/test_mcpfs_deadline_patch.py
+python tests/mcpfs_deadlines.py "${CARGO_TARGET_DIR:-tests/vfs_probe/target}/debug/examples/deadlines"
+python -m pytest -q tests/test_mcpfs_mount.py -k deadline
 ~~~
 
-如设置了 `CARGO_TARGET_DIR`，探针路径改为 `$CARGO_TARGET_DIR/debug/examples/deadlines`。Rust 测试包括错误令牌、服务端静默、固定时限、持续进度达到总上限，以及取消后的迟到响应。集成探针使用真实的 VFS 和 Biomount 标准输入输出服务，替换两个后端为可重复的本地延时。它验证 5.4 秒的资源读取和 2.4 秒的工具调用均能越过 1.8 秒空闲期限，8 秒的工具调用应在 6.6 秒总上限附近超时。它没有测量实际 FUSE 或虚拟机性能。
+Rust tests cover wrong tokens, silent servers, fixed deadlines, continuous progress to the total limit and late replies after cancellation. The integration probe uses the real VFS and Biomount stdio server with two predictable local delays. A 5.4-second read and a 2.4-second tool call should outlast the 1.8-second idle limit. An eight-second tool call should time out near 6.6 seconds. This probe does not measure FUSE or VM performance.
 
 ## Cancellation and saturated queues
 

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>ClinVar Drift Digest · December 2026 · Local preview</title>
+<style>
+body{{font:17px/1.55 system-ui,sans-serif;color:#17323c;background:#f5f7f4;margin:auto;max-width:760px;padding:2rem 5%}}
+h1,h2{{font-family:Georgia,serif;line-height:1.12;letter-spacing:-.02em}}h1{{font-size:clamp(2.2rem,6vw,4rem);margin:.5rem 0}}
+section{{background:white;border:1px solid #d2ded8;border-radius:14px;padding:clamp(1rem,4vw,1.8rem);margin:1.4rem 0}}
+h2{{margin:0;font-size:1.65rem}}h3{{margin:.8rem 0 .3rem;font-size:1.04rem}}
+p{{margin:.5rem 0 1rem}}a{{color:#006352;text-underline-offset:.18em}}a:hover{{color:#923705}}
+li{{margin:.9rem 0}}ul{{padding-left:1.2rem}}code{{font-size:.8rem;overflow-wrap:anywhere}}
+small,footer{{color:#475c66;font-size:.92rem}}.label{{font:bold .82rem/1.55 system-ui;letter-spacing:.07em;text-transform:uppercase;color:#955317}}
+summary{{cursor:pointer;color:#006352}}article{{border-top:1px solid #d2ded8;padding:.2rem 0 .9rem}}article p{{margin:.35rem 0}}
+</style>
+<main>
+<div class="label">December 2026 · Local preview · Practice signatures</div>
+<h1>ClinVar Drift Digest</h1>
+<p>Of 51 selected GRCh38 alleles, 45 could be compared. None crossed a classification or review threshold between November 5 and December 3. Six remain unknown.</p>
+<small>Archived public data for review training. This exercise has no live weekly feed, publisher attestation or clinical interpretation.</small>
+<section>
+<h2>Two changes in the preceding month</h2>
+<p>October 1 → November 5 · The same 45 alleles were comparable. The two changes below belong to that earlier interval.</p>
+<ul>{changes}</ul>
+<p>Check the underlying submissions before interpreting a disagreement. A higher review level alone does not imply a different classification.</p>
+<details><summary>How the monthly comparison works</summary>
+<p>The fixed panel is a selected example. Each pair requires one row per month, the same Variation ID and GRCh38 VCF placement, a recognized classification group and a known review level. We flag a classification group change or a crossing of the two-star threshold. Submitter counts alone do not trigger a flag.</p>
+<p>Absent at all three dates · {missing}. No population rate can be inferred.</p>
+<p>NCBI ClinVar variant_summary archives by directory date, with compressed source SHA-256 and the extracted rows. Live variation links may have changed.</p>
+<ul>{sources}</ul></details>
+</section>
+<section>
+<h2>What the separate sample could assess</h2>
+<p>The December 15 replay covers one ClinVar version pair and 74,615 current Retraction Watch event records via Crossref. It cannot measure weekly incidence.</p>
+<article><h3>1000 Genomes · Phase 1 excerpt</h3>
+<p><strong>201 of 201 GRCh37 indels unassessed.</strong> The sample lacks the reference sequence required for normalization. Obtain a trusted matching FASTA before drawing conclusions.</p>
+<a href="1000G.html">Open signed coverage audit</a> · <a href="https://github.com/nf-core/test-datasets/blob/3b559d4a8a2f91c66619a88850acf2af3103ebc6/reference/1000G_phase1.indels.b37.small.vcf.gz">Source VCF</a></article>
+<article><h3>Two open full texts · {distinct} distinct DOI or PMID strings</h3>
+<p>Every mention was uncovered. These identifiers include article metadata and may include funders. Missing links do not establish publication status. The scan did not map patient variants or assess the papers’ conclusions.</p>
+<p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4796320/">Sloan-Heggen et al. · Hearing loss</a><br>{PMC4796320} · <a href="PMC4796320.html">Signed audit</a></p>
+<p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4985612/">Susswein et al. · Cancer panel testing</a><br>{PMC4985612} · <a href="PMC4985612.html">Signed audit</a></p></article>
+<article><h3>APP · Positive control</h3>
+<p>A deliberately selected public coordinate led to VCV000018088.62 → .63. Only the revision changed in the projected fields. This control contributes no cohort or manuscript findings.</p>
+<a href="APP.html">Open signed review</a> · <a href="https://www.ncbi.nlm.nih.gov/clinvar/variation/18088/">ClinVar</a></article>
+</section>
+<footer>Each signed audit has a <strong>Verify practice signature</strong> button. It checks the embedded audit against a disposable key. It cannot establish publisher identity or rerun the analysis. To check the whole issue including the monthly panel, verify the <a href="SHA256SUMS">checksums</a> and <a href="SHA256SUMS.sig">detached signature</a> as described in the replay guide.
+<p>Sample release ID<br><code>{sample}</code></p>
+<a href="https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/">Crossref · Retraction Watch</a> · <a href="https://www.ncbi.nlm.nih.gov/clinvar/">NCBI ClinVar</a></footer>
+</main>
+</html>

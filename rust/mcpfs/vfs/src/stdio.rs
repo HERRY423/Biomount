@@ -41,6 +41,7 @@ impl StdioTransport {
             .env_remove("MCPFS_CTL_SOCK")
             .env_remove("MCPFS_BACKING_SOCKET")
             .env_remove("MCPFS_BACKING_EXPECT")
+            .env_remove("MCPFS_BACKING_FILES")
             .env_remove("MCPFS_OBSERVE")
             .env_remove("MCPFS_DYNAMIC")
             .stdin(Stdio::piped())

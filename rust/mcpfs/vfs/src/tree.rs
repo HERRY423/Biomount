@@ -41,7 +41,7 @@ pub(crate) enum Kind {
     Tool(Tool),
     Search(Arc<[u8]>),
     Readset(bool),
-    Paged,
+    Paged(usize),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -83,7 +83,7 @@ impl Entry {
 
     fn payload_bytes(&self) -> usize {
         let identity = match &self.kind {
-            Kind::Directory | Kind::Readset(_) | Kind::Paged => 0,
+            Kind::Directory | Kind::Readset(_) | Kind::Paged(_) => 0,
             Kind::Resource(resource) => {
                 resource.uri.capacity() + resource.digest.as_ref().map_or(0, String::capacity)
             }
@@ -542,10 +542,10 @@ impl Tree {
         })
     }
 
-    pub(crate) fn add_local(
+    pub(crate) fn add_local<'a>(
         &mut self,
         dir: &str,
-        entries: impl IntoIterator<Item = (&'static str, Entry)>,
+        entries: impl IntoIterator<Item = (&'a str, Entry)>,
     ) -> Result<()> {
         ensure!(
             self.nodes[0].child(dir).is_none(),

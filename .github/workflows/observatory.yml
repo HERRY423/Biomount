@@ -42,18 +42,27 @@ jobs:
         run: |
           mkdir -m 700 "$ROOT"
           python scripts/observatory_inputs.py restore --root "$ROOT" --run "$RUN"
-      - name: Collect only the fixed public inputs
+      - name: Project the fixed public inputs and verify any candidate
         id: collect
+        env:
+          WINDOWS_ENABLED: ${{ vars.BIOMOUNT_OBSERVATORY_REFERENCE_WINDOWS }}
         run: |
           set -euo pipefail
-          previous=$(python scripts/observatory_inputs.py capture --root "$ROOT" --run "$RUN" --observed "$(date -u +%F)")
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-      - name: Project one release, merge ordered records and verify the full candidate
-        run: |
-          python scripts/observatory_inputs.py prepare --root "$ROOT" --run "$RUN" \
-            --candidate "$RUNNER_TEMP/observatory-candidate" >> "$GITHUB_STEP_SUMMARY"
+          args=()
+          case "$WINDOWS_ENABLED" in
+            true) args+=(--fetch-references) ;;
+            false|"") ;;
+            *) echo "Expected true or false for BIOMOUNT_OBSERVATORY_REFERENCE_WINDOWS" >&2; exit 2 ;;
+          esac
+          candidate="$RUNNER_TEMP/observatory-candidate"
+          python scripts/observatory_inputs.py weekly --root "$ROOT" --run "$RUN" \
+            --observed "$(date -u +%F)" --candidate "$candidate" "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f "$ROOT/active.json" ]]; then
+            test -s "$candidate/manifest.json"
+            echo "candidate=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: steps.collect.outputs.previous != ''
+        if: steps.collect.outputs.candidate == 'true'
         with:
           name: observatory-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/observatory-candidate/

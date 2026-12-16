@@ -8,9 +8,9 @@ from pathlib import Path
 import re
 import zlib
 
-from . import observatory_sources
-from .projects import json_bytes
-from .snapshots import digest
+from .. import observatory_sources
+from ..projects import json_bytes
+from ..snapshots import digest
 
 SOURCE = "clinvar-summary"
 FORMAT = "biomount.clinvar-summary-panel.v1"

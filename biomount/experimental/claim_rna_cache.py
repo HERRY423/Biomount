@@ -4,9 +4,10 @@ from pathlib import Path
 import platform
 import tempfile
 
-from . import action_oci, execution
-from .local import rna
-from .snapshots import digest
+from .. import execution
+from . import action_oci
+from ..local import rna
+from ..snapshots import digest
 
 # Canonical descriptors pin ALL file names, parameters and synthetic identities. In
 # particular there is no caller-selected program, native executor, object or recipe.

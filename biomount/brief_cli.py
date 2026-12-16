@@ -59,9 +59,12 @@ def main(argv=None):
         prog="bm",
         allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Run a local evidence check or serve an MCP client.
+        description="""Try the offline ClinVar example with no setup or private data.
 
-  watch    Try --demo or check a local file against trusted changes
+  bm watch --demo --text
+  bm watch --demo --html review.html
+
+  watch    Check a local file against trusted changes
   claim    Compile or evaluate claims and inspect dependencies
   report   Verify a report or build an offline proof browser
   serve    Serve MCP over stdio

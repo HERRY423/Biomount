@@ -178,7 +178,9 @@ def test_frequency_boundary_and_no_implied_absence(tmp_path):
 
 
 @pytest.mark.parametrize("nested", [False, True])
-def test_registered_rules_follow_activation_and_handoff(tmp_path, nested):
+@pytest.mark.parametrize("lang", ["en", "zh-CN"])
+def test_registered_rules_follow_activation_and_handoff(tmp_path, nested, lang, monkeypatch):
+    monkeypatch.setenv("BIOMOUNT_LANG", lang)
     a = capture(tmp_path, "one", private=True)
     path = tmp_path / "rules.json"
     raw = rules((SECRET, [STARS, CLASS]))
@@ -203,7 +205,16 @@ def test_registered_rules_follow_activation_and_handoff(tmp_path, nested):
     assert impact_bundle.verify(bundle, expect=receipt["bundle_id"])["head"] == history["head"]
     assert SECRET in (bundle / "registration.json").read_text()
     index = (bundle / "README.md").read_text()
-    assert "包含原始规则" in index and "1 条研究规则需复核" in index
+    event_text = (dest / "README.md").read_text(encoding="utf-8")
+    if lang == "en":
+        assert "Contains the original rules" in index and "Additional rules to review · 1" in index
+        assert "## Registered research rules" in event_text and "Now false 1" in event_text
+    else:
+        assert "包含原始规则" in index and "1 条研究规则需复核" in index
+        assert "## 登记的研究规则" in event_text and "出现反例 1 条" in event_text
+    # The recipient can use a different UI language without invalidating the handoff.
+    monkeypatch.setenv("BIOMOUNT_LANG", "zh" if lang == "en" else "en")
+    assert impact_bundle.verify(bundle, expect=receipt["bundle_id"])["head"] == history["head"]
     (dest / "evaluation/claims.json").write_bytes(b"tampered")
     with pytest.raises(ValueError, match="digest mismatch"):
         impact.process("test", replay=True)

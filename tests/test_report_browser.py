@@ -254,3 +254,23 @@ def test_paged_review_bounds_the_initial_dom(tmp_path):
     html = page.read_text()
     assert 'id="pager"' in html and "replaceChildren" in html
     assert "<article" not in html and "innerHTML" not in html
+
+
+def test_memo_view_reconstructs_the_original_unsigned_ledger(tmp_path, sample):
+    compiler, replay = sample
+    text = compiler.anchored_table()
+    strict, ledger = compiler.render(text)
+    memo, files = compiler.render(text, narrative="Figure 1. Independent notes.\r\n")
+    folder, out = tmp_path / "memo", tmp_path / "memo.html"
+    claims.publish(files, folder, None)
+    assert build(folder, out, *replay) == 0
+    html = out.read_text(encoding="utf-8")
+    assert html.index('id="memo-ledger"') < html.index("UNVERIFIED PROSE")
+    assert f'id="evidence-id">{strict["report_id"]}</code>' in html
+    archive = json.loads(re.search('<div hidden id="archive">(.*?)</div>', html)[1])
+    canonical = base64.b64decode(archive["strict"]["preimage"], validate=True)
+    assert sha256(canonical).hexdigest() == strict["report_id"] == memo["verified_evidence_sha256"]
+    assert json.loads(canonical) == {k: v for k, v in strict.items() if k != "report_id"}
+    assert base64.b64decode(archive["strict"]["html"], validate=True) == ledger["report.html"]
+    for name in ("narrative.txt", "report.txt"):
+        assert base64.b64decode(archive["files"][name], validate=True) == files[name]

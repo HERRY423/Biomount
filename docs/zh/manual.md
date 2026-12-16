@@ -1,7 +1,7 @@
 # Biomount · 离线核对生物证据与研究结论
 <!-- mcp-name: io.github.HERRY423/biomount -->
 
-[离线入门](../../docs/quickstart.md) · [研究规则复核](../../docs/claims.md) · [从更新追到结论和图表](../../docs/research-updates.md) · [跨机构签名与离线验签](../../docs/verified-handoff.md) · [English](../../README.md)
+[离线入门](#用公共变更公告检查私有研究) · [研究规则复核](../../docs/claims.md) · [从更新追到结论和图表](../../docs/research-updates.md) · [跨机构签名与离线验签](#跨机构签名与离线验签) · [English](../../README.md)
 
 数据库更新后，团队需要知道**哪些研究条件还成立、哪张表要重算、哪里缺证据**。Biomount 在本地对照两版记录，按事先登记的条件和依赖生成复核清单，供同事离线重放。
 
@@ -17,7 +17,7 @@ python -m biomount watch --demo --text
 
 | 目标 | 安装后的入口 |
 | --- | --- |
-| 检查已有可信公告与本地 VCF 或文稿 | [`bm watch`](../../docs/quickstart.md) |
+| 检查已有可信公告与本地 VCF 或文稿 | [`bm watch`](#用公共变更公告检查私有研究) |
 | 复核具体条件、定位第一条反例 | [`bm claim`](../../docs/claims.md) |
 | 核验快照、生成固定对照表或逐字段报告 | [`bm report verify`](../../docs/grounded-reports.md) |
 | 提供只读证据或为指定工作区开放报告工具 | [`bm serve`](../../docs/grounded-reports.md) |
@@ -373,7 +373,20 @@ python -m biomount --mode offline impact verify --bundle "$work/release/handoff"
 
 每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](../../docs/impact.md)。
 
+### 跨机构签名与离线验签
+
+接收方需要从独立渠道确认移交包的摘要、签名者身份和 OpenSSH 公钥。请把允许的公钥、签名收据和移交目录分开保管。下例中的 `BUNDLE_ID` 和 `PRINCIPAL` 应由接收方预先设置。请用实际路径替换示例路径。
+
+~~~bash
+biomount --mode offline attest verify handoff --expect "$BUNDLE_ID" \
+  --identity "$PRINCIPAL" --allowed-signers allowed_signers --receipt proof.json
+~~~
+
+签名确认身份和内容。它不会加密文件，也无法证明研究结论可靠。若需独立核时，验签时同时提供 `--timestamp` 与 `--tsa-ca`。默认英语界面的交接页可在生成前设置 `BIOMOUNT_LANG=zh` 切换中文。复核会保留原始显示语言，用户填写的结论原文不会改写。参阅[当前签名演练（英文）](../verified-handoff.md)或 [0.3.0 中文演练](https://github.com/HERRY423/Biomount/blob/v0.3.0/docs/verified-handoff.md)。
+
 ### 用公共变更公告检查私有研究
+
+如需检查自己的文件，请先取得可信公告。0.3.0 的历史演示不能用于扫描用户文件，也没有附带托管周报。用 `bm watch --demo --text --out exercise` 和 `bm report build exercise --out review.html` 可在本地查看演示。请参阅[当前入门（英文）](../quickstart.md)或 [0.3.0 中文入门](https://github.com/HERRY423/Biomount/blob/v0.3.0/docs/quickstart.md)。
 
 在接收端运行 `biomount advisory install`，用可信签名或独立取得的摘要核验公告。`biomount audit advisories --stream clinvar --all` 离线检查已登记的基线、引用、结论和产物。普通挂载的 `resources/bio/drift/` 只提供已安装的公共数据。开启 `--live` 可跟踪本地导入，研究信息保留在接收端。
 
@@ -470,14 +483,16 @@ getfattr --only-values -n user.mcp.output_schema ~/bio/tools/variant_annotate | 
 
 ```bash
 cd biomount
-scripts/install_mcpfs.sh                 # 克隆并编译 mcpfs（固定在已验证的 commit）
+bash scripts/install_mcpfs.sh            # 按 Cargo.lock 编译仓内 mcpfs
 scripts/mount.sh ~/bio --background      # 挂载
 python3 -m biomount warm                 # 可选：预热 40 个基因档案的缓存
 examples/demo.sh                         # 两分钟功能演示
 scripts/unmount.sh ~/bio
 ```
 
-依赖：Python ≥ 3.9，只用标准库。mcpfs 编译还需要 git、C 编译器、pkg-config、OpenSSL 头文件，挂载需要 FUSE 3（`fusermount3`）。
+基础命令需要 Python ≥ 3.9。编译当前源码中的 mcpfs 需要 Rust、Cargo、C 编译器和 `readelf`，部分环境还需要 CMake。TLS 使用 rustls 和系统信任根。挂载需要 FUSE 3（`fusermount3`）和访问 `/dev/fuse` 的权限。
+
+已发布的 0.3.0 Linux 包仍要求 x86-64、兼容的 glibc 和 OpenSSL 3。新版 x86-64 与 ARM64 构建须分别通过 [manylinux 兼容性检查](../distribution.md#build-the-optional-linux-runtime)。
 
 **macOS / Windows**：mcpfs 只支持 Linux，可以在 OrbStack、Lima 或 WSL2 的 Linux 里挂载。也可以跳过挂载，直接调用 CLI，这种方式没有 5 秒限制：
 
@@ -606,7 +621,7 @@ python3 tests/fuse_smoke.py     # Linux，需已构建 mcpfs 并可访问 /dev/f
 scripts/run_probe.sh            # 端到端测试：经过 mcpfs 自身的 VFS crate（不需要 FUSE）
 ```
 
-`tests/vfs_probe` 是一个直接链接 `mcpfs-vfs` crate 的 Rust 小程序，流程和 FUSE 挂载完全一样：发现目录、生成工具脚本、读取资源和 skill、调用工具、校验 skill 摘要。只是不经过内核 FUSE，所以在容器或 CI 里也能跑。`tests/probe_output.log` 是一次冷缓存运行的完整输出。
+`tests/vfs_probe` 直接链接 `mcpfs-vfs` crate，在容器或 CI 中无需内核 FUSE 即可执行目录发现、工具脚本生成、资源与技能读取、调用和摘要校验。运行日志随环境和版本变化，请以当前运行结果为准。
 
 ## 已知问题和限制
 
@@ -626,7 +641,7 @@ biomount/
 ├── biomount/        server.py（stdio JSON-RPC）· tools.py · resources.py · fetch.py（缓存与截止时间）· skills/
 ├── scripts/         install_mcpfs.sh · mount.sh · unmount.sh · bioretry · run_probe.sh
 ├── examples/        demo.sh · annotate_vcf.sh · example.vcf · pipeline_usage.{py,R}
-└── tests/           test_offline.py · vfs_probe/（Rust 端到端测试）· probe_output.log
+└── tests/           test_offline.py · vfs_probe/（Rust 端到端测试）
 ```
 
 新增数据源的方法：在 `tools.py` 里用 `@tool(...)` 注册一个函数，用 `fetch`/`fetch_many` 发请求，返回 dict 或 `Text`。在 `sources.py` 登记允许公开的查询字段，在 `source-notices.tsv` 登记条款。需要凭证时通过 Request 的 `secrets` 或 `secret_headers` 传入 Secret。截止时间、后台补完、缓存和 provenance 由 fetch 层处理。

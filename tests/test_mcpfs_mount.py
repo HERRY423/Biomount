@@ -1,4 +1,5 @@
 """Mount argument safety, opt-in controls and compatibility with the static mount."""
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -29,7 +30,8 @@ def test_lazy_no_preload_and_no_inherited_ambient_authority(tmp_path, monkeypatc
     catalog = tmp_path / "gene-catalog"
     catalog.mkdir()
     (catalog / "active.json").write_text("{}")
-    keys = ("MCPFS_DYNAMIC", "MCPFS_OBSERVE", "MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_CTL_SOCK")
+    keys = ("MCPFS_DYNAMIC", "MCPFS_OBSERVE", "MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT",
+            "MCPFS_BACKING_FILES", "MCPFS_CTL_SOCK")
     for key in keys:
         monkeypatch.setenv(key, "other-mount")
     cmd, env = launch(tmp_path / "m")
@@ -65,6 +67,44 @@ def test_refuse_before_mount(tmp_path, args):
     mount.os.execvpe.assert_not_called()
 
 
+def test_managed_peers_with_dynamic_control_and_multiple_projections(tmp_path, monkeypatch):
+    monkeypatch.setattr(mount, "_network_namespace", lambda: "/usr/bin/unshare")
+    extra = ("--backing-add", "calls", "/private/b", "b" * 64)
+    cmd, env = launch(tmp_path / "m", "--mode", "open", *extra)
+    assert "offline" in cmd and "MCPFS_BACKING_SOCKET" not in env
+    assert json.loads(env["MCPFS_BACKING_FILES"]) == [list(extra[1:])]
+    cmd, env = launch(tmp_path / "m", "--dynamic", "--govern-peers", "--with-biomcp",
+                      "--ctl-sock", "/private/ctl", "--backing-socket", "/private/a",
+                      "--backing-expect", "a" * 64, *extra)
+    assert [cmd[i + 1] for i, v in enumerate(cmd) if v == "--server"] == ["core", "wide"]
+    assert cmd.count("offline") == 2 and cmd.count("--dynamic") == 1
+    assert cmd[-6:] == ["biomount.peer_proxy", "offline", "wide", "/usr/bin/unshare", "biomcp", "serve"]
+    assert env["MCPFS_BACKING_EXPECT"] == "a" * 64
+    assert json.loads(env["MCPFS_BACKING_FILES"]) == [list(extra[1:])]
+
+
+@pytest.mark.parametrize("args", [
+    ["--backing-add", "../x", "/private/b", "b" * 64],
+    ["--backing-add", "records", "/private/b", "b" * 64],
+    ["--backing-add", "calls", "relative", "b" * 64],
+    ["--backing-add", "calls", "/private/b", "B" * 64],
+    ["--backing-add", "calls", "/private/a", "b" * 64],
+    ["--backing-add", "calls", "/private/b", "b" * 64, "--ctl-sock", "/private/b"],
+    ["--backing-add", "calls", "/private/b.token", "b" * 64, "--ctl-sock", "/private/b"],
+    [v for i in range(8) for v in ("--backing-add", str(i), f"/private/{i}", "b" * 64)],
+    ["--govern-peers", "--extra-server", "local", "example"],
+    ["--dynamic", "--govern-peers", "--extra-server", "bio", "example"],
+    ["--unsafe-unmanaged-peers", "--with-biomcp"],
+])
+def test_invalid_mixed_mount_fails_before_discovery(tmp_path, args, monkeypatch):
+    monkeypatch.setattr(mount, "_network_namespace", Mock(side_effect=AssertionError))
+    target = tmp_path / "m"
+    with pytest.raises(ValueError):
+        mount.run([str(target), "--backing-socket", "/private/a", "--backing-expect", "a" * 64, *args], [])
+    assert not target.exists()
+    mount.os.execvpe.assert_not_called()
+
+
 def test_short_deadline_overrides_progress_but_keeps_explicit_server_limit(tmp_path, monkeypatch):
     monkeypatch.setenv("BIOMOUNT_DEADLINE", "0.25")
     _, env = launch(tmp_path / "m")
@@ -88,7 +128,6 @@ def test_socket_must_remain_reachable_across_mount(tmp_path):
     assert not mountpoint.exists()
 
 def test_backing_and_scoped_templates_share_only_one_offline_core(tmp_path):
-    import json
     from biomount.projects import PROJECT_FORMAT
 
     project = tmp_path / "project.json"

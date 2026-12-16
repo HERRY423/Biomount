@@ -240,6 +240,7 @@ type Listing = (&'static str, u64, FileKind);
 
 #[derive(Default)]
 pub(crate) struct Dynamic {
+    server: usize,
     mask: u8,
     node_limit: usize,
     confirmed: tokio::sync::Mutex<(u64, u8)>,
@@ -247,26 +248,41 @@ pub(crate) struct Dynamic {
 }
 
 impl Dynamic {
+    pub(crate) fn select(core: Option<usize>) -> Result<Option<usize>> {
+        match std::env::var_os("MCPFS_DYNAMIC").as_deref() {
+            None => Ok(None),
+            Some(v) if v == "0" => Ok(None),
+            Some(v) if v == "1" => {
+                ensure!(
+                    core.is_some(),
+                    "dynamic lookup requires a stdio core in named mounts"
+                );
+                Ok(core)
+            }
+            _ => bail!("MCPFS_DYNAMIC must be 0 or 1"),
+        }
+    }
+
     pub(crate) async fn connect(
         tree: &Tree,
         backends: &[Backend],
+        core: Option<usize>,
         node_limit: usize,
     ) -> Result<Self> {
-        match std::env::var_os("MCPFS_DYNAMIC").as_deref() {
-            None => return Ok(Self::default()),
-            Some(v) if v == "0" => return Ok(Self::default()),
-            Some(v) if v == "1" => (),
-            _ => bail!("MCPFS_DYNAMIC must be 0 or 1"),
-        }
-        ensure!(backends.len() == 1, "dynamic lookup requires one server");
+        let Some(server) = core else {
+            return Ok(Self::default());
+        };
         ensure!(
             tree.node(ROOT).unwrap().child("bio").is_none(),
             "reserved dynamic root bio"
         );
-        let backend = &backends[0];
+        let backend = &backends[server];
         let epoch = backend.cache.catalog_epoch();
         let mask = templates(&backend.client).await?;
-        Self::with_limit(mask, epoch, node_limit.saturating_sub(tree.node_count()))
+        let mut dynamic =
+            Self::with_limit(mask, epoch, node_limit.saturating_sub(tree.node_count()))?;
+        dynamic.server = server;
+        Ok(dynamic)
     }
 
     fn with_limit(mask: u8, epoch: u64, available: usize) -> Result<Self> {
@@ -446,7 +462,7 @@ impl Dynamic {
             parent,
             entry,
             nlink,
-            server: 0,
+            server: self.server,
             children: vec![],
         }))
     }

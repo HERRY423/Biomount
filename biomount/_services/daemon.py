@@ -294,28 +294,27 @@ class _Pages:
         from . import columnar, columnar_blocks
         from .snapshots import safe_path
         root = Path(directory).resolve()
-        for name in ("records.parquet", "records.merkle", "manifest.json"):
+        if not safe_path(root, "manifest.json").is_file():
+            raise ValueError("expected a regular projection manifest")
+        manifest = columnar._manifest(root, expect, allow_opaque=True)
+        filename = "records." + manifest.get("extension", "parquet")
+        for name in (filename, "records.merkle"):
             if not safe_path(root, name).is_file():
                 raise ValueError("expected regular projection files")
-        manifest = columnar._manifest(root, expect)
         if not expect or manifest["format"] != columnar.FORMAT:
             raise ValueError("expected a pinned v2 table")
         self.ident = expect
-        self.lock = Lock()
         self.size = manifest["table"]["bytes"]
         data, proof = (stack.enter_context(safe_path(root, name).open("rb", buffering=0))
-                       for name in ("records.parquet", "records.merkle"))
+                       for name in (filename, "records.merkle"))
         self.reader = stack.enter_context(columnar_blocks.VerifiedFile(data, proof, manifest["table"]))
+        stack.callback(self.reader.reset)  # Only after the worker pool has drained.
 
     def read(self, params):
-        start, size = params.get("offset"), params.get("length")
-        if (set(params) != {"offset", "length"} or type(start) is not int or type(size) is not int
-                or not 0 <= start < 2**63 or not 0 <= size <= REQUEST):
+        if set(params) != {"offset", "length"}:
             raise ValueError("invalid page range")
-        with self.lock:
-            self.reader.reset()
-            self.reader.seek(start)
-            data = self.reader.read(size)
+        start = params["offset"]
+        data = self.reader.read_at(start, params["length"])
         return {"projection_id": self.ident, "offset": start, "bytes": self.size,
                 "sha256": sha256(data).hexdigest(), "base64": base64.b64encode(data).decode("ascii")}
 
@@ -329,6 +328,8 @@ class _Service:
         self.lock = Lock()
         self.seq = 0
         self.genes = OrderedDict()
+        stack.callback(self.genes.clear)
+        self.loading = {}
         self.cache_lock = Lock()
         self.wake = Lock()
         self.audit = stack.enter_context(_new_file(root / "audit.ndjson", buffering=0))
@@ -343,7 +344,11 @@ class _Service:
         uri = params.get("uri")
         cacheable = (method == "resources/read" and self.project is None and self.snapshot is None
                      and len(params) == 1 and isinstance(uri, str) and DYNAMIC_GENE.fullmatch(uri))
-        if cacheable:
+        if not cacheable:
+            return server.handle(method, params, [None], project=self.project, snapshot=self.snapshot, dynamic=True), False
+        # One loader per URI in this session. Never hold the cache lock during
+        # I/O. Waiters check expiry again and retry on a failed or uncached read.
+        while True:
             with self.cache_lock:
                 prior = self.genes.pop(uri, None)
                 if prior:
@@ -352,14 +357,26 @@ class _Service:
                     if remaining > 0:
                         self.genes[uri] = prior
                         return {**value, "ttlMs": remaining}, True
-        value = server.handle(method, params, [None], project=self.project, snapshot=self.snapshot, dynamic=True)
-        if cacheable and not value.get("isError") and value.get("ttlMs", 0) > 0 and len(_bytes(value)) <= 32768:
+                pending = self.loading.get(uri)
+                if pending is None:
+                    self.loading[uri] = Event()
+                    break
+            pending.wait()
+        try:
+            value = server.handle(method, params, [None], project=None, snapshot=None, dynamic=True)
+            ttl = value.get("ttlMs")
+            if not value.get("isError") and type(ttl) is int and ttl > 0:
+                value = {**value, "ttlMs": min(ttl, 5000)}
+                if len(_bytes(value)) <= 32768:
+                    expires = monotonic() + value["ttlMs"] / 1000
+                    with self.cache_lock:
+                        self.genes[uri] = expires, value
+                        if len(self.genes) > 128:
+                            self.genes.popitem(last=False)
+            return value, False
+        finally:
             with self.cache_lock:
-                self.genes[uri] = monotonic() + min(value["ttlMs"], 5000) / 1000, value
-                self.genes.move_to_end(uri)
-                if len(self.genes) > 128:
-                    self.genes.popitem(last=False)
-        return value, False
+                self.loading.pop(uri).set()
 
     def handle(self, payload):
         method = "invalid"
@@ -388,13 +405,43 @@ class _Service:
             data = _bytes({"error": "invalid request, unavailable resource or failed verification"})
         # The log records RPC outcomes. It cannot attest to delivery or to which
         # bytes a process used. Do not add RPC calls to a VFS coverage journal.
+        # Hash potentially large replies before taking the audit ordering lock.
+        input_hash, output_hash = sha256(payload).hexdigest(), sha256(data).hexdigest()
         with self.lock:
             self.seq += 1
             row = _bytes(dict(seq=self.seq, method=method, status=status, cache_hit=hit,
-                              input_sha256=sha256(payload).hexdigest(), output_sha256=sha256(data).hexdigest())) + b"\n"
+                              input_sha256=input_hash, output_sha256=output_hash)) + b"\n"
             if self.audit.write(row) != len(row):
                 raise OSError("short audit write")
         return data, method == "shutdown"
+
+    def respond(self, challenge, proof):
+        if len(proof) != 64 or not hmac.compare_digest(
+                proof[32:], _mac(self.key, b"client" + challenge + proof[:32])):
+            return b"denied"
+        return _mac(self.key, b"server" + challenge + proof[:32])
+
+    def short(self, payload):
+        # This is only a scheduling hint. handle still checks, executes and
+        # audits the original bytes, including duplicate-key and size checks.
+        if len(payload) > 4096:
+            return False
+        try:
+            req = _load(payload)
+            method, params = req["method"], req["params"]
+            if method in ("ping", "shutdown"):
+                return True
+            if method == "pages/read":
+                length = params.get("length")
+                return type(length) is int and 0 <= length <= 65536
+            if self.project is None and self.snapshot is None:
+                if method == "tools/call":
+                    return params.get("name") == "gene_lookup"
+                if method == "resources/read":
+                    return bool(DYNAMIC_GENE.fullmatch(params.get("uri", "")))
+        except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
+            pass
+        return False
 
     def dispatch(self, conn, gate):
         try:
@@ -405,10 +452,10 @@ class _Service:
                 challenge = secrets.token_bytes(32)
                 _send(conn, challenge)
                 proof = _receive(conn, 64)
-                if len(proof) != 64 or not hmac.compare_digest(proof[32:], _mac(self.key, b"client" + challenge + proof[:32])):
-                    _send(conn, b"denied")
+                response = self.respond(challenge, proof)
+                _send(conn, response)
+                if response == b"denied":
                     return
-                _send(conn, _mac(self.key, b"server" + challenge + proof[:32]))
                 for _ in range(MAX_CALLS):
                     payload = _receive(conn, REQUEST)
                     if self.stop.is_set():
@@ -446,13 +493,113 @@ def _owned(stack, path):
     stack.callback(_cleanup, path, (info.st_dev, info.st_ino))
 
 
-def serve(directory, *, clients=8, projection=None, expect=None, project=None, snapshot=None, workspace=None):
+def _multiplex(svc, listener, workers, clients):
+    """Serve short, local requests without a socket thread per connection."""
+    import asyncio
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        listener.setblocking(False)
+        active, reading = set(), set()
+        owner = asyncio.current_task()
+
+        async def frame(conn, limit):
+            async def exact(size):
+                data = bytearray()
+                while len(data) < size:
+                    chunk = await loop.sock_recv(conn, size - len(data))
+                    if not chunk:
+                        raise EOFError("short local frame")
+                    data.extend(chunk)
+                return bytes(data)
+
+            size, = struct.unpack("!I", await exact(4))
+            if size > limit:
+                raise ValueError("local frame too large")
+            return await exact(size)
+
+        async def send(conn, data):
+            await asyncio.wait_for(loop.sock_sendall(conn, struct.pack("!I", len(data)) + data), 5)
+
+        async def receive(conn, limit):
+            if svc.stop.is_set():
+                raise EOFError("session closed")
+            reading.add(conn)
+            try:
+                return await asyncio.wait_for(frame(conn, limit), 5)
+            finally:
+                reading.remove(conn)
+
+        async def session(conn):
+            try:
+                with closing(conn):
+                    _peer(conn)
+                    challenge = secrets.token_bytes(32)
+                    await send(conn, challenge)
+                    proof = await receive(conn, 64)
+                    response = svc.respond(challenge, proof)
+                    await send(conn, response)
+                    if response == b"denied":
+                        return
+                    for _ in range(MAX_CALLS):
+                        if svc.stop.is_set():
+                            return
+                        payload = await receive(conn, REQUEST)
+                        if svc.stop.is_set():
+                            return
+                        if svc.short(payload):
+                            reply, shutdown = svc.handle(payload)
+                        else:
+                            reply, shutdown = await loop.run_in_executor(
+                                workers, copy_context().run, svc.handle, payload)
+                        await send(conn, reply)
+                        if shutdown:
+                            if not svc.stop.is_set():
+                                svc.stop.set()
+                                owner.cancel()  # Wake the outstanding accept exactly once.
+                            return
+                        await asyncio.sleep(0)  # Fairness even with pipelined requests.
+            except (ValueError, OSError, EOFError, asyncio.TimeoutError):
+                pass
+            finally:
+                active.discard(asyncio.current_task())
+
+        while not svc.stop.is_set():
+            try:
+                conn, _ = await loop.sock_accept(listener)
+            except asyncio.CancelledError:
+                if not svc.stop.is_set():
+                    raise
+                break
+            if len(active) < clients and not svc.stop.is_set():
+                active.add(asyncio.create_task(session(conn)))
+            else:
+                with closing(conn):
+                    try:
+                        _send(conn, b"busy")
+                    except OSError:
+                        pass
+        # Drop incomplete frames. Finish already accepted calls and replies.
+        for conn in reading:
+            try:
+                conn.shutdown(socket.SHUT_RD)
+            except OSError:
+                pass
+        await asyncio.gather(*active, return_exceptions=True)
+
+    asyncio.run(main())
+
+
+
+def serve(directory, *, multiplex=False, clients=8, projection=None, expect=None, project=None, snapshot=None, workspace=None):
     """Create a fresh session. Credentials never travel in argv, environment or requests."""
     from .local import pin_sources
     from .projects import Project
     from .snapshots import Snapshot
     from .workspace import Workspace
 
+    if multiplex and WINDOWS:
+        raise ValueError("--multiplex requires Unix stream sockets")
     if not 1 <= clients <= 64 or (projection is None) != (expect is None):
         raise ValueError("use 1–64 clients and pair --projection with --expect")
     config = current_config()
@@ -495,6 +642,8 @@ def serve(directory, *, clients=8, projection=None, expect=None, project=None, s
         print("Offline Biomount session ready", flush=True)
         gate = BoundedSemaphore(clients)
         with ThreadPoolExecutor(max_workers=clients, thread_name_prefix="biomountd") as workers:
+            if multiplex:
+                return _multiplex(svc, listener, workers, clients)
             while WINDOWS or not svc.stop.is_set():
                 try:
                     accepted = listener.accept()
@@ -519,6 +668,7 @@ def main(argv=None):
     cmds = parser.add_subparsers(dest="action", required=True)
     run = cmds.add_parser("serve", allow_abbrev=False)
     run.add_argument("directory", type=Path, help="new private session directory")
+    run.add_argument("--multiplex", action="store_true", help="share Unix socket polling for short local reads")
     run.add_argument("--clients", type=int, default=8)
     scope = run.add_mutually_exclusive_group()
     for key in ("project", "workspace", "snapshot"):

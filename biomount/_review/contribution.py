@@ -1,6 +1,7 @@
 """Prepare local review questions. Only the verified public feed supplies exportable fields."""
 
 from . import advisory, advisory_store
+from .config import msg
 from .execution import digest
 
 
@@ -39,7 +40,8 @@ def draft(stream, result):
                 "notice_sha256": digest(notice),
                 "source": advisory.source(row["field"]),
                 **{k: row[k] for k in ("keys", "scope", "field", "versions", "before", "after")},
-                "question": f"请核对 {'、'.join(row['keys'])} 的 {row['field']} 在所列两个版本间的变化是否符合原始记录。",
+                "question": msg("For {}, do the original records confirm the change in {} between these releases?",
+                                ", ".join(row["keys"]), row["field"]),
                 "independent_public_sources": [],
                 "discrepancy": None,
                 "proposed_correction": None,
@@ -48,10 +50,13 @@ def draft(stream, result):
     return {
         "format": "biomount.contribution-draft.v1",
         "status": "needs_review" if entries else "no_eligible_matches",
-        "privacy_warning": "仅供本地复核。公开标识的组合也可能暴露研究兴趣。请勿直接转发。",
+        "privacy_warning": msg("For local review only. A combination of public identifiers can reveal "
+                               "research interests. Do not forward this draft."),
         "review": [
-            "核对原始版本、记录身份、字段定义和比较范围。数据更新本身不能证明错误或支持临床判断。",
-            "如有独立反证，请记录可复核的公开出处，并由研究者确认差异及披露许可。未确认时请勿提交。",
+            msg("Check the original releases, record identity, field definition and scope. An update alone "
+                "cannot establish an error or support a clinical judgment."),
+            msg("Cite independent public evidence for any discrepancy. Before submitting, ask a researcher "
+                "to confirm the discrepancy and permission to disclose it."),
         ],
         "feed_id": feed_id,
         "feed_uri": f"{advisory_store.PREFIX}{feed['stream']}/{feed_id}.json",

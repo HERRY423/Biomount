@@ -13,7 +13,11 @@ const STREAM_BYTES: usize = 16 * 1024 * 1024;
 const START: &[u8] = b"{\"event\":\"start\",\"seq\":0,\"format\":\"biomount.observed.v1\",\"scope\":\"vfs_calls_only\"}\n";
 const MID: &[u8] = b"],\"tools\":[";
 const END: &[u8] = b"]}\n";
-const FRAGMENTS: usize = 32;
+// Give every handle its original allowance. Sparse readers can borrow more
+// slots from the mount, without allocating thousands of ranges for every open.
+const BASE_RANGES: usize = 32;
+const SHARED_RANGES: usize = 16_384;
+const HANDLE_RANGES: usize = 4096;
 
 #[derive(Default)]
 pub(crate) struct Observed(Mutex<Journal>);
@@ -21,6 +25,7 @@ pub(crate) struct Observed(Mutex<Journal>);
 #[derive(Default)]
 struct Journal {
     resources: BTreeMap<u64, Resource>,
+    extra_ranges: usize,
     tools: Vec<Arc<[u8]>>,
     row_bytes: usize,
     generation: u64,
@@ -114,29 +119,47 @@ struct Resource {
 }
 
 impl Resource {
-    fn record(&mut self, start: u64, len: usize) {
+    // Return whether the snapshot row changed. Every successful nonempty
+    // read still has an event even if it covered a previously visited range.
+    fn record(&mut self, start: u64, len: usize, extra: &mut usize) -> bool {
         if self.overflow || len == 0 {
-            return;
+            return false;
         }
         // Count the actual returned slice, never the requested length. If the
         // adapter cannot account for a read, fail closed for this handle.
         let Some(end) = start.checked_add(len as u64).filter(|&n| n <= self.size) else {
             self.overflow = true;
-            return;
+            return true;
         };
         let ranges = &mut self.ranges;
         let first = ranges.partition_point(|r| r[1] < start);
         let last = ranges.partition_point(|r| r[0] <= end);
         if first == last {
-            if ranges.len() == FRAGMENTS {
+            if ranges.len() == HANDLE_RANGES
+                || (ranges.len() >= BASE_RANGES && *extra == SHARED_RANGES)
+            {
                 self.overflow = true;
-                return;
+                return true;
+            }
+            if ranges.len() >= BASE_RANGES {
+                *extra += 1;
             }
             ranges.insert(first, [start, end]);
         } else {
+            if first + 1 == last && ranges[first][0] <= start && ranges[first][1] >= end {
+                return false;
+            }
+            let borrowed = ranges.len().saturating_sub(BASE_RANGES);
             ranges[first] = [ranges[first][0].min(start), ranges[last - 1][1].max(end)];
             ranges.drain(first + 1..last);
+            *extra -= borrowed - ranges.len().saturating_sub(BASE_RANGES);
+            // A sequence of grow/merge operations on different handles may
+            // otherwise retain a large allocation for each sparse reader.
+            if ranges.capacity() > 2 * ranges.len().max(BASE_RANGES) {
+                ranges.shrink_to_fit();
+            }
         }
+        true
     }
 
     fn render(&self, fh: u64) -> Value {
@@ -229,7 +252,12 @@ impl Observed {
 
     pub(crate) fn read(&self, fh: u64, offset: u64, len: usize) {
         let mut j = self.0.lock().unwrap();
-        if let Some(r) = j.resources.get_mut(&fh) {
+        let Journal {
+            resources,
+            extra_ranges,
+            ..
+        } = &mut *j;
+        if let Some(r) = resources.get_mut(&fh) {
             if r.released {
                 // A concurrent release beat an in-flight read. Never reopen it.
                 j.truncated = true;
@@ -239,11 +267,13 @@ impl Observed {
             if len == 0 {
                 return;
             }
-            r.record(offset, len);
+            let changed = r.record(offset, len, extra_ranges);
             if r.overflow {
                 j.truncated = true;
             }
-            j.update(fh);
+            if changed {
+                j.update(fh);
+            }
             j.append(json!({"event":"read","fh":fh,"offset":offset,"length":len}));
         }
     }
@@ -393,15 +423,56 @@ mod tests {
     }
 
     #[test]
+    fn sparse_pages_keep_byte_exact_holes_and_return_merged_slots() {
+        let log = Observed::default();
+        log.paged(1, &"a".repeat(64), 256 * 65536);
+        for i in (0..256).rev() {
+            log.read(1, i * 65536, 1);
+        }
+        let view = snapshot(&log);
+        assert_eq!(view["truncated"], false);
+        let row = &view["resources"][0];
+        assert_eq!(row["state"], "observed_partial");
+        assert_eq!(row["ranges"].as_array().unwrap().len(), 256);
+        assert_eq!(row["ranges"][200], json!([200 * 65536, 200 * 65536 + 1]));
+        assert_eq!(log.0.lock().unwrap().extra_ranges, 256 - BASE_RANGES);
+        log.read(1, 1, 256 * 65536 - 2);
+        assert_eq!(log.0.lock().unwrap().extra_ranges, 0);
+        assert_eq!(snapshot(&log)["resources"][0]["state"], "observed_partial");
+        log.read(1, 256 * 65536 - 1, 1);
+        assert_eq!(snapshot(&log)["resources"][0]["state"], "byte_complete");
+        assert_eq!(log.len(false), log.export(false).len());
+    }
+
+    #[test]
     fn overflow_is_sticky() {
         let log = Observed::default();
         log.open(1, "fragmented", &[1; 32], 1024);
-        for i in 0..=FRAGMENTS {
+        // Simulate the rest of the mount holding all shared range slots.
+        log.0.lock().unwrap().extra_ranges = SHARED_RANGES;
+        for i in 0..BASE_RANGES {
             log.read(1, i as u64 * 2, 1);
         }
+        assert_eq!(snapshot(&log)["truncated"], false);
+        log.read(1, BASE_RANGES as u64 * 2, 1);
         log.read(1, 0, 1024);
         log.open(2, "overshoot", &[2; 32], 1024);
         log.read(2, u64::MAX, 1);
+        log.open(3, "budget", &[3; 32], 10_000);
+        {
+            let mut j = log.0.lock().unwrap();
+            let item = j.resources.get_mut(&3).unwrap();
+            let mut extra = 0;
+            for i in 0..HANDLE_RANGES {
+                assert!(item.record(i as u64 * 2, 1, &mut extra));
+            }
+            assert_eq!(extra, HANDLE_RANGES - BASE_RANGES);
+            assert!(!item.overflow);
+            assert!(item.record(9000, 1, &mut extra));
+            assert!(item.overflow);
+            assert!(!item.record(0, 10000, &mut extra));
+            j.update(3);
+        }
         let view = snapshot(&log);
         assert_eq!(view["truncated"], true);
         for row in view["resources"].as_array().unwrap() {

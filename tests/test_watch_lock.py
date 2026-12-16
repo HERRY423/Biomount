@@ -42,3 +42,65 @@ def test_lock_never_falls_back_to_plain_demo_or_vcf(tmp_path):
     for suffix in (["--demo"], ["example.vcf"]):
         with pytest.raises(SystemExit):
             brief_cli.main(["watch", *suffix, "--claims", str(tmp_path / "lock")])
+
+
+def test_verified_bibliography_lock_tracks_doi_transcripts_and_explicit_pmid(tmp_path, capsys):
+    import gzip
+    from hashlib import sha256
+    from biomount import observatory as obs
+    from biomount.advisory_audit import _references
+    from examples.observatory.demo import inputs
+
+    pytest.importorskip("pyarrow")
+    inputs(tmp_path)
+    bundle = tmp_path / "candidate"
+    pin = obs.build(tmp_path / "baseline", tmp_path / "current", "2026-12-01", bundle)["release_id"]
+    paper = tmp_path / "private.bib.gz"
+    source = (b"@article{2026,\n doi={10.0000/DEMO1002},\n  title={NM_000001.1 and ENST00000000001.1},\n"
+              b' pmid = "1234", year = 1998,\n}\n% doi:10.0000/demo1001\n@article{second, doi={10.1111/1}}')
+    paper.write_bytes(gzip.compress(source))
+    checksum = sha256()
+    assert list(_references(paper, False, checksum)) == [
+        (2, None, ["doi:10.0000/demo1002"]), (3, None, ["ENST00000000001.1", "NM_000001.1"]),
+        (4, None, ["PMID:1234"]), (7, None, ["doi:10.1111/1"])]
+    assert checksum.digest() == sha256(source).digest()
+    lock = tmp_path / "manuscript.lock"
+    create = ["claim", "lock", str(paper), "--out", str(lock),
+              "--bind", "citation", "2", "DOI:10.0000/DEMO1002", "figure",
+              "--bind", "refseq", "3", "NM_000001.1", "table",
+              "--bind", "ensembl", "3", "ENST00000000001.1", "appendix",
+              "--bind", "article", "4", "PMID:1234", "text"]
+    assert brief_cli.main(create) == 0
+    digest = json.loads(capsys.readouterr().out)["lock_id"]
+    assert json.loads(lock.read_bytes())["bindings"][0]["reference"] == "doi:10.0000/demo1002"
+    args = ["watch", str(paper), "--claims", str(lock), "--expect-lock", digest,
+            "--observatory", str(bundle), "--allow-sample", "--expect", pin]
+    assert brief_cli.main([*args, "--fail-on", "review"]) == 1
+    raw = capsys.readouterr().out
+    assert all(token not in raw for token in ("demo1002", "ENST", "NM_000001", "private", "citation", "appendix"))
+    result = json.loads(raw)
+    assert result["dependencies_sha256"] == digest
+    assert result["summary"]["claims"] == result["summary"]["outputs"] == 3
+    assert result["summary"]["review"] == 2 and result["summary"]["matches"] == 0
+    paper.write_bytes(gzip.compress(source.replace(b"1998", b"1999")))
+    assert brief_cli.main(args) == 2
+    assert "differs from lock" in capsys.readouterr().err
+
+
+def test_markdown_lock_canonicalizes_doi_without_guessing_a_transcript_version(tmp_path, upstream, capsys):
+    from biomount.advisory_audit import _citations
+
+    paper = upstream("PMC4985612.1.txt")
+    doi = "doi:10.1056/nejmsr1501341"
+    line = next(i for i, text in enumerate(paper.read_text(encoding="utf-8").split("\n"), 1) if doi in _citations(text))
+    out = tmp_path / "lock"
+    assert brief_cli.main(["claim", "lock", str(paper), "--bind", "source", str(line), doi.upper(), "figure",
+                           "--out", str(out)]) == 0
+    assert json.loads(out.read_bytes())["bindings"][0]["reference"] == doi
+    capsys.readouterr()
+    other = tmp_path / "draft.md"
+    other.write_text("NM_000001.1 ENST00000000001.1 doi:10.0000/demo1002")
+    for bad in ("NM_000001", "ENST00000000001.2", "doi:10.0000/demo", "doi:10.0000/demo1002."):
+        assert brief_cli.main(["claim", "lock", str(other), "--bind", "gene", "1", bad, "table",
+                               "--out", str(tmp_path / "bad")]) == 2
+        assert not (tmp_path / "bad").exists()

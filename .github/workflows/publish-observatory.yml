@@ -1,4 +1,4 @@
-name: Publish a reviewed weekly observatory release
+name: Publish a reviewed weekly observatory release and rolling index
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
   publish:
     if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: public-observatory
     permissions:
       actions: read
@@ -43,7 +43,7 @@ jobs:
       - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
         with:
           version: '1.3.2'
-      - name: Validate, sign, verify and publish the same bytes to Git and GHCR
+      - name: Verify weekly continuity, sign and publish to Git, GHCR and GitHub Releases
         shell: bash
         env:
           ARTIFACT_ID: ${{ inputs.artifact_id }}
@@ -51,6 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DOCKER_CONFIG: ${{ runner.temp }}/oras-auth
           GIT_TERMINAL_PROMPT: '0'
+          GH_PROMPT_DISABLED: '1'
         run: |
           set -euo pipefail
           mkdir -m 700 "$DOCKER_CONFIG"

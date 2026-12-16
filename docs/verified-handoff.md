@@ -1,18 +1,20 @@
-# 跨机构移交与受控查询
+# Verify a research handoff offline
 
-接收者关心三件事。收到的文件是否完整，谁对这些内容签名，某份签名最迟何时已存在。下表区分三种核验所需的独立材料。
+[Quickstart](quickstart.md) · [Signature checks in HTML](report-browser.md#verify-signatures-and-the-exported-file) · [中文指南](zh/manual.md#跨机构签名与离线验签)
 
-| 要检查的事实 | 接收者准备 | 命令或结果 |
+A recipient can check the files, identify the signer and establish when the signature already existed. Each check needs independent trust material.
+
+| Question | What the recipient needs | What to check |
 | --- | --- | --- |
-| 文件与指定版本一致 | 独立渠道保存的快照、工作区或包 ID | `--expect` 约束具体版本，防止把较早的有效包当作最新版本 |
-| 指定身份的密钥签发了这份收据 | 自己管理的 OpenSSH allowed_signers 文件和明确的身份 | `attest verify` 校验签名并核验目录，`impact trace --bundle` 可在同一次调用中验签并追踪结论 |
-| 时间戳机构曾见过这份签名收据的摘要 | RFC 3161 响应文件和可信 TSA 的 PEM 证书链 | 同时给出 `--timestamp` 和 `--tsa-ca`，检查 `timestamp_verified` 和 `tsa_time` |
+| Is this the intended revision? | An independently saved snapshot, workspace or bundle ID | `--expect` rejects an older valid bundle with a different ID. |
+| Did an authorized key sign the receipt? | An OpenSSH allowed-signers file maintained by the recipient and the expected principal | `attest verify` checks both the signature and directory. `impact trace --bundle` can also verify the receipt before tracing a claim. |
+| Did a time-stamp authority observe the signed receipt digest? | An RFC 3161 response and the trusted authority’s PEM certificate chain | Supply `--timestamp` and `--tsa-ca` together. Inspect `timestamp_verified` and `tsa_time`. |
 
-签名只覆盖特定内容和声明的发布身份。它不能证明分析正确、符合临床用途或允许再分发。收据没有加密功能。请保留原始只读目录，把密钥、信任名单和签名收据留在目录外。移交前按来源条款和项目权限检查文件。
+A signature binds the declared identity to specific bytes. Interpretation, clinical suitability and redistribution rights still require independent review. Receipts provide no encryption. Keep the evidence read-only. Store keys, trust files and receipts outside that directory. Review source terms and project permissions before transfer.
 
-## 离线演练
+## Sign a synthetic example
 
-需要支持 `ssh-keygen -Y sign` 和 `-Y verify` 的 OpenSSH。以下命令在仓库根目录运行。示例用无口令的临时教学密钥，真实交接请使用机构受控的签名密钥。真实接收方应从自己的信任库获取允许的公钥，切勿把来件所附的公钥直接当作信任根。
+Run these commands in one Bash session at the repository root with Python 3.9 or newer. The bundled example needs no downloads. They require OpenSSH with `ssh-keygen -Y sign` and `-Y verify`. This exercise creates a temporary unencrypted key. For real data use a controlled signing key and provision the recipient’s trust file independently. Never trust a public key solely because it arrived with the bundle.
 
 ~~~bash
 set -eu
@@ -28,7 +30,9 @@ python -m biomount attest sign "$run/handoff" --key "$work/demo-key" \
   --identity review@example.org --expect "$bundle_id" --out "$work/proof.json"
 ~~~
 
-接收端只需要移交包、收据和独立的信任材料。下面故意换用空数据库目录。
+## Verify as a recipient
+
+Continue in the same shell. The following commands use an empty data directory so verification depends only on the handoff, its receipt and the independently trusted material.
 
 ~~~bash
 export BIOMOUNT_DATA_DIR="$work/empty"
@@ -39,23 +43,27 @@ python -m biomount impact trace --bundle "$run/handoff" --claim figure-2a \
   --allowed-signers "$work/allowed_signers" --expect "$bundle_id"
 ~~~
 
-`attest sign` 和 `attest verify` 也接受单个快照目录或由 `workspace build` 生成的工作区。工具会检查清单、逐文件摘要和完整文件列表。工作区和移交包还会按当前规则重放比较。重放需要相容的实现版本，不会执行移交包中的脚本。收到未签名的历史包时，原有 `impact verify --bundle DIR --expect ID` 仍可用。只要传入任一验签选项，身份、信任名单、收据缺一就会失败。
+Check the verified identity and bundle ID. The trace follows `figure-2a` through the registered steps and outputs. The sender and recipient can select different interface languages. Replay checks the original rendered bytes. Claim text supplied by researchers stays in its original language.
 
-收据封装 [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) 和 OpenSSH 签名。`subject` 绑定清单原始字节的 SHA-256，`predicate` 绑定对象类型、项目内的版本 ID、签名身份和签发者自报的 UTC 时间。签名输入是 `projects.json_bytes(statement)` 的 UTF-8 字节，命名空间为 `biomount-evidence-v1`。收据采用规范 JSON，转存请保留原始字节。单独签名没有独立时钟，`timestamp_verified` 默认为 `false`。
+Both `attest sign` and `attest verify` also accept an individual snapshot or a workspace from `workspace build`. Verification checks the manifest, file inventory and individual digests. For a workspace or handoff, it replays comparisons using a compatible implementation. It never executes scripts bundled with the handoff. Keep the producing software version available. For an unsigned historical bundle use `biomount impact verify --bundle DIR --expect ID`. Signature verification requires the complete set of receipt, principal and trust file.
 
-### 独立核时
+The receipt contains an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) and an OpenSSH signature. Its `subject` binds the SHA-256 of the original manifest bytes. Its `predicate` binds the object type, project version ID, signer identity and the signer’s self-reported UTC time. The signed input is the UTF-8 output of `projects.json_bytes(statement)` in namespace `biomount-evidence-v1`. Keep the canonical JSON bytes intact. A signature alone lacks an independent clock, so `timestamp_verified` defaults to `false`.
 
-有机构时间戳服务时，用 OpenSSL 生成本地摘要请求。此命令不会发送数据。
+## Check an independent time stamp
+
+If your institution provides a time-stamp authority, use OpenSSL to prepare a local request. This command sends nothing.
 
 ~~~bash
 openssl ts -query -data "$work/proof.json" -sha256 -cert -out "$work/proof.tsq"
 ~~~
 
-按所在机构的方式取得响应。给验签命令加上 `--timestamp proof.tsr --tsa-ca approved-tsa.pem`。两项必须一起给出。OpenSSL 先核对响应的签名、证书链和整份收据的摘要，随后 Biomount 检查摘要算法和时间字段。支持 SHA-256、SHA-384 和 SHA-512。验签失败会返回非零状态。TSA 时间只说明这份签名收据最迟于该时刻已存在。没有联网查询吊销状态或透明日志。
+Obtain the response through your approved channel. Append `--timestamp proof.tsr --tsa-ca approved-tsa.pem` to the verification command. OpenSSL checks the signature, certificate chain and digest of the complete receipt. Biomount checks the algorithm and time fields. Supported digests are SHA-256, SHA-384 and SHA-512. A verification failure returns a nonzero exit code. The authority’s time establishes only that this signed receipt existed by then. Verification does not query online revocation services or transparency logs.
 
-### 存储和取用
+## Store and copy evidence
 
-同一订阅、独立工作区或移交包内部，POSIX 文件系统可通过硬链接共享内容相同且至少 4096 字节的只读副本。新工作区不会链接回原快照，独立移交包也不会链接回订阅目录。不能使用硬链接时会写入独立副本。复制时可用保留硬链接的归档格式，普通 ZIP 解压可能恢复成多份文件。文件内容和 ID 不受这一差异影响。共享副本属于同一 inode，强行改写会影响该目录内所有链接。需要修改时请导出到新的可写路径。
+Within one subscription, standalone workspace or handoff, POSIX hard links can share identical read-only files of at least 4,096 bytes. A new workspace has no links back to its source snapshots. An exported handoff has none back to the subscription. If links are unavailable, Biomount writes separate copies.
+
+Use an archive format that preserves hard links when storage matters. Extracting a ZIP can produce multiple copies without changing file contents or IDs. A forced edit to a shared inode changes every link in that directory. Export to a fresh writable path before editing.
 
 ## Managed BioMCP
 

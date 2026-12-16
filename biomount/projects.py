@@ -16,11 +16,23 @@ from . import variants as alleles
 
 JSON = "application/json"
 PROJECT_FORMAT = "biomount.project.v1"
+# Frozen paths use uppercase keys. HGNC includes names such as C4B_2
+# and HOXA@. An at sign is only valid at the very end of a symbol.
+GENE_KEY = r"[A-Z0-9][A-Z0-9._-]*@?"
 WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
 
 
 def json_bytes(value):
     return (json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def gene_key(raw):
+    """Use one canonical key for a project path and a rule's gene selector."""
+    if isinstance(raw, str) and raw.isascii():
+        key = raw.strip().upper()
+        if re.fullmatch(GENE_KEY, key) and not key.endswith(".") and key.split(".")[0] not in WINDOWS_DEVICES:
+            return key
+    raise ValueError("invalid genes identifier")
 
 
 def _identifier(kind, raw, assembly):
@@ -29,9 +41,8 @@ def _identifier(kind, raw, assembly):
     value = raw.strip().upper()
     if kind == "proteins" and UNIPROT_ACC.fullmatch(value):
         return value
-    if kind == "genes" and re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*", value) and not value.endswith("."):
-        if value.split(".")[0] not in WINDOWS_DEVICES:
-            return value
+    if kind == "genes":
+        return gene_key(raw)
     if kind == "variants":
         if alleles.SPDI.fullmatch(value):
             edit = alleles.parse_edit(value, assembly)

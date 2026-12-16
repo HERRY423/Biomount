@@ -51,6 +51,24 @@ def main():
             result["local_review"]["candidate_rule_ordinals"] != [1] or
             {s: tuple(c[k] for k in fields) for s, c in result["counts"].items()} != expected):
         raise ValueError("unexpected observatory replay")
+    # These are controlled public examples. Never use a self-supplied pin
+    # from an incoming archive to authenticate a third-party publication.
+    study = work / "panel.vcf"
+    study.write_text("##fileformat=VCFv4.2\n##reference=GRCh38\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+                     "21\t25891784\t.\tC\tT\t.\t.\t.\n", encoding="ascii")
+    bibliography = work / "paper.bib"
+    bibliography.write_text("@article{synthetic, doi={10.0000/demo0}}\n", encoding="ascii")
+    for path in (study, bibliography):
+        report = json.loads(subprocess.check_output(
+            [*cli[:5], "watch", path, "--observatory", folder, "--expect", release["release_id"],
+             "--allow-sample", "--show-local-labels", "--out", work / path.stem,
+             "--html", work / (path.stem + ".html")], cwd=ROOT))
+        if report["summary"]["review"] != 1 or report["summary"]["matches"]:
+            raise ValueError("expected one unconfirmed lead per sample")
+        if path == study and report["normalization"]["literal_links"] != 1:
+            raise ValueError("expected an unannotated SNV lead")
+        if path == bibliography and report.get("literature_notices") != {"Correction": 1}:
+            raise ValueError("expected the unchanged correction")
     print(json.dumps(result, indent=2))
 
 

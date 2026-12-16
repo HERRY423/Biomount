@@ -8,11 +8,26 @@ The [Rust workspace](../rust/mcpfs/UPSTREAM.md) incorporates the reviewed change
 
 1. [Dynamic lookup](mcpfs-dynamic.md) resolves supported gene, ClinVar and GRCh38 names through typed URI templates. A lookup checks syntax. An open checks coverage. Use ordinary discovery to enumerate all records. Referenced inodes count against the mount's node budget until the kernel releases them. A gene may account for a directory and two files.
 2. Small resources come from `resources/read`. Each open pins the bytes it received. The driver retains available provenance and MIME attributes subject to its metadata budget. The [control socket](mcpfs-control.md) and tool files on one mount share the tool session. Both support [bounded requests](mcpfs-deadlines.md). Protect the session directory and credential even on a single-user machine.
-3. For [verified paging](mcpfs-paged.md), pin one projection ID independently and pass the two read-only descriptors over a private Unix socket. Reads run outside the FUSE and virtiofs dispatch loops. The runtime validates 64 KiB blocks on demand, retains up to 64 verified blocks and caps each reply at 1 MiB. A short reply may require another read. The mmap path requires fs-verity on both files. Verification of a range says nothing about unread blocks.
+3. For [verified paging](mcpfs-paged.md), pin each projection ID independently and pass its two read-only descriptors over a dedicated private Unix socket. Reads run outside the FUSE and virtiofs dispatch loops. The runtime validates 64 KiB blocks on demand, retains up to 64 verified blocks and caps each reply at 1 MiB. A short reply may require another read. The mmap path requires fs-verity on both files. Verification of a range says nothing about unread blocks.
 4. [Observation](mcpfs-observed.md) is opt-in. Inspect `.session/events.ndjson` and the point-in-time `.session/readset.json`. Each open pins a snapshot. Reopen either journal to see later events. FUSE and virtiofs request zero attribute cache time for both journals so a previous length cannot hide new bytes. Check dropped events, truncation, scope and byte coverage. A digest can expose likely identifiers through enumeration. Keep the journal private.
 5. A byte range can help a reviewer locate the evidence. Only an independently reviewed draft pinned by its digest can enter compilation through the draft command. The report re-evaluates the selected fields and emits a citation ReadSet for each snapshot. An open, a complete byte read and an operator endorsement carry different meanings.
 
-Dynamic lookup and a pinned backing can accompany an offline project, snapshot or workspace. A backing remains an independent local projection. Live release selection cannot override a frozen snapshot or workspace. Frozen views expose no tool socket. Extra servers cannot be mixed with dynamic or socket options.
+Dynamic lookup and a pinned backing can accompany an offline project, snapshot or workspace. A backing remains an independent local projection. Live release selection cannot override a frozen snapshot or workspace. Frozen views expose no tool socket. For a mixed mount, rebuild the helper and driver together. The driver must advertise `named_core` for a named mount with dynamic lookup, observation or sockets, and `multi_backing` for any pinned projection.
+
+## Combine local files and managed servers
+
+Start two [brokers](mcpfs-paged.md) under a fresh 0700 directory outside the mountpoint. The example uses a Parquet table and a packed VCF. Set each ID independently from a trusted source. Install the local BioMCP command and ensure `unshare -Urn true` works.
+
+~~~sh
+bm exp mount "$run/mnt" --dynamic --observe --ctl-sock "$run/ctl" \
+  --govern-peers --with-biomcp \
+  --backing-socket "$run/panel.sock" --backing-expect "$panel_id" \
+  --backing-add calls "$run/calls.sock" "$calls_id"
+~~~
+
+The named `core/` alone supplies `bio/` and the explicit control socket. The peer lives under `wide/`. Use per-server tool paths for ioctl calls and leave `MCPFS_CTL_SOCK` unset. Read `local/records.parquet` and `local/calls.vcf.gz` with file tools. Any projection or dynamic lookup forces offline mode. Mixed dynamic or socket mounts require managed local stdio peers even with `--unsafe-unmanaged-peers`. Network namespaces do not isolate the host filesystem or same-user processes. Only run trusted peer programs.
+
+Run `MCPFS_TEST_MIXED=1 unshare -Urnm python3 tests/mcpfs_kernel.py` with `MCPFS_FUSEFS` pointing to the new driver. The kernel test exercises colliding core and peer names, two independent brokers, credentialed calls and a corrupted temporary projection. With PyArrow and BioMCP installed, set `MCPFS_TEST_MIXED=biomcp MCPFS_TEST_PARQUET=1` to add a third server, verify offline denials and decode 10,000 synthetic positions in a real Parquet file after a separate VCF fails verification.
 
 ## Reproduce the checks
 
@@ -52,7 +67,9 @@ On a second host, Linux 6.18.64, the installed Python and companion wheels ran a
 
 On the same native host, 64 mounted PyArrow and DuckDB queries matched direct reads of a 100,170-row GRCh38 ClinVar chromosome 20 projection. Both layouts preserved the 308 records with missing positions. For six one-million-position windows, changing from 4,096 to 65,536 rows per group raised median distinct bytes returned by the VFS from 125,834 to 592,798 in PyArrow and from 69,182 to 464,216 in DuckDB. These counts exclude repeat reads of the same bytes. Throughput depends on the workload.
 
-The smaller groups produced five truncated journals in 32 queries. The larger groups produced none in 32. A single handle can track 32 disjoint ranges. If a journal reports `coverage_overflow`, keep that failure and start a new observation session. In this two-column scan, opening a fresh PyArrow file for each batch of up to eight groups returned all rows without overflowing either layout. Check both journal exports after each workload. Reopening a data file cannot repair a truncated session.
+The smaller groups produced five truncated journals in 32 queries. The larger groups produced none in 32. These measurements used the original limit of 32 disjoint ranges per handle. In this two-column scan, opening a fresh PyArrow file for each batch of up to eight groups returned all rows without overflowing either layout.
+
+Each handle now retains its first 32 disjoint ranges and can borrow from 16,384 additional slots shared by the mount. The per-handle maximum is 4,096 ranges. Reads that bridge gaps return spare slots. Released handles remain in the journal and still count against the budget. Partial reads retain byte-exact gaps inside a 64 KiB block. Check both journal exports after each workload. If a journal reports `coverage_overflow`, keep that failure and start a new observation session. Reopening a data file cannot repair a truncated session.
 
 ### Experimental sandbox remains blocked
 

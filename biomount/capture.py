@@ -1,6 +1,7 @@
 """Draft explicit claims from local documents and a pinned snapshot. Never issue a citation."""
 
 import argparse
+from bisect import bisect_left
 from collections import Counter
 from contextlib import contextmanager
 import csv
@@ -22,6 +23,8 @@ from .snapshots import Snapshot, digest
 
 FORMAT = "biomount.claim-draft.v1"
 OBSERVED = "biomount.observed.v1"
+# Keep the event replay budget in sync with rust/mcpfs/vfs/src/observed.rs.
+BASE_RANGES, SHARED_RANGES, HANDLE_RANGES = 32, 16384, 4096
 HEX = re.compile("[a-f0-9]{64}")
 ROW = re.compile(r"/clinvar_variants/rows/(0|[1-9][0-9]*)/([^/]+)")
 
@@ -53,6 +56,7 @@ def _publish(path, value):
 def _events(raw):
     """Fold a pinned prefix of the VFS event stream into the existing observation view."""
     resources, tools = {}, []
+    extra_ranges = 0
     if not raw.endswith(b"\n"):
         raise ValueError("incomplete VFS event")
     for seq, line in enumerate(io.BytesIO(raw)):
@@ -85,15 +89,21 @@ def _events(raw):
             if (event != "read" or set(item) != {"offset", "length"} or type(start) is not int
                     or type(length) is not int or start < 0 or not 0 < length <= row["size"] - start):
                 raise ValueError("invalid VFS read")
-            ranges = []
-            for a, b in sorted([*row["ranges"], [start, start + length]]):
-                if ranges and a <= ranges[-1][1]:
-                    ranges[-1][1] = max(b, ranges[-1][1])
-                else:
-                    ranges.append([a, b])
-            if len(ranges) > 32:
+            # The intervals are sorted and disjoint. Merge only those touched
+            # by this read, including exact adjacency on either side.
+            ranges, end = row["ranges"], start + length
+            first = bisect_left(ranges, [start])
+            if first and ranges[first - 1][1] >= start:
+                first -= 1
+            last = bisect_left(ranges, [end + 1], first)
+            if first < last:
+                start, end = min(start, ranges[first][0]), max(end, ranges[last - 1][1])
+            extra_ranges -= max(0, len(ranges) - BASE_RANGES)
+            ranges[first:last] = [[start, end]]
+            extra_ranges += max(0, len(ranges) - BASE_RANGES)
+            if len(ranges) > HANDLE_RANGES or extra_ranges > SHARED_RANGES:
                 raise ValueError("VFS coverage overflow")
-            row.update(ranges=ranges, state="byte_complete" if ranges == [[0, row["size"]]] else "observed_partial")
+            row["state"] = "byte_complete" if ranges == [[0, row["size"]]] else "observed_partial"
         else:
             raise ValueError("unknown or truncated VFS event")
     return dict(format=OBSERVED, scope="vfs_calls_only", resources=[resources[k] for k in sorted(resources)],

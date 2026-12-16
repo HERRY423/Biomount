@@ -1,7 +1,7 @@
-//! One opt-in host-local file, authorized by a digest supplied by the operator.
+//! Host-local files, each authorized by an independent operator-supplied digest.
 //! No path, descriptor or Merkle metadata comes from the MCP server or guest.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::os::unix::fs::MetadataExt;
@@ -19,9 +19,10 @@ const HASH: u64 = 32;
 const FANOUT: u64 = PAGE / HASH;
 const MAX_READ: u32 = 1024 * 1024;
 
-// At most 4 MiB of retained verified payload per projection. Separate slots
+// At most 4 MiB of retained verified payload per mount. Separate slots
 // coalesce readers of the same block without serializing unrelated preads.
 const CACHE_BLOCKS: usize = 64;
+const MAX_PROJECTIONS: usize = 8;
 type Block = Arc<OnceLock<Result<Box<[u8]>, FsError>>>;
 type Stamp = (u64, i64, i64, i64, i64);
 
@@ -43,7 +44,7 @@ struct Blocks {
 }
 
 impl Blocks {
-    fn slot(&mut self, stamp: [Stamp; 2], number: u64) -> Block {
+    fn slot(&mut self, stamp: [Stamp; 2], number: u64, limit: usize) -> Block {
         if self.stamp != Some(stamp) {
             self.recent.clear();
             self.stamp = Some(stamp);
@@ -56,7 +57,7 @@ impl Blocks {
             .map(|(_, block)| block)
             .filter(|block| !matches!(block.get(), Some(Err(_))))
             .unwrap_or_default();
-        if self.recent.len() >= CACHE_BLOCKS {
+        if self.recent.len() >= limit {
             self.recent.pop_back();
         }
         self.recent.push_front((number, block.clone()));
@@ -65,7 +66,9 @@ impl Blocks {
 }
 
 pub(crate) struct Paged {
+    extension: String,
     blocks: Mutex<Blocks>,
+    cache_limit: usize,
     pub(crate) immutable: bool,
     #[cfg(test)]
     verifications: std::sync::atomic::AtomicUsize,
@@ -94,7 +97,7 @@ fn sealed(file: &File) -> bool {
         digest: [u8; 64],
     }
     // The ioctl encodes only the fixed 4-byte header of fsverity_digest.
-    let request = libc::_IOWR::<[u16; 2]>(b'f' as u32, 134);
+    let request: libc::Ioctl = libc::_IOWR::<[u16; 2]>(b'f' as u32, 134);
     let mut out = Measure {
         algorithm: 0,
         size: 64,
@@ -117,25 +120,115 @@ fn is_hash(text: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-impl Paged {
-    pub(crate) fn connect() -> Result<Option<Self>> {
-        let path = std::env::var_os("MCPFS_BACKING_SOCKET");
-        let pin = std::env::var_os("MCPFS_BACKING_EXPECT");
-        if path.is_none() && pin.is_none() {
-            return Ok(None);
+type Spec = (String, std::path::PathBuf, String);
+
+fn extension(meta: &Value, assembly: &str) -> Result<String> {
+    match meta.get("profile") {
+        None => {
+            ensure!(
+                matches!(assembly, "GRCh37" | "GRCh38")
+                    && meta["dataset"] != "opaque"
+                    && meta.get("extension").is_none(),
+                "invalid Parquet projection metadata"
+            );
+            Ok("parquet".to_owned())
         }
+        Some(profile) if profile == "opaque" => {
+            ensure!(
+                meta["dataset"] == "opaque"
+                    && !meta["source"]["release"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .is_empty()
+                    && meta.as_object().is_some_and(|o| o.len() == 7)
+                    && meta["source"].as_object().is_some_and(|o| o.len() == 1)
+                    && meta["table"].as_object().is_some_and(|o| o.len() == 3)
+                    && (1..=64).contains(&assembly.len())
+                    && assembly.as_bytes()[0].is_ascii_alphanumeric()
+                    && assembly
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')),
+                "invalid opaque backing metadata"
+            );
+            let suffix = meta["extension"].as_str().context("missing extension")?;
+            ensure!(
+                matches!(suffix, "vcf.gz" | "vcf" | "bam" | "cram" | "h5ad" | "bin"),
+                "invalid opaque extension"
+            );
+            Ok(suffix.to_owned())
+        }
+        _ => anyhow::bail!("unknown backing profile"),
+    }
+}
+
+fn validate_specs(specs: &[Spec]) -> Result<()> {
+    ensure!(specs.len() <= MAX_PROJECTIONS, "too many projections");
+    let mut labels = HashSet::new();
+    let mut sockets = HashSet::new();
+    for (label, path, pin) in specs {
+        ensure!(
+            (1..=64).contains(&label.len())
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                && labels.insert(label),
+            "invalid or duplicate projection label"
+        );
+        ensure!(
+            path.is_absolute() && sockets.insert(path),
+            "invalid or duplicate backing socket"
+        );
+        ensure!(is_hash(pin), "invalid backing digest");
+    }
+    Ok(())
+}
+
+impl Paged {
+    pub(crate) fn mime(&self) -> &'static str {
+        if self.extension == "parquet" {
+            "application/vnd.apache.parquet"
+        } else {
+            "application/octet-stream"
+        }
+    }
+
+    pub(crate) fn connect() -> Result<Vec<(String, Self)>> {
+        let mut specs = Vec::new();
+        if let Some(path) = std::env::var_os("MCPFS_BACKING_SOCKET") {
+            let pin =
+                std::env::var("MCPFS_BACKING_EXPECT").context("missing MCPFS_BACKING_EXPECT")?;
+            specs.push(("records".into(), path.into(), pin));
+        } else if std::env::var_os("MCPFS_BACKING_EXPECT").is_some() {
+            anyhow::bail!("missing MCPFS_BACKING_SOCKET");
+        }
+        if let Some(raw) = std::env::var_os("MCPFS_BACKING_FILES") {
+            ensure!(raw.len() <= 16384, "oversized backing file list");
+            let extra: Vec<Spec> = serde_json::from_slice(raw.as_encoded_bytes())
+                .context("invalid backing file list")?;
+            ensure!(!extra.is_empty(), "empty backing file list");
+            specs.extend(extra);
+        }
+        if specs.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Refuse ambiguous identities and invalid pins before consuming any broker.
+        validate_specs(&specs)?;
         #[cfg(not(target_os = "linux"))]
         anyhow::bail!("local fd backing requires Linux");
         #[cfg(target_os = "linux")]
         {
-            let path = path.context("missing MCPFS_BACKING_SOCKET")?;
-            let pin = pin
-                .as_deref()
-                .and_then(|s| s.to_str())
-                .context("missing MCPFS_BACKING_EXPECT")?;
-            ensure!(is_hash(pin), "invalid MCPFS_BACKING_EXPECT");
-            let (bytes, [data, proof]) = receive(std::path::Path::new(&path), pin)?;
-            Ok(Some(Self::from_files(&bytes, pin, data, proof)?))
+            let limit = CACHE_BLOCKS / specs.len();
+            specs
+                .into_iter()
+                .map(|(label, path, pin)| {
+                    let (bytes, [data, proof]) = receive(&path, &pin)?;
+                    let mut file = Self::from_files(&bytes, &pin, data, proof)?;
+                    file.cache_limit = limit;
+                    Ok((format!("{label}.{}", file.extension), file))
+                })
+                .collect()
         }
     }
 
@@ -166,10 +259,7 @@ impl Paged {
             .context("missing release")?;
         let assembly = meta["assembly"].as_str().context("missing assembly")?;
         ensure!(
-            matches!(assembly, "GRCh37" | "GRCh38")
-                && !release.is_empty()
-                && release.len() <= 1024
-                && !release.chars().any(char::is_control),
+            !release.is_empty() && release.len() <= 1024 && !release.chars().any(char::is_control),
             "invalid release metadata"
         );
         let mut root = [0; 32];
@@ -195,7 +285,9 @@ impl Paged {
             );
         }
         Ok(Self {
+            extension: extension(&meta, assembly)?,
             blocks: Mutex::default(),
+            cache_limit: CACHE_BLOCKS,
             immutable: sealed(&data) && sealed(&proof),
             #[cfg(test)]
             verifications: Default::default(),
@@ -259,7 +351,7 @@ impl Paged {
         let mut output = Vec::with_capacity((end - offset) as usize);
         for n in offset / BLOCK..end.div_ceil(BLOCK) {
             let start = n * BLOCK;
-            let slot = self.blocks.lock().unwrap().slot(stamp, n);
+            let slot = self.blocks.lock().unwrap().slot(stamp, n, self.cache_limit);
             let buf = slot
                 .get_or_init(|| {
                     #[cfg(test)]
@@ -435,6 +527,59 @@ mod tests {
             .chain_update(bytes)
             .finalize()
             .into()
+    }
+
+    #[test]
+    fn specs_are_closed_before_any_fd_is_accepted() {
+        let spec = |name: &str, path: &str| (name.to_owned(), path.into(), "a".repeat(64));
+        let ok = spec("clinic-a", "/a");
+        assert!(validate_specs(&[ok.clone(), spec("second_inputs", "/b")]).is_ok());
+        for invalid in [
+            spec("../a", "/b"),
+            spec("v/evil", "/b"),
+            spec("é", "/b"),
+            spec("clinic-a", "/b"),
+            spec("alias", "/a"),
+            spec("alias", "relative"),
+            spec("", "/b"),
+            ("c".into(), "/c".into(), "A".repeat(64)),
+        ] {
+            assert!(validate_specs(&[ok.clone(), invalid]).is_err());
+        }
+        let files: Vec<_> = (1..=9)
+            .map(|i| spec(&format!("p{i}"), &format!("/{i}")))
+            .collect();
+        assert!(validate_specs(&files[..8]).is_ok());
+        assert!(validate_specs(&files).is_err());
+    }
+
+    #[test]
+    fn opaque_profile_is_explicit_and_has_no_semantic_parquet_claim() {
+        let mut meta = serde_json::json!({
+            "format":"biomount.columnar.v2","dataset":"opaque","profile":"opaque",
+            "assembly":"T2T-CHM13","extension":"vcf.gz","source":{"release":"frozen"},
+            "table":{"bytes": 5, "sha256":"x","merkle_root":"y"}
+        });
+        assert_eq!(extension(&meta, "T2T-CHM13").unwrap(), "vcf.gz");
+        for bad in ["", "x/y", ".hidden", "_", &"A".repeat(65)] {
+            assert!(extension(&meta, bad).is_err());
+        }
+        for (key, value) in [
+            ("extension", "../a"),
+            ("extension", "parquet"),
+            ("profile", ""),
+            ("profile", "opaque2"),
+            ("dataset", "other"),
+        ] {
+            let mut bad = meta.clone();
+            bad[key] = value.into();
+            assert!(extension(&bad, "GRCh38").is_err());
+        }
+        meta["table"]["rows"] = 1.into();
+        assert!(extension(&meta, "GRCh38").is_err());
+        meta.as_object_mut().unwrap().remove("profile");
+        assert!(extension(&meta, "GRCh38").is_err());
+        assert!(extension(&serde_json::json!({}), "T2T-CHM13").is_err());
     }
 
     #[test]

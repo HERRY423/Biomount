@@ -13,7 +13,7 @@ import re
 import stat
 import sys
 
-from . import claim_signing, claim_v3, claims, execution, policy, readset, report
+from . import claim_signing, claim_v3, claims, execution, policy, readset, report, report_memo
 from .projects import json_bytes
 from .recheck import _private_output
 from .workspace import SIDES, Workspace
@@ -79,18 +79,21 @@ def _load(folder):
         _require(GRAPH <= names <= GRAPH | {"claims.sig"})
     else:
         core = CORE if "dependencies.json" not in names else (CORE - {"review.tsv"}) | GRAPH
-        _require(core | {"proof.json"} <= names <= core | PAPERS | {"proof.json", "proof.sig"})
+        _require(core | {"proof.json"} <= names <= core | PAPERS | {"proof.json", "proof.sig", "narrative.txt"})
     files, left = {}, LIMIT
     for name in sorted(names):
-        files[name] = _read(folder / name, min(left, 65536) if name.endswith(".sig") else left)
+        files[name] = _read(folder / name, min(left, 65536) if name.endswith(".sig") or name == "narrative.txt" else left)
         left -= len(files[name])
     return files
 
 
 def _audit(doc):
+    from .advisory_audit import clinvar_summary
     _require(doc["format"] == "biomount.advisory-audit.v1" and _hex(doc["feed_id"]) and _hex(doc["baseline"]))
     rows, stats = doc["findings"], doc["summary"]
     _require(isinstance(rows, list) and len(rows) <= MAX_ITEMS)
+    groups = doc.get("clinvar_changes", {})
+    _require(isinstance(groups, dict) and all(type(v) is int for v in groups.values()) and clinvar_summary(rows) == groups)
     counts = Counter(r["state"] for r in rows)
     _require(counts.keys() <= {"match", "review"} and counts["match"] == stats["matches"]
              and counts["review"] == stats["review"])
@@ -156,9 +159,15 @@ def _check_claims(proof, files, doc):
 
 def _bundle(args, files, proof):
     v2 = proof["format"] == "biomount.report.v2"
-    _require((v2 and proof["scope"] == "machine_grounded_fields" and proof["machine_grounded"] is True
-              and proof["human_endorsed"] is False) or
-             (proof["format"] == "biomount.report.v1" and proof["scope"] == "machine_grounded_slots_only"))
+    note = files["narrative.txt"].decode() if "narrative.txt" in files else None
+    if note is not None:
+        _require(v2 and proof["profile"] == report_memo.PROFILE and proof["scope"] == report_memo.SCOPE
+                 and proof["machine_grounded"] is False and proof["narrative_verified"] is False)
+    else:
+        _require("profile" not in proof and ((v2 and proof["scope"] == "machine_grounded_fields"
+                                             and proof["machine_grounded"] is True) or
+                 (proof["format"] == "biomount.report.v1" and proof["scope"] == "machine_grounded_slots_only")))
+    _require(not v2 or proof["human_endorsed"] is False)
     _require(proof["files"] == {k: sha256(v).hexdigest() for k, v in files.items()
                                 if k not in ("proof.json", "proof.sig")})
     _require(("proof.sig" in files) == (proof["signer"] is not None))
@@ -172,7 +181,7 @@ def _bundle(args, files, proof):
                                          workspace=Workspace(args.workspace) if args.workspace else None)
         text = (compiler.anchored_table() if v2 else compiler.table()) if args.table else (_read(args.template, report.LIMIT)
                                                    if args.template else files["template.txt"]).decode()
-        _, regenerated = compiler.render(text, signer=proof["signer"], anchored=v2)
+        _, regenerated = compiler.render(text, signer=proof["signer"], anchored=v2, narrative=note)
         _require(regenerated == {k: v for k, v in files.items() if k != "proof.sig"})
     doc = _json(files["claims.json"])
     _id(doc, "evaluation_id")
@@ -184,11 +193,12 @@ def _bundle(args, files, proof):
     else:
         batches = _check_claims(proof, files, doc)
         rows = doc["claims"]
+    strict = None
     if v2:
-        _strict(proof, files, doc, rows, batches)
+        strict = _strict(proof, files, doc, rows, batches)
     else:
         _require(0 < len(proof["bindings"]) <= 512)
-    return doc, batches
+    return doc, batches, strict
 
 
 def _strict(proof, files, doc, items, batches):
@@ -237,8 +247,20 @@ def _strict(proof, files, doc, items, batches):
                 _require(b["side"] == t["part"] and b["passed"] is value["pass"] and
                          b["actual"] == value["actual"] and b["format"] == (t["fmt"] or "raw"))
     rendered = report._render_text(text, bindings, prose)
-    _require(rendered.encode() == files["report.txt"] and
-             report._page(rendered, bindings, rows, files, doc, report.ANCHORED_NOTICE) == files["report.html"])
+    # Recompute both digests and the conflict guard even without snapshot
+    # replay. Never trust pre-rendered memo HTML or its self-declared profile.
+    evidence = {k: v for k, v in files.items() if k not in ("proof.json", "proof.sig", "report.html", "narrative.txt")}
+    _require(rendered.encode() == evidence["report.txt"])
+    note = files["narrative.txt"].decode() if "narrative.txt" in files else None
+    _, expected = report._package_strict(dict(evidence), rendered, bindings, rows, doc, proof["coverage"],
+                                         proof["signer"], note, proof.get("guarded_symbols"))
+    _require(expected == {k: v for k, v in files.items() if k != "proof.sig"})
+    if note is not None:
+        # Retain the exact canonical bytes. Re-serializing floating point
+        # predicates in JavaScript would change some otherwise valid IDs.
+        ledger, strict = report._package_strict(evidence, rendered, bindings, rows, doc, proof["coverage"], None)
+        _require(ledger["report_id"] == proof["verified_evidence_sha256"])
+        return {"preimage": _b64(_id(ledger, "report_id")), "html": _b64(strict["report.html"])}
 
 
 def _graph(args, files, doc):
@@ -333,6 +355,8 @@ def _claim(row, receipts):
 
 def _finding(row):
     pair = _pair(row.get("before"), row.get("after"), ("Advisory · Old", "Advisory · New"))
+    if row.get("clinvar_changes"):
+        pair = "<p>ClinVar projected differences · " + _text(", ".join(row["clinvar_changes"])) + "</p>" + pair
     other = {k: v for k, v in row.items() if k not in ("before", "after", "field", "state")}
     return row["field"], row["state"], (pair + '<details><summary>Finding · ' +
                                          _text(row["reason"]) + '</summary>' + _fields(other) + '</details>')
@@ -351,6 +375,9 @@ def _view(info, doc, result, files, receipts):
         elif doc["input_kind"] in ("manuscript", "vcf"):
             scope = "Identifier leads require manual review. " + scope
         norm = doc.get("normalization", {})
+        if "version_only" in doc.get("clinvar_changes", {}):
+            scope = ("Only the revision differs in the projected fields flagged version_only. "
+                     "Inspect the original record for other differences. " + scope)
         if norm.get("partial_records"):
             scope = (f"Partially assessed records · {norm['partial_records']} of {norm['records']}. "
                      "These rows contain at least one unresolved allele. " + scope)
@@ -411,7 +438,17 @@ def _view(info, doc, result, files, receipts):
     pager = ('<div id="pager"><button type="button" id="prev">Previous</button> '
              '<button type="button" id="next">Next</button> '
              '<small>Printing includes the displayed page only</small></div>') if paged else ''
-    return f'''<h1>{headline}</h1><div class="metrics">{figures}</div>
+    intro = ""
+    if "narrative.txt" in files:
+        lines = files["report.txt"].decode().replace("\r\n", "\n")
+        intro = ('<h1>Research memo</h1><h2>Evidence ledger</h2>'
+                 '<p>Field checks cover this ledger only. Review the author’s notes separately.</p>'
+                 '<pre class="ledger"><code id="memo-ledger">' + _text(lines) + '</code></pre>'
+                 '<small>Strict evidence ID</small> <code id="evidence-id">' + info["verified_evidence_sha256"] +
+                 '</code>' + report_memo.section(files["narrative.txt"].decode(), info["narrative_sha256"]))
+        scope = "Checks apply only to the evidence ledger and field proofs. " + scope
+    heading = f"<h2>{headline}</h2>" if intro else f"<h1>{headline}</h1>"
+    return f'''{intro}{heading}<div class="metrics">{figures}</div>
 <p>{scope}</p><details><summary>Provenance · {pin} · {signature}</summary>
 {_fields({"Source ID": result["id"], **refs})}</details>{text}
 <nav><input id="query" type="search" aria-label="Search evidence" placeholder="Search fields, values or receipts">
@@ -451,12 +488,15 @@ header{padding-bottom:.85rem;border-bottom:1px solid #dce6df}section{margin-top:
 .pair strong{display:block;font-size:1.12rem}
 b,#check{font-size:.85rem;padding:.2rem .65rem;border-radius:5px}
 .ok{color:#11574e;background:#def1e8}.warn{color:#8f3815;background:#fce6d7}
+.practice{padding:1rem 1.25rem;border:1px solid #c7d6cf;border-radius:12px;background:white}
+.practice p{margin:.35rem 0 .85rem}#outcome{display:block;margin-top:.6rem}#outcome:empty{display:none}
+.prose strong,.prose p{break-after:avoid}.prose{box-decoration-break:clone}
 #matches,footer{font-size:.9rem}footer{padding:1rem 0 3rem}.trust{margin-top:1rem}
 @media(max-width:600px){.metrics{grid-template-columns:1fr 1fr}.pair,dl{grid-template-columns:1fr}.pair{gap:.4rem}
 article{padding:.85rem}nav input{flex-basis:100%}nav button,select{font-size:.9rem}}
 @media print{nav,.trust,button{display:none}body,article,.metrics,.metrics strong{background:white;color:black}
 header,summary,h3{break-after:avoid}.pair{break-inside:avoid}article{border-radius:0}main,aside,footer{width:100%}}
-"""
+""" + report_memo.CSS
 
 JS = r"""
 'use strict';
@@ -499,6 +539,7 @@ function pages(sourceDoc){
              el('b',state.replaceAll('_',' '),['still_holds','match'].includes(state)?'ok':'warn'));
     a.append(h);
     if(watch){
+      if(row.clinvar_changes)a.append(el('p','ClinVar projected differences · '+row.clinvar_changes.join(', ')));
       const pair=el('div',undefined,'pair');
       for(const [field,label] of [['before','Old'],['after','New']]){
         const side=el('div'),v=row[field];
@@ -571,9 +612,34 @@ window.addEventListener('beforeprint',()=>{
   closed.forEach(d=>d.open=true);
 });
 window.addEventListener('afterprint',()=>closed.forEach(d=>d.open=false));
-const source=JSON.parse($('archive').textContent);
+// Verification only applies to the view we checked. Revoke it if the
+// archive, ledger or visible text changes while WebCrypto is running.
+let invalid=false;
+function failClosed(){
+  invalid=true;
+  $('review').hidden=true;
+  $('check').textContent='Integrity check failed or unavailable. Verify the original files offline.';
+  $('check').className='warn';
+  if($('outcome'))$('outcome').textContent='';
+  for(const id of ['verify','practice'])if($(id))$(id).disabled=true;
+}
+const observed=new MutationObserver(records=>{
+  for(const {target} of records){
+    if(target===$('matches')||target===$('expand')||($('pager')&&target===$('cards')))continue;
+    failClosed();
+    return;
+  }
+});
+for(const id of ['review','archive']){
+  observed.observe($(id),{subtree:true,characterData:true,childList:true,attributeFilter:['class','style','id']});
+}
+for(const section of document.querySelectorAll('.prose,.ledger')){
+  observed.observe(section,{subtree:true,characterData:true,childList:true,attributes:true});
+}
+let source;
 const file=name=>unpack(source.files[name]);
 async function integrity(){
+  source=JSON.parse($('archive').textContent);
   check(await hash(encode($('review').textContent))===source.view);
   const raw=unpack(source.preimage);
   check(await hash(raw)===source.id);
@@ -588,18 +654,36 @@ async function integrity(){
   if(!watch){
     for(const [name,expected] of Object.entries(graph?signed.files_sha256:signed.files))check(await hash(file(name))===expected);
   }
+  if(!watch&&!graph&&signed.profile==='annotated_memo'){
+    check(signed.narrative_verified===false && signed.machine_grounded===false &&
+          signed.scope==='verified_evidence_only' && signed.narrative_sha256===signed.files['narrative.txt']);
+    const rawLedger=unpack(source.strict.preimage);
+    check(await hash(rawLedger)===signed.verified_evidence_sha256 &&
+          $('evidence-id').textContent===signed.verified_evidence_sha256);
+    const ledger=JSON.parse(JSON.stringify(signed));
+    for(const k of ['profile','verified_evidence_sha256','narrative_sha256','narrative_verified','guarded_symbols'])delete ledger[k];
+    ledger.scope='machine_grounded_fields';
+    ledger.machine_grounded=true;
+    ledger.signer=null;
+    delete ledger.files['narrative.txt'];
+    ledger.files['report.html']=await hash(unpack(source.strict.html));
+    check(JSON.stringify(ledger)===JSON.stringify(JSON.parse(decode(rawLedger))));
+    const text=name=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(file(name)).replace(/\r\n?/g,'\n');
+    check($('memo-ledger').textContent===text('report.txt') && $('narrative').textContent===text('narrative.txt'));
+    check($('memo-ledger').closest('.ledger') && $('narrative').closest('.prose'));
+    check(!document.querySelector('.prose[hidden],.prose [hidden],.ledger[hidden],.ledger [hidden]'));
+    check(document.querySelector('.prose strong').textContent==='UNVERIFIED PROSE');
+    check(document.querySelector('.prose code').textContent==='Narrative SHA-256 · '+signed.narrative_sha256);
+  }else check(!$('narrative')&&!$('memo-ledger')&&!source.strict&&!source.files['narrative.txt']);
+  check(!invalid);
   return signed;
 }
 const verified=integrity();
 verified.then(signed=>{
   if($('pager'))pages(signed);else filter();
-  $('check').textContent='Embedded hashes match';
-  $('check').className='ok';
-}).catch(()=>{
-  $('check').textContent='Integrity check failed or unavailable';
-  $('check').className='warn';
-  if(!$('pager'))filter();
-});
+  $('check').textContent=$('narrative')?'Hashes match · prose unverified':'Embedded hashes match';
+  $('check').className=$('narrative')||$('practice')?'warn':'ok';
+}).catch(failClosed);
 """
 
 # SSHSIG v1. Verify the exact signed proof bytes against an external public key.
@@ -615,17 +699,21 @@ function field(bytes){
   new DataView(prefix.buffer).setUint32(0,bytes.length);
   return [prefix,bytes];
 }
-$('verify').onclick=async()=>{
-  const output=$('outcome');
+const practice=$('practice'), output=$('outcome');
+let attempt=0;
+(practice||$('verify')).onclick=async()=>{
+  const current=++attempt;
+  output.className='';
   output.textContent='Checking…';
   try{
     const meta=await verified;
+    check(!invalid && current===attempt);
     const watch=Object.hasOwn(source.files,'audit.json'), report=Object.hasOwn(source.files,'proof.json');
     const purpose=watch?'watch':report?'report':'claim-v3', stem=watch?'audit':report?'proof':'claims';
     const name='biomount-claim-'+purpose+'-v1';
-    const identity=$('principal').value.trim();
+    const identity=practice?'biomount-practice':$('principal').value.trim();
     check((!report || identity===meta.signer) && /^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$/.test(identity));
-    const [algorithm,encoded]=$('key').value.trim().split(/\s+/);
+    const [algorithm,encoded]=(practice?source.practice_key:$('key').value).trim().split(/\s+/);
     check(algorithm==='ssh-ed25519');
     const text=decode(file(stem+'.sig'));
     const block=/^-----BEGIN SSH SIGNATURE-----\n([A-Za-z0-9+/=\n]+)-----END SSH SIGNATURE-----\n$/.exec(text);
@@ -644,14 +732,23 @@ $('verify').onclick=async()=>{
     const payload=await new Blob([encode('SSHSIG'),...field(ns),...field(empty),...field(hashName),...field(new Uint8Array(digest))]).arrayBuffer();
     const key=await crypto.subtle.importKey('raw',raw,'Ed25519',false,['verify']);
     check(await crypto.subtle.verify('Ed25519',key,signature,payload));
+    if(invalid||current!==attempt)return;
+    if(practice){
+      check(watch && meta.demo);
+      output.textContent='Signature matches the included practice key. Publisher identity is unverified.';
+      output.className='warn';
+      return;
+    }
     output.textContent='Source signature matches the supplied public key and identity. Verify the HTML file separately.';
-    output.className='ok';
+    if($('narrative'))output.textContent+=' The prose remains unverified.';
+    output.className=$('narrative')?'warn':'ok';
   }catch{
+    if(invalid||current!==attempt)return;
     output.textContent='Signature failed or Ed25519 unavailable. Check with OpenSSH.';
     output.className='warn';
   }
 };
-$('key').oninput=$('principal').oninput=()=>{$('outcome').textContent=''};
+if(!practice)$('key').oninput=$('principal').oninput=()=>{attempt++;output.textContent=''};
 """
 
 
@@ -668,12 +765,14 @@ def _b64(raw):
     return b64encode(raw).decode("ascii")
 
 
-def _page(view, files, preimage, ident):
+def _page(view, files, preimage, ident, *, strict=None, practice_key=None):
     visible = _Visible()
     visible.feed(view)
     visible.close()
     archive = {"id": ident, "preimage": _b64(preimage), "files": {k: _b64(v) for k, v in files.items()},
                "view": sha256("".join(visible.data).encode()).hexdigest()}
+    if strict is not None:
+        archive["strict"] = strict
     js, trust = JS, ""
     if any(k.endswith(".sig") for k in files):
         js += SIGN_JS
@@ -682,6 +781,14 @@ def _page(view, files, preimage, ident):
 <div class="trust"><input id="principal" aria-label="Expected signer" placeholder="Expected signer" maxlength="254">
 <input id="key" aria-label="Public key" placeholder="ssh-ed25519 AAAA…" maxlength="4096" autocomplete="off">
 <button id="verify" type="button">Verify signature</button></div><span role="status" id="outcome"></span></details>"""
+        if practice_key is not None:
+            _require("audit.sig" in files and "demo" in _json(files["audit.json"]))
+            archive["practice_key"] = practice_key
+            trust = """<section class="practice"><strong>Practice signature</strong>
+<p>Check this historical audit using the included example key. Anyone can create a practice key.
+This exercise cannot identify a publisher.</p>
+<button id="practice" type="button">Verify practice signature</button>
+<span role="status" id="outcome"></span></section>"""
     csp = ("default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; "
            f"style-src 'sha256-{_b64(sha256(CSS.encode()).digest())}'; "
            f"script-src 'sha256-{_b64(sha256(js.encode()).digest())}'")
@@ -709,6 +816,7 @@ def _build(args):
     info = _json(files[body])
     key = "audit_id" if watch else "evaluation_id" if graph else "report_id"
     preimage = _id(info, key)
+    strict = None
     _require(args.expect is None or args.expect == info[key])
     if watch:
         _require(not args.rules)
@@ -717,7 +825,7 @@ def _build(args):
         doc, receipts, rows = info, _graph(args, {k: files[k] for k in GRAPH}, info), info["claims"]
     else:
         _require(not args.key)
-        doc, receipts = _bundle(args, files, info)
+        doc, receipts, strict = _bundle(args, files, info)
         rows = doc["claims"]
     if (watch or graph) and args.allowed_signers:
         _require(args.directory.resolve() not in args.allowed_signers.resolve().parents)
@@ -730,7 +838,10 @@ def _build(args):
               "id": info[key], "items": len(rows), "pinned": args.expect is not None, "replayed": bool(args.rules),
               "signature": "verified" if args.allowed_signers else "created" if args.key else
                            "unchecked" if sig in files else "unsigned"}
-    data = _page(_view(info, doc, result, files, receipts), files, preimage, info[key])
+    if "narrative.txt" in files:
+        result.update(profile=report_memo.PROFILE, narrative_verified=False,
+                      verified_evidence_sha256=info["verified_evidence_sha256"], narrative_sha256=info["narrative_sha256"])
+    data = _page(_view(info, doc, result, files, receipts), files, preimage, info[key], strict=strict)
     _require(len(data) <= 384 << 20)
     out = args.out
     _require(out.suffix.lower() == ".html" and args.directory.resolve() not in out.resolve().parents)
@@ -741,7 +852,7 @@ def _build(args):
     return {**result, "sha256": sha256(data).hexdigest()}
 
 
-def command(argv):
+def _parser():
     parser = argparse.ArgumentParser(prog="bm report", allow_abbrev=False, description=__doc__)
     parser.add_argument("action", choices=["build"])
     parser.add_argument("directory", type=Path)
@@ -760,7 +871,16 @@ def command(argv):
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--template", type=Path)
     layout.add_argument("--table", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def watch_page(directory, output, expected):
+    """Use the same bounded reader and integrity checks as a separate report build."""
+    return _build(_parser().parse_args(["build", str(directory), "--out", str(output), "--expect", expected]))
+
+
+def command(argv):
+    args = _parser().parse_args(argv)
     try:
         with policy.mount("offline"):
             result = _build(args)

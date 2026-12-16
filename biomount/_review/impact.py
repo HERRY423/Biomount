@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 
 from . import claims, drift, execution, impact_report, impact_views, policy, snapshots, workflow, workspace
-from .config import CONFIG
+from .config import CONFIG, msg, render_language
 from .impact_storage import Payloads
 from .local import _hash, _stamp, updates
 from .projects import Project, json_bytes
@@ -298,10 +298,12 @@ def _files(root, reg, view, previous, steps, event, observed):
         counts = evaluation["summary"]
         detail = "dependencies.json" if "dependencies.json" in proofs else "review.tsv"
         files["README.md"] += (
-            f"\n## 登记的研究规则\n\n仍成立 {counts['still_holds']} 条，出现反例 {counts['now_false']} 条，"
-            f"无法判定 {counts['undetermined']} 条，基线已不满足 {counts['baseline_false']} 条。"
-            "规则结果仅用于研究复核，不替代临床判读或工作流的重算计划。\n\n"
-            f"[逐项核对](evaluation/{detail}) · [规则和读取凭据索引](evaluation/claims.json)\n"
+            "\n" + msg("## Registered research rules") + "\n\n"
+            + msg("Still holds {} · Now false {} · Undetermined {} · False at baseline {}. ",
+                  counts["still_holds"], counts["now_false"], counts["undetermined"], counts["baseline_false"])
+            + msg("Use these results for research review. Clinical interpretation and rerun decisions require separate checks.")
+            + "\n\n" + msg("[Review each rule](evaluation/{}) · [Rules and read receipts](evaluation/claims.json)", detail)
+            + "\n"
         ).encode()
     files["event-drift.json"] = json_bytes(delta)
     if plan:
@@ -348,6 +350,12 @@ def _build(root, reg, baseline, previous, steps, event, parent, dest, payloads):
         return receipt
 
 
+def _page_language(directory, english_header):
+    # Older impact pages have Chinese headings and no locale field.
+    with safe_path(directory, "README.md").open("rb") as stream:
+        return "en" if stream.read(len(english_header)) == english_header else "zh"
+
+
 def _check(root, reg, baseline, previous, steps, event, parent, dest, replay):
     receipt = _open(dest / "impact.json", "biomount.impact.v1")
     summary = receipt["summary"]
@@ -367,7 +375,8 @@ def _check(root, reg, baseline, previous, steps, event, parent, dest, replay):
         view.verify(replay=True)
         observed = {k: receipt["observed"][impact_report._label(k, reg["contains_sample_data"])]
                     for b in reg["bindings"].values() for k in b["outputs"]}
-        fresh, rows, files = _files(root, reg, view, previous, steps, event, observed)
+        with render_language(_page_language(dest, b"# Release activation ")):
+            fresh, rows, files = _files(root, reg, view, previous, steps, event, observed)
         if (fresh != summary or rows != receipt["steps"] or {k: digest(v) for k, v in files.items()} != receipt["files"]):
             raise ValueError("impact differs from replayed evidence")
     return receipt

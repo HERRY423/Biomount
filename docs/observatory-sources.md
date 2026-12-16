@@ -1,42 +1,69 @@
-# 公共观测站如何读取四种输入
+# What the Observatory compares across four public sources
 
-每个版本在同一目录提供下表的四份本地文件。[解析模块](../biomount/_feeds/observatory_sources.py) 根据文件头识别 gzip 和未压缩数据。表格采用 UTF-8，允许 BOM。解析器逐条产生主键和公开字段，存储层拒绝同一来源同一版本中的重复主键。周度采集与发布步骤见[发布说明](observatory-publishing.md)。
+Place the four files for each observation in one directory. The [parser](../biomount/_feeds/observatory_sources.py) detects gzip by its header and also accepts uncompressed data. Tables use UTF-8 with an optional byte order mark. It streams a key and selected public fields for each record. Duplicate keys within a source and observation stop the import. See [weekly publication and verification](observatory-publishing.md) for the release workflow.
 
-| 文件 | 公开数据与主键 | 比较范围 |
+| File | Source and stable key | Fields compared |
 | --- | --- | --- |
-| `clinvar.xml.gz` | [NCBI ClinVar VCV](https://www.ncbi.nlm.nih.gov/clinvar/docs/ftp_primer/) 的无版本 accession，如 `VCV000018088` | VariationID、修订号、记录类型和状态、胚系分类及审核星级、两种口径的提交者数、其他分类的摘要 |
-| `mane.txt.gz` | [NCBI MANE](https://www.ncbi.nlm.nih.gov/refseq/MANE/) 的无版本 RefSeq 核酸转录本号 | HGNC ID、基因符号、两套转录本号及其版本、MANE 状态。保留同一基因的多个转录本和非编码转录本 |
-| `hgnc.tsv` | [HGNC complete set](https://www.genenames.org/download/archive/) 的 `HGNC:数字` | 基因符号、状态、可用的 Ensembl 基因 ID。基因改名可在原 ID 上比较 |
-| `retractions.csv` | [Crossref Retraction Watch](https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/) 的 `Record ID` | 原文和通知各自的 DOI、PMID、日期，以及事件类型。更正、关注声明、恢复与撤稿分别保留 |
+| `clinvar.xml.gz` | [NCBI ClinVar VCV](https://www.ncbi.nlm.nih.gov/clinvar/docs/ftp_primer/) accession without a version, e.g. `VCV000018088` | VariationID, revision, record type and status, germline classification and review stars, two submitter counts and summaries of other classifications |
+| `mane.txt.gz` | [NCBI MANE](https://www.ncbi.nlm.nih.gov/refseq/MANE/) RefSeq nucleotide transcript accession without a version | HGNC ID, symbol, versioned RefSeq and Ensembl transcripts and MANE status. Multiple transcripts per gene and noncoding transcripts are retained. |
+| `hgnc.tsv` | [HGNC complete set](https://www.genenames.org/download/archive/) ID in `HGNC:<digits>` form | Symbol, status and available Ensembl gene ID. Renamed genes keep the same key. |
+| `retractions.csv` | [Crossref Retraction Watch](https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/) `Record ID` | DOI, PMID and date for the paper and the notice, plus event type. Corrections, expressions of concern, reinstatements and retractions remain distinct. |
 
-## ClinVar 的取值边界
+## How to read a ClinVar comparison
 
-核对依据为 NCBI [周版 XSD 2.6](https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xsd_public/ClinVar_VCV_weekly.xsd)。文件名中的 `ClinVarVCVRelease` 与该模式的根节点 `ClinVarVariationRelease` 不同。解析器支持这两个根名、`ClinVarResult-Set` 和单一 `VariationArchive`，核对 `Accession` 与 `VariationID` 是否一致，并把 `Version` 纳入比较。单条示例和 EFetch 结果只适合抽样验证。
+NCBI’s [weekly XSD 2.6](https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xsd_public/ClinVar_VCV_weekly.xsd) uses the root `ClinVarVariationRelease`, while the filename uses `ClinVarVCVRelease`. The parser accepts both root names, `ClinVarResult-Set` and a single `VariationArchive`. It checks `Accession` against `VariationID` and compares `Version`. Single records and EFetch responses are suitable only for spot checks.
 
-- 仅取 `ClassifiedRecord` 或 `IncludedRecord` 下直属的 `Classifications`。这个节点必需，但其中的四类分类都允许缺省。保留仅含体细胞分类、致癌性分类、`NoClassification` 的记录，以及有变异主体和空分类集合的记录。缺少胚系汇总时，胚系分类、审核状态和星级均为 `null`。组件等位基因、RCV 或单份 SCV 的分类不能填补缺值。
-- `vcv_submitters` 来自 `VariationArchive@NumberOfSubmitters`，计整条 VCV 的提交者。`germline_submitters` 只读直属 `Classifications/GermlineClassification@NumberOfSubmitters`。两者各自缺失时保留 `null`，不会互相替代。审核星级按[固定映射](../biomount/data/clinvar-review-stars.v1.tsv)换算，未知审核状态的星级为 `null`。
-- 兼容部分旧版 `InterpretedRecord` 和 `IncludedRecord` 的 `Interpretations/Interpretation` 结构。只选择唯一的 `Clinical significance`，保留对应审核状态，未单列胚系提交者数时不推算。尚未对各年完整旧版发布做兼容验证。
-- 不要求 VCF 坐标，也不按单个等位基因过滤。非胚系汇总仅记录描述与审核状态的摘要。完整 XML、病例、提交详情和评论不进入差量。比较结果只能说明这些字段在两份输入中的差异。
+- The parser reads only the direct `Classifications` child of `ClassifiedRecord` or `IncludedRecord`. The container is required, but each of its four classification types is optional. Records with only somatic impact, oncogenicity, `NoClassification` or an empty container and a variant remain in scope. Without a germline summary, the germline label, review status and stars are `null`. Component allele, RCV and individual SCV records cannot fill those gaps.
+- `vcv_submitters` counts submitters for the entire VCV from `VariationArchive@NumberOfSubmitters`. `germline_submitters` comes only from the direct `Classifications/GermlineClassification@NumberOfSubmitters`. Each absent value stays `null`. The [review star table](../biomount/data/clinvar-review-stars.v1.tsv) maps known statuses to stars. An unknown status yields `null` stars.
+- Some older `InterpretedRecord` and `IncludedRecord` structures use `Interpretations/Interpretation`. The parser takes a unique `Clinical significance` interpretation and its review status. It leaves an unreported germline submitter count empty. Compatibility with complete historical releases across years remains untested.
+- With `allele_projection`, the manifest covers a direct `SimpleAllele` tied to this VariationID, primary chromosome VCF representations, verifiable CanonicalSPDI and selected genomic and MANE HGVS values. Compound records never inherit component coordinates. Somatic clinical impact and oncogenicity each retain their own review status. A combined call such as `Oncogenic/Likely oncogenic` retains both terms and is separate from germline pathogenicity. An included allele can explicitly report `no classification for the single variant` on either axis. That wording carries no standalone tumor classification. An absent axis and unfamiliar text remain distinguishable. Older manifests replay with their original fields. Full XML, case data, individual submissions and comments stay out of the changes.
+- Publishers can use `bm data observatory build --reference-windows` with both observations and complete local RefGet chromosomes. Only chromosomes with verified sequence digests can supply windows. The window covers the full normalized interval and stopping bases, up to 2,000 bases. The reader recomputes VRS. Without a window, only an exact single-base coordinate match can yield a coordinate lead. Excess length, uncertain sequence or incomplete extension leaves a coverage gap. The `reference_windows` flag indicates that the process ran. Check coverage for each chromosome separately.
+- The [probe generator](../scripts/assembly_probes.py) with `--download` reads 25 pairs of public 1,000-base segments at the same UCSC hg19 and hg38 coordinates. It picks the first unambiguous difference per 100 bases. The packaged table contains 250 one-based sites pinned by SHA-256. Routine checks use only this local table. A conflicting overlap stops the check. Agreement at a probe or lack of overlap cannot establish the assembly for the whole genome. Confirm the input build before supplying `--assembly`.
 
-## 表格字段与校验
+## Table requirements and failure handling
 
-- MANE 的 summary 文件至少含 `symbol`、`HGNC_ID`、`RefSeq_nuc`、`Ensembl_nuc`、`MANE_status`。基因组装位置不进入主键。更换 RefSeq 主编号会产生两个单侧记录。若同版出现多行共享去版本后的主编号，构建会中止，需核查具体映射。
-- HGNC 至少含 `hgnc_id`、`symbol`、`name`、`status`。名称只用于识别表头。缺少 `ensembl_gene_id` 时对应字段为 `null`。
-- Retraction Watch 至少含 `Record ID`、`OriginalPaperDOI`、`OriginalPaperPubMedID`、`RetractionNature` 和 `RetractionDate`。CSV 支持带引号的逗号及换行，容许官方导出在 `Notes` 后的空尾列。缺少 DOI 或 PMID 的事件仍按内部编号保留。日期规范为年、月、日，DOI 转小写并移除常见解析器前缀。标题、作者、机构、原因及备注不进入差量。
+- MANE summary files need `symbol`, `HGNC_ID`, `RefSeq_nuc`, `Ensembl_nuc` and `MANE_status`. The key excludes genomic position. A change of base RefSeq accession produces two one-sided records. If several rows share a base accession in one observation, the build stops for review.
+- HGNC requires `hgnc_id`, `symbol`, `name` and `status`. The parser uses `name` only to identify the header. A missing `ensembl_gene_id` is `null`.
+- Retraction Watch requires `Record ID`, `OriginalPaperDOI`, `OriginalPaperPubMedID`, `RetractionNature` and `RetractionDate`. CSV may contain quoted commas and newlines and the official export’s trailing empty column after `Notes`. Records without a DOI or PMID retain their internal key. Dates use year, month and day. The parser lowercases DOIs and strips common resolver prefixes. Titles, authors, affiliations, reasons and notes stay out of the changes.
 
-对未识别的分类、审核状态、事件标签及不合格式的可选标识等，保留带 `sha256:` 前缀的摘要以识别变化。摘要不能当作原值解释。识别失败的必需主键、表头冲突、行宽错误、XML 结构错误、空输入和损坏的 gzip 都会使整次导入失败。表格单字段长度受 Python 的 CSV 解析上限约束。必须一直读到文件末尾，再采用比较结果。
+An unrecognized classification, review status, event label or malformed optional identifier may appear as a `sha256:` digest. Use that digest only to detect change. Invalid required keys, conflicting headers, incorrect row widths, malformed XML, empty input or damaged gzip invalidate the whole import. Python’s CSV parser limits field length. Wait for the full input to be read before using any result.
 
-校验已覆盖仓库内的两次 APP 修订、NCBI [单条 VCV 示例](https://ftp.ncbi.nlm.nih.gov/pub/clinvar/xml/sample_xml/VCV_XML_VCV000091629.xml) 以及 MANE 1.5、HGNC 和 Crossref 文件开头的少量完整行。[离线测试](../tests/test_observatory_sources.py) 使用仓库样例和合成边界用例，无需联网。字段检查和数量下限都不能证明发布完整。尤其是恰好在行边界截断的表格，需结合上游大小、校验和或独立版本记录核对。尚未用四份同周完整原始发布跑通此解析流程。
+## What has been checked
+
+[Offline tests](../tests/test_observatory_sources.py) use repository samples and synthetic edge cases. An independent check on 2026-12-15 compared three complete public tables. The compressed merge and SQLite paths agreed row by row on 45,633 HGNC rows, 19,437 MANE 1.5 rows and 74,615 Crossref rows. The Crossref count includes multiple notice types.
+
+On 2026-12-16 UTC a local check read the complete NCBI VCV release dated
+2026-12-08 (modified December 9). The 6,114,549,836 compressed bytes passed
+the provider MD5, gzip checks and the previously recorded SHA-256
+`0191a6f60c8b35ac6e1e0ea46b2cb1eac28100475d26cebbd41a27b598de3260`.
+The validation run split complete XML elements into batches for the same
+record projector and validator. All 4,714,721 keys and all eleven fields
+shared with the previous projection agreed. Direct literal placements
+were present in 4,619,467 records. Another measure, the 80,116 records
+with at least one interval needing a full reference, can overlap that count.
+
+The same collection contained 45,633 HGNC rows, 19,437 MANE rows and
+74,684 Crossref notices. Of these notices, 74,601 were already present
+on December 14. Both observations used byte-identical ClinVar XML.
+The comparison therefore tests preservation of existing fields and
+recovery of older notices. It gives no estimate of clinical drift.
+
+**Validation still pending.** A hosted pair spanning two distinct weekly
+ClinVar releases still requires collection, review and publisher signatures.
+Row counts alone can miss truncation at a record boundary. Check upstream
+sizes, checksums and release identifiers as well.
 
 ## Check an offline Parquet release
 
 Install the columnar extra in a trusted environment. Obtain a release separately
-from any study data. Select one independent trust path.
+from study data. Choose one example according to the trust material you have.
+For the first, set `ID` to the independently verified release digest. For the last,
+set `PUBLISHER` to the expected SSH principal.
 
 ~~~bash
-bm watch study.vcf.gz --assembly GRCh38 --observatory release --expect "$ID" --text
-bm watch paper.md --observatory release --trusted-root trusted_root.json --out review
-bm watch paper.md --observatory release --signature manifest.sig \
+bm --mode offline watch study.vcf.gz --assembly GRCh38 --observatory release --expect "$ID" --text
+bm --mode offline watch paper.md --observatory release --trusted-root trusted_root.json --out review
+bm --mode offline watch paper.md --observatory release --signature manifest.sig \
   --allowed-signers allowed_signers --identity "$PUBLISHER" --fail-on any
 ~~~
 
@@ -50,8 +77,35 @@ can omit that flag. Sample data requires `--allow-sample`.
 
 The verifier authenticates the canonical manifest and reads every listed shard
 before opening a study. A disposable SQLite index contains only public changes.
-A VCV may be identified from local alleles on either assembly. A mention of
-the new VCV version is counted separately. Other matches are review leads.
+A local allele on GRCh37 or GRCh38 may identify a VCV. Mentions of the
+new VCV revision are counted separately. Other matches are review leads.
+
+## Interpret VCF coverage
+
+Check for assembly errors first. For a completed scan, use `--json` and inspect
+the `normalization` object in the JSON output. A single record can have both
+a review lead and a coverage gap.
+
+| Signal | What to do |
+| --- | --- |
+| `assembly_mismatch_suspected` | Stop and confirm the assembly and REF. The reader checks overlapping probes before filtering ALT or using identifiers. Multiple ALT values do not multiply the probe count. |
+| `failures.allele_projection_missing` | The release lacks allele projections. Use a compatible release before drawing conclusions from coordinates. |
+| `failures.ref_mismatch` | Compare the input REF with the local reference and check the assembly. A conflict anywhere in the overlapping window can invalidate the comparison. |
+| `failures.uncovered_requires_fasta` | Review the full reference. Repeats can extend a normalized edit beyond the input row. An unresolved interval can overlap a review lead. |
+| `no_delta_match` | No corresponding projected change was found for that allele. With `negative_scope` set to `ref_unverified_genomewide`, a miss cannot establish genome-wide reference agreement or unchanged evidence. |
+| `partial_records` | Review `summary.unassessed_records` as well. A matching identifier, an annotation or a resolved ALT does not establish coverage for all alternatives. |
+
+[Offline regression tests](../tests/test_watch_safety.py) cover probe conflicts,
+missing projections, partial records, padded substitutions and gaps in repeats.
+The [publisher tests](../tests/test_window_safety.py) exercise the 2,000-base
+limit, ambiguous bases, circular boundaries and conflicting reference windows.
+When an indel cannot be resolved, the exclusion includes both possible shifts.
+If a search reaches its limit without a terminator, the unresolved side extends
+to the chromosome boundary. A potential origin crossing can exclude all of MT.
+This conservative rule can increase the number of rows needing a full reference.
+
+## Interpret article and identifier matches
+
 HGNC and MANE accept stable IDs and transcript accessions. Retraction Watch
 matches original PMIDs and DOIs, including corrected identifiers on either
 side. In text it recognizes `PMID:12345`, links to PubMed, `doi:` labels,
@@ -60,7 +114,13 @@ balanced parentheses within a DOI. It does not turn unlabelled page numbers
 or other integers into PMIDs. A citation identifies a paper to review and
 cannot establish that the cited work supports an assertion.
 Distinguish corrections, concerns, retractions, and reinstatements
-in the private details. No hit is evidence of coverage only when a separate
-coverage assertion exists. This changes-only path records missing IDs as
-uncovered and never infers a validated match, unchanged study, or retraction.
+in the private details. An empty result says nothing about coverage without
+a separate coverage assertion. The scanner records missing IDs as uncovered
+and never infers a validated match, unchanged study or retraction.
 For private detail use `--show-local-labels --out NEW_DIRECTORY`.
+
+With `current_events`, the latest observation includes every current notice and
+any withdrawals from the baseline. `unchanged` describes the public event row
+only. Distinct notice counts use the current original-paper identifiers and
+deduplicate DOI and PMID mentions. Old identifiers can still lead to review.
+An old changes-only package has no current-table guarantee.

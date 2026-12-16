@@ -161,6 +161,12 @@ def test_retry_reuses_signed_git_tree_and_rejects_new_bytes(tmp_path, monkeypatc
                 publish.publish_git(target, RELEASE, tmp_path / attempt)
         else:
             publish.publish_git(target, RELEASE, tmp_path / attempt)
+    # A different candidate cannot move past the signed Git tree if GHCR
+    # failed before the GitHub draft was created.
+    other = tmp_path / "different-candidate"
+    publish.unpack(archive(SHARD), other)
+    with pytest.raises(ValueError, match="incomplete observatory publication"):
+        publish.publish_git(other, "b" * 64, tmp_path / "git4", catalog={})
     assert verified == [False, True] and len(commits) == 1
     assert not original("git", "show-ref", cwd=tmp_path / "git1").strip().endswith("refs/heads/main")
 

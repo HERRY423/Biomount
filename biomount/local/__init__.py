@@ -472,9 +472,20 @@ def readiness(project=None):
         **dict.fromkeys(("literature_network", "literature_path", "literature_paper", "literature_export"), literature)}}
 
 
-def data_command(argv, project=None):
+def data_command(argv, project=None, *, open_requested=False):
     parser = argparse.ArgumentParser(prog="biomount data")
     sub = parser.add_subparsers(dest="verb", required=True)
+    feed = sub.add_parser("feed", help="sync signed public observatory releases")
+    sync = feed.add_subparsers(required=True).add_parser(
+        "sync", allow_abbrev=False, help="verify and install a weekly ZIP or continuous signed history")
+    sync.add_argument("source", help="local ZIP, rolling.json beside observatory-YYYY-MM-DD.zip files, "
+                                     "or a dated GitHub asset URL (bm --mode open)")
+    sync.add_argument("--expect", required=True, help="independently reviewed ID of the latest release")
+    sync.add_argument("--since", metavar="YYYY-MM", help="install continuous history within the latest 12 observation months")
+    sync.add_argument("--history-sha256", help="independent SHA-256 of the exact rolling.json file for --since")
+    sync.add_argument("--trusted-root", type=Path, required=True, help="local Sigstore trusted_root.json")
+    sync.add_argument("--out", type=Path, required=True, help="dedicated release store for bm watch --observatory")
+    sync.add_argument("--max-age-days", type=int, default=14, help="maximum age of the latest observation (default 14 days)")
     sub.add_parser("list")
     sub.add_parser("list-networks", help="list the networks and rankings in the active Inciteful release")
     from .inciteful_capture import capture_args, capture
@@ -536,7 +547,12 @@ def data_command(argv, project=None):
         else:
             add.add_argument("--accept-terms", action="store_true")
     opts = parser.parse_args(argv)
-    if opts.verb == "capture-inciteful":
+    if opts.verb == "feed":
+        from ..feed_sync import sync_release
+        result = sync_release(opts.source, opts.out, opts.expect, opts.trusted_root,
+                              since=opts.since, history_sha256=opts.history_sha256,
+                              max_age_days=opts.max_age_days, open_requested=open_requested)
+    elif opts.verb == "capture-inciteful":
         result = capture(opts)
     elif opts.verb == "list-networks":
         from ..fetch import start_call

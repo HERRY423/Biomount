@@ -20,7 +20,8 @@ def test_probe_requires_selected_capabilities(monkeypatch, tmp_path, field, valu
     opts = SimpleNamespace(dynamic=True, observe=True, ctl_sock="/private/a", backing_socket="/private/b")
     doc = {"binary": "mcpfs-fusefs", "upstream": mount._RUNTIME_PIN, "protocol": 1,
            "features": [*mount._BASE, "observation", "verified_backing", "dynamic", "control",
-                        "verified_lru", "typed_templates", "audit_stream", "control_bearer", "control_backpressure"]}
+                        "verified_lru", "typed_templates", "audit_stream", "control_bearer", "control_backpressure",
+                        "multi_backing"]}
 
     def probe(command, **kw):
         assert command == ["/private/host", "--capabilities-json"]
@@ -30,6 +31,15 @@ def test_probe_requires_selected_capabilities(monkeypatch, tmp_path, field, valu
 
     monkeypatch.setattr(subprocess, "run", probe)
     mount._require_runtime("/private/host", opts)
+    opts.named_core = True
+    with pytest.raises(ValueError, match="incompatible"):
+        mount._require_runtime("/private/host", opts)
+    doc["features"].append("named_core")
+    mount._require_runtime("/private/host", opts)
+    doc["features"].remove("multi_backing")
+    with pytest.raises(ValueError, match="incompatible"):
+        mount._require_runtime("/private/host", opts)
+    doc["features"].append("multi_backing")
     doc[field] = value
     with pytest.raises(ValueError, match="incompatible"):
         mount._require_runtime("/private/host", opts)

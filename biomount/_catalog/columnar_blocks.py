@@ -8,6 +8,7 @@ from collections import OrderedDict
 from hashlib import sha256
 from io import RawIOBase
 import os
+from threading import Lock
 
 BLOCK = 64 * 1024
 PAGE = 4096
@@ -59,7 +60,11 @@ def build(path, proof):
 
 
 class VerifiedFile(RawIOBase):
-    """Read-only, seekable adapter over two already-open unbuffered files."""
+    """Read-only adapter over two already-open, pinned unbuffered descriptors.
+
+    Use either the serial Arrow cursor or concurrent read_at calls. The owner
+    drains all callers before reset or close.
+    """
 
     def __init__(self, data, proof, table):
         self._data = data
@@ -72,43 +77,82 @@ class VerifiedFile(RawIOBase):
             raise ValueError("Parquet digest or Merkle file size mismatch")
         self._pos = 0
         self._cache = OrderedDict()
+        self._cache_lock = Lock()
+        self._seek_lock = Lock()
         self.reset()
 
     def reset(self):
-        # Retain only immutable, verified bytes within one operation.
+        # Arrow may reuse verified pages within a single serial operation.
         self._cache.clear()
         self.data_bytes = self.proof_bytes = 0
 
-    def _checked(self, stream, offset, length, expected):
-        key = (stream, offset)
-        if key in self._cache:
-            self._cache.move_to_end(key)
-            return self._cache[key]
-        stream.seek(offset)
-        data = stream.read(length)
-        if stream is self._data:
-            self.data_bytes += len(data)
-            tag = b"\x00"
-        else:
-            self.proof_bytes += len(data)
-            tag = b"\x01"
+    def _fetch(self, stream, offset, length):
+        if hasattr(os, "pread"):
+            return os.pread(stream.fileno(), length, offset)
+        # Windows has no pread. Only serialize the short seek/read pair.
+        with self._seek_lock:
+            stream.seek(offset)
+            return stream.read(length)
+
+    def _checked(self, stream, offset, length, expected, fresh):
+        key = stream, offset, expected, fresh
+        if not fresh:
+            # The serial Arrow cursor has a per-query cache.
+            with self._cache_lock:
+                if key in self._cache:
+                    self._cache.move_to_end(key)
+                    return self._cache[key]
+        # Every independent RPC observes the current bytes. Size and timestamps
+        # cannot authenticate a mutable file, even on a cache hit.
+        data = self._fetch(stream, offset, length)
+        with self._cache_lock:
+            if stream is self._data:
+                self.data_bytes += len(data)
+            else:
+                self.proof_bytes += len(data)
+            if fresh and data == self._cache.get(key):
+                self._cache.move_to_end(key)
+                return data
+        tag = b"\x00" if stream is self._data else b"\x01"
         if len(data) != length or _digest(tag, data) != expected:
             raise ValueError("Parquet digest mismatch in data block or Merkle proof")
-        self._cache[key] = data
-        if len(self._cache) > 64:
-            self._cache.popitem(last=False)
+        with self._cache_lock:
+            self._cache[key] = data
+            self._cache.move_to_end(key)
+            if len(self._cache) > 64:
+                self._cache.popitem(last=False)
         return data
 
-    def _block(self, number):
+    def _block(self, number, proofs=None):
         expected = self._root
         for level in reversed(range(len(self._levels))):
             offset, length = self._levels[level]
             page, slot = divmod(number // FANOUT**level, FANOUT)
             start = page * PAGE
-            nodes = self._checked(self._proof, offset + start, min(PAGE, length - start), expected)
+            key = offset + start, expected
+            nodes = proofs.get(key) if proofs is not None else None
+            if nodes is None:
+                nodes = self._checked(self._proof, offset + start, min(PAGE, length - start),
+                                      expected, proofs is not None)
+                if proofs is not None:
+                    proofs[key] = nodes
             expected = nodes[slot * HASH:(slot + 1) * HASH]
         offset = number * BLOCK
-        return self._checked(self._data, offset, min(BLOCK, self._size - offset), expected)
+        return self._checked(self._data, offset, min(BLOCK, self._size - offset), expected, proofs is not None)
+
+    def read_at(self, offset, size):
+        """Authenticate a bounded RPC range without moving the shared cursor."""
+        if (self.closed or type(offset) is not int or type(size) is not int
+                or not 0 <= offset < 2**63 or not 0 <= size <= 1 << 20):
+            raise ValueError("closed reader or invalid page range")
+        end = min(offset + size, self._size)
+        parts, proofs = [], {}
+        while offset < end:
+            number, start = divmod(offset, BLOCK)
+            chunk = self._block(number, proofs)[start:start + end - offset]
+            parts.append(chunk)
+            offset += len(chunk)
+        return b"".join(parts)
 
     def check_all(self, expected):
         full = sha256()

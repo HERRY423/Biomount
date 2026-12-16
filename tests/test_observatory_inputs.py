@@ -168,6 +168,13 @@ def test_ephemeral_runner_matches_raw_replay_and_rejects_corrupt_checkpoint(tmp_
         observatory._build(second / "10-2", second / "checkpoint", "2026-12-19",
                            second / "other", "full", task._compare_projected)
     assert not (second / "other").exists()
+    capture = second / "10-2/capture.json"
+    legacy = json.loads(capture.read_bytes())
+    del legacy["sources"]["clinvar"]["allele_projection"]
+    capture.write_text(json.dumps(legacy))
+    with pytest.raises(ValueError, match="incompatible ClinVar checkpoint"):
+        observatory._build(second / "10-2", second / "checkpoint", "2026-12-19",
+                           second / "other", "full", task._compare_projected)
 
 
 def test_runner_rejects_non_main_and_failed_checkpoints(tmp_path, monkeypatch):
@@ -214,3 +221,255 @@ def test_resumable_vcv_uses_confirmed_offsets_and_complete_digest(tmp_path, monk
         task._vcv(tmp_path / "changed", task.WEEKLY, "0" * 32, width=2048)
     with pytest.raises(ValueError, match="range"):
         task._block(task.WEEKLY, 0, length + 1, 4096)
+
+
+def _weekly_pair(folder, monkeypatch):
+    inputs(folder)
+    for side in ("baseline", "current"):
+        with (folder / side / task.FILES["retractions"]).open("a", encoding="utf-8") as out:
+            for k in range(1100, 1105):
+                out.write(f"{k},10.0000/demo{k},,Correction,2025-01-01\n")
+    monkeypatch.setattr(observatory, "FLOORS", dict.fromkeys(task.FILES, 1))
+    first, second = folder / "first", folder / "second"
+    first.mkdir()
+    second.mkdir()
+    return first, second
+
+
+def _bootstrap(first, second, monkeypatch, folder):
+    import zipfile
+    mock_hosts(monkeypatch, folder / "baseline")
+    result = task.weekly(first, "1-1", DAY, first / "candidate", fetch_references=True)
+    assert result["initial_baseline"] and not (first / "candidate").exists()
+    assert {p.name for p in (first / "1-1").iterdir()} == {"capture.json"}
+    archive = first / "prior.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        for path in (first / "checkpoint").iterdir():
+            z.write(path, path.name)
+        assert set(z.namelist()) == task.CHECKPOINT
+    task._unpack(second, archive, "1-1", "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest())
+    mock_hosts(monkeypatch, folder / "current")
+
+
+def test_ephemeral_weekly_keeps_public_receipts_and_flags_gaps(tmp_path, monkeypatch, upstream):
+    pytest.importorskip("pyarrow")
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    raw = upstream("VCV000018088.62.xml.gz").read_bytes()
+    (tmp_path / "current" / task.FILES["clinvar"]).write_bytes(raw)
+    _bootstrap(first, second, monkeypatch, tmp_path)
+    candidate = second / "candidate"
+    result = task.weekly(second, "2-1", date(2026, 12, 20), candidate)
+    assert result["history_gap"] and result["observation_days"] == 8
+    assert result["reference_sequences"] == 0
+    assert {p.name for p in (second / "2-1").iterdir()} == {"capture.json"}
+    manifest = json.loads((candidate / "manifest.json").read_bytes())
+    assert "reference_windows" not in manifest["sources"]["clinvar"]
+    assert manifest["sources"]["clinvar"]["current"]["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert observatory.verify(candidate, baseline=tmp_path/"baseline", current=tmp_path/"current",
+                              expect=result["release_id"])["replayed"]
+
+
+def _short_chromosome(monkeypatch):
+    from biomount import reference
+    template = b"TTC" + b"A" * 350 + b"GT"
+    ident = "SQ." + reference.truncated(hashlib.sha512(template))
+    chrom = reference.Contig("GRCh38", "1", "NC_000001.11", len(template), ident)
+    for code in (chrom.chrom, chrom.accession):
+        monkeypatch.setitem(reference.CONTIGS, (chrom.assembly, code), chrom)
+    monkeypatch.setattr(task, "_contigs", lambda: {ident: chrom})
+    return chrom, template
+
+
+def test_weekly_windowed_delta_matches_raw_pair_without_leaking_references(tmp_path, monkeypatch):
+    import gzip
+    from biomount.config import CONFIG
+    pytest.importorskip("pyarrow")
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    chrom, template = _short_chromosome(monkeypatch)
+    for side, alt in (("baseline", "CT"), ("current", "CA")):
+        xml = ('<VariationArchive Accession="VCV000000001" VariationID="1" Version="1">'
+               '<RecordStatus>current</RecordStatus><ClassifiedRecord><SimpleAllele VariationID="1" AlleleID="77">'
+               '<Location><SequenceLocation Assembly="GRCh38" Chr="1" positionVCF="3" referenceAlleleVCF="C" '
+               f'alternateAlleleVCF="{alt}"/></Location></SimpleAllele><Classifications/>'
+               '</ClassifiedRecord></VariationArchive>')
+        (tmp_path / side / task.FILES["clinvar"]).write_bytes(gzip.compress(xml.encode()))
+    _bootstrap(first, second, monkeypatch, tmp_path)
+    get, urls = task._open, []
+
+    def fake_open(url, method="GET"):
+        if "assembled_chromosomes" not in url:
+            return get(url, method)
+        assert not (second / "2-1" / task.FILES["clinvar"]).exists()
+        urls.append(url)
+        if len(urls) == 1:
+            raise HTTPError(url, 503, "temporary", {}, None)
+        return response(gzip.compress(b">NC_000001.11\n" + template + b"\n"))
+
+    monkeypatch.setattr(task, "_open", fake_open)
+    monkeypatch.setattr(task.time, "sleep", lambda _: None)
+    monkeypatch.setattr(task.shutil, "disk_usage", lambda _: type("Disk", (), {"free": 10 << 30})())
+    monkeypatch.setattr(CONFIG, "reference_dir", str(tmp_path / "unused-private-store"))
+    candidate = second / "candidate"
+    result = task.weekly(second, "2-1", date(2026, 12, 19), candidate, fetch_references=True)
+    assert len(urls) == 2 and len(set(urls)) == 1
+    assert urls[0].startswith(task.NCBI) and urls[0].endswith("/FASTA/chr1.fna.gz")
+    assert not result["history_gap"] and result["reference_sequences"] == 1
+    assert not list(second.rglob("SQ.*")) and set(p.name for p in (second / "checkpoint").iterdir()) == task.CHECKPOINT
+    assert CONFIG.reference_dir == str(tmp_path / "unused-private-store")
+    manifest = json.loads((candidate / "manifest.json").read_bytes())
+    clinvar = manifest["sources"]["clinvar"]
+    assert clinvar["reference_windows"] and not any(str(tmp_path) in str(item) for item in manifest.values())
+    row, = observatory._verified_rows(candidate, "clinvar", clinvar, decode=True)
+    window = row["after"]["coordinates"][0]["window"]
+    assert (window["vrs_start"], window["vrs_end"]) == (3, 353)
+    staged = second / "references"
+    staged.mkdir()
+    (staged / chrom.refget).write_bytes(template)
+    with task._references(second, False):
+        assert observatory.verify(candidate, baseline=tmp_path/"baseline", current=tmp_path/"current",
+                                  expect=result["release_id"], reference_windows=True)["replayed"]
+
+
+def test_bad_reference_rejects_candidate_and_preserves_baseline(tmp_path, monkeypatch):
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    _bootstrap(first, second, monkeypatch, tmp_path)
+    chrom, template = _short_chromosome(monkeypatch)
+    task.capture(second, "3-1", date(2026, 12, 19))
+    staged = second / "references"
+    staged.mkdir()
+    with pytest.raises(ValueError, match="missing staged reference"):
+        with task._references(second, False):
+            pytest.fail("missing reference accepted")
+    (staged / chrom.refget).write_bytes(template[:-1] + b"N")
+    with pytest.raises(ValueError, match="corrupt local reference"):
+        task.prepare(second, "3-1", second / "candidate", reference_windows=True)
+    assert not (second / "candidate").exists() and task._head(second)["run"] == "1-1"
+
+
+@pytest.mark.parametrize("limit,match", [("MAX_CHECKPOINT", "size budget"), ("MAX_ROW", "oversized projection"),
+                                         ("MAX_PROJECTION", "oversized projection")])
+def test_writer_cannot_commit_a_checkpoint_larger_than_the_reader(tmp_path, monkeypatch, limit, match):
+    first, _ = _weekly_pair(tmp_path, monkeypatch)
+    mock_hosts(monkeypatch, tmp_path / "baseline")
+    monkeypatch.setattr(task, limit, 1)
+    with pytest.raises(ValueError, match=match):
+        task.weekly(first, "1-1", DAY, first / "candidate")
+    assert not (first / "checkpoint").exists() and not (first / "1-1").exists()
+
+
+def test_restore_rejects_expired_or_altered_projection_before_selection(tmp_path, monkeypatch):
+    import subprocess
+    import zipfile
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    mock_hosts(monkeypatch, tmp_path / "baseline")
+    task.weekly(first, "9-1", DAY, first / "candidate")
+    (first / "checkpoint/clinvar.tsv.gz").write_bytes(b"truncated")
+    archive = tmp_path / "checkpoint.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for path in (first / "checkpoint").iterdir():
+            bundle.write(path, path.name)
+    prior = {"id": 9, "run_attempt": 1, "path": ".github/workflows/observatory.yml", "event": "schedule",
+             "head_repository": {"full_name": task.REPO}, "head_branch": "main", "head_sha": "a",
+             "status": "completed", "conclusion": "success"}
+    meta = {"id": 111, "workflow_run": prior, "name": "checkpoint-9-1", "expired": True,
+            "size_in_bytes": archive.stat().st_size, "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}
+
+    def api(cmd):
+        item = {"artifacts": [meta]} if "/artifacts?" in cmd[-1] else {"total_count": 1, "workflow_runs": [prior]}
+        return json.dumps(item).encode()
+
+    monkeypatch.setattr(subprocess, "check_output", api)
+    with pytest.raises(ValueError, match="missing or untrusted"):
+        task.restore(second)
+    meta["expired"] = False
+    monkeypatch.setattr(subprocess, "run", lambda cmd, check, stdout: stdout.write(archive.read_bytes()))
+    with pytest.raises(ValueError, match="corrupt weekly checkpoint"):
+        task.restore(second)
+    assert not (second / "active.json").exists() and not (second / "9-1").exists()
+
+
+def test_sorted_runs_match_sqlite_and_reject_duplicates_across_runs(tmp_path, monkeypatch, upstream):
+    import gzip
+    from biomount import local
+
+    first, _ = _weekly_pair(tmp_path, monkeypatch)
+    sample = tmp_path / "current"
+    (sample / task.FILES["clinvar"]).write_bytes(upstream("VCV000013961.143.gz").read_bytes())
+    table = sample / task.FILES["retractions"]
+    with table.open("a", encoding="utf-8") as out:
+        for k in ("20", "2", "11111", "3"):
+            out.write(f"{k},10.0000/demo{k},,Retraction,2020-12-01\n")
+    mock_hosts(monkeypatch, sample)
+    task.capture(first, "1-1", DAY)
+    captured = first / "1-1"
+    original = task._checkpoint(captured, first / "one")
+    monkeypatch.setattr(task, "RUN_BYTES", 1)
+    split = task._checkpoint(captured, first / "split")
+    assert original == split
+    for name in task.FILES:
+        target = first / "split" / f"{name}.tsv.gz"
+        with observatory._index() as db:
+            observatory._load(db, "current", name, captured, "full")
+            expected = "".join(f"{k}\t{v}\n" for k, v in db.execute("SELECT k,v FROM current ORDER BY k"))
+        assert gzip.decompress(target.read_bytes()) == expected.encode()
+    clone = captured / task.FILES["retractions"]
+    with clone.open("a", encoding="utf-8") as f:
+        f.write("2,10.0000/demo222,,Correction,2021-01-01\n")
+    info = captured / "capture.json"
+    receipt = json.loads(info.read_bytes())
+    receipt["sources"]["retractions"].update(sha256=local._hash(clone)[7:], bytes=clone.stat().st_size)
+    info.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="duplicate retractions key"):
+        task._checkpoint(captured, first / "rejected")
+    assert not (first / "rejected").exists()
+
+
+def test_streamed_weekly_matches_raw_checkpoint_and_keeps_prior_on_failure(tmp_path, monkeypatch, upstream):
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    archive = upstream("VCV000013961.143.gz").read_bytes()
+    (tmp_path / "current" / task.FILES["clinvar"]).write_bytes(archive)
+    _bootstrap(first, second, monkeypatch, tmp_path)
+    original = task._vcv
+    request = task._open
+    before = (second / "active.json").read_bytes()
+    prior = {p.name: p.read_bytes() for p in (second / "1-1").iterdir()}
+    sent = archive
+    bad_range = False
+
+    def serve(url, method="GET", *, span=None):
+        if span is None:
+            return request(url, method)
+        left, right = span
+        end = right + int(bad_range)
+        block = response(sent[left:right+1], **{"Content-Range": f"bytes {left}-{end}/{len(archive)}"})
+        block.status = 206
+        return block
+
+    def stream(path, url, md5, *, projection):
+        assert projection is not None
+        receipt = original(path, url, md5, width=4096, projection=projection)
+        assert not path.exists() and projection.is_file()
+        return receipt
+
+    monkeypatch.setattr(task, "_open", serve)
+    monkeypatch.setattr(task, "_vcv", stream)
+    # Timestamp-only change still decodes to identical XML. A damaged gzip
+    # trailer and a mismatched byte range exercise different failure paths.
+    for offset, error in [(4, "digest mismatch"), (-1, "invalid or truncated"), (None, "byte range")]:
+        bad_range = offset is None
+        sent = bytearray(archive)
+        if offset is not None:
+            sent[offset] ^= 1
+        with pytest.raises(ValueError, match=error):
+            task.capture(second, "2-1", date(2026, 12, 19), project=True)
+        assert (second / "active.json").read_bytes() == before
+        assert {p.name: p.read_bytes() for p in (second / "1-1").iterdir()} == prior
+        assert not (second / "checkpoint").exists() and not (second / "2-1").exists()
+    bad_range = False
+    task.capture(second, "2-1", date(2026, 12, 19), project=True)
+    check = second / "checkpoint"
+    meta = json.loads((check / "capture.json").read_bytes())["sources"]["clinvar"]
+    expected = {"bytes": len(archive), "sha256": hashlib.sha256(archive).hexdigest()}
+    task._save_projection("clinvar", tmp_path / "current", expected, tmp_path / "raw.gz", task.MAX_CHECKPOINT)
+    assert meta.items() >= expected.items()
+    assert (check / "clinvar.tsv.gz").read_bytes() == (tmp_path / "raw.gz").read_bytes()

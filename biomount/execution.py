@@ -30,6 +30,17 @@ COMPARISON_FILES = ("drift_schema.py", "drift_compare.py", "drift_records.py", "
                     "scientific.py", "observations.py", "row_evidence.py", "data/clinvar-review-stars.v1.tsv")
 CLAIM_FILES = ("claims.py", "claim_fields.py", "claim_v3.py", "readset.py",
                "discovery.py", "snapshots.py", "projects.py", "clinvar_variants.py")
+PLANNER_FILES = COMPARISON_FILES + CLAIM_FILES + (
+    "execution.py", "workflow.py", "workspace.py", "drift_capture.py", "clinvar_index.py",
+    "variants.py", "reference.py", "assemblies.py", "local/literature.py",
+    "data/chromosomes.tsv", "data/windows.tsv",
+)
+WATCH_FILES = PLANNER_FILES + (
+    "advisory.py", "advisory_audit.py", "advisory_cli.py", "advisory_store.py", "watch_demo.py",
+    "watch_lock.py", "watch_vcf.py", "observatory.py", "observatory_sources.py", "clinvar_delta.py",
+    "columnar.py", "feed_signature.py", "feed_sync.py", "claim_dsl.py", "claim_signing.py", "impact_storage.py",
+    "impact_report.py", "local/__init__.py", "local/indexes.py", "data/assembly-probes.tsv",
+)
 
 
 class Implementation(NamedTuple):
@@ -72,6 +83,13 @@ def _kernel(files, names):
 def claim_kernel():
     files = _installed()
     return Implementation(_kernel(files, COMPARISON_FILES + CLAIM_FILES), _kernel(files, COMPARISON_FILES))
+
+
+@lru_cache(maxsize=1)
+def watch_kernel():
+    """Separate the scanner and planner from UI, translations and experimental adapters."""
+    files = _installed()
+    return Implementation(_kernel(files, WATCH_FILES), _kernel(files, PLANNER_FILES))
 
 
 def options_digest(spec):

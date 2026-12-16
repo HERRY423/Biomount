@@ -1,39 +1,62 @@
 # Biomount
 <!-- mcp-name: io.github.HERRY423/biomount -->
 
-Find which evidence changed between releases, trace the affected claims and review the original records offline.
+See which research claims need a second look when a source changes. Trace each change to the original records offline.
 
-Run the demo with [uv](https://docs.astral.sh/uv/) and the [0.3.0 release](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0).
+**Try it offline.** From the repository root with Python 3.9+, run one command. No installation or data download is needed.
 
 ```sh
-uvx --from https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl biomount watch --demo
+python -m biomount watch --demo --text --html review.html
 ```
 
-The first run downloads the wheel. The demo uses bundled data. From a source checkout with Python 3.9+, run `python -m biomount watch --demo --text` offline.
+Open `review.html`. Expect **3 matches and 4 uncovered fields**. The ClinVar review status rose from one star to two. The classification stayed the same. Gaps remain unknown. This historical example is unsigned.
 
 ![Offline HTML review of a historical ClinVar change showing three matches and four coverage gaps](https://raw.githubusercontent.com/HERRY423/Biomount/main/docs/watch-demo.png)
 
-[中文手册](docs/zh/manual.md) · [Offline verification](docs/verified-handoff.md) · [Python API](docs/runtime-config.md) · [Release checks](docs/distribution.md)
+[Signed practice file](docs/demo/review.html) · [Download and verify offline](docs/demo/README.md) · [Check your VCF or manuscript](docs/quickstart.md#check-your-own-vcf-or-manuscript)
 
-## Review a change in 30 seconds
-
-Use a source checkout or install the downloaded wheel with `python -m pip install --no-index ./biomount-0.3.0-py3-none-any.whl`.
+**Using the release without a checkout?** Download and [check](docs/distribution.md) the [0.3.0 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl), then run this in the download directory with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-python -m biomount watch --demo --out review
-python -m biomount report build review --out review.html
+uvx --from ./biomount-0.3.0-py3-none-any.whl biomount watch --demo --text
 ```
 
-Open `review.html` locally. ClinVar review status changed from one star to two while the classification stayed the same. Four fields lack coverage. This unsigned historical sample demonstrates the workflow. It cannot establish current clinical significance. Set `BIOMOUNT_LANG=zh` for Chinese audit, comparison and workspace text.
+The [release quickstart](docs/quickstart.md) builds HTML in two steps. Set `BIOMOUNT_LANG=zh` to opt into Chinese output.
+
+[中文手册](docs/zh/manual.md) · [MCP setup](#connect-an-mcp-client) · [Offline verification](docs/verified-handoff.md) · [Python and R](docs/sdk.md) · [Runtime settings](docs/runtime-config.md) · [Release checks](docs/distribution.md) · [Citation](CITATION.cff)
 
 ## Check your own research
 
 Use `bm watch`, `bm claim`, `bm report`, `bm serve` and `bm data`. The [command migration guide](docs/maintenance.md#command-migration) lists experimental tools and changes since the development builds.
 
-- Compare a VCF with an installed, trusted feed using `bm watch study.vcf.gz --assembly GRCh38 --stream NAME --text`. Local normalization needs a matching reference and ClinVar index. Identifier hits are leads for review.
-- Evaluate declared conditions with `bm claim`. [Build and replay a report](docs/grounded-reports.md) or [inspect proofs offline](docs/report-browser.md). The compiler checks specific fields. Interpretation requires independent review.
+- Compare a VCF with an installed advisory using `bm watch study.vcf.gz --assembly GRCh38 --stream NAME --text`. In 0.3.0, coordinate normalization uses local reference bases and ClinVar mapping needs a local index. Current sources can also use [coordinates in a trusted Observatory release](docs/quickstart.md#check-a-four-source-observatory-release). Identifier hits are leads for review.
+- Evaluate declared conditions with `bm claim`. [Build and replay a report](docs/report-compiler-v2.md) or [inspect proofs offline](docs/report-browser.md). The compiler checks specific fields. Interpretation requires independent review.
 - Run `python examples/public-drift/demo.py --decisions --work decision-study` to see why a changed field affects one decision and leaves another intact. Missing evidence leaves both undecided.
 - Start a read-only MCP server over stdio with `biomount --mode offline serve --snapshot DIRECTORY`. The standard installation has no external runtime dependencies. FUSE is optional.
+
+## Connect an MCP client
+
+In a development checkout, choose a [verification workspace](docs/grounded-reports.md) to list fixed claims, draft a comparison, evaluate all premises and verify a report. A separately pinned feed enables read-only evidence checks. The [research memo](docs/report-compiler-v2.md) keeps author notes outside verified results and is available only through the local CLI and SDK.
+
+Install the [wheel](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl) first. Check that `biomount --help` works in the environment used by your client.
+
+**Claude Code**
+
+```sh
+claude mcp add --transport stdio biomount -- biomount --mode offline serve
+```
+
+**Cursor and Claude Desktop** use the same stdio entry. Merge the `biomount` entry into `mcpServers` in Cursor’s `.cursor/mcp.json` or Claude Desktop’s `claude_desktop_config.json`. Use the absolute executable path if a desktop app cannot find `biomount`.
+
+```json
+{
+  "mcpServers": {
+    "biomount": {"command": "biomount", "args": ["--mode", "offline", "serve"]}
+  }
+}
+```
+
+Ask the client to call `gene_lookup` for `HBB` and check for Entrez ID `3043`. Offline mode restricts Biomount’s network access. Your client may send tool results to its model provider. Use only approved data. To [check a report against declared rules](docs/report-compiler-v2.md), append `--workspace DIR --report-rules RULES.json` to the server arguments for a public workspace.
 
 ## Three-minute offline walkthrough
 
@@ -70,7 +93,7 @@ The last command fails if the citation is absent or the field was only partially
 
 ### 3. Watch an update reach a figure
 
-The bundled demonstration uses synthetic counts and annotations in a separate directory. It activates six changes, records which calculations can be reused and exports a portable handoff.
+This example activates six changes to synthetic counts and annotations, records which calculations can be reused and exports a portable handoff. Two claims test whether the same pathway in group Alpha meets the primary threshold of q ≤ 0.01 and the exploratory threshold of q ≤ 0.05.
 
 ~~~sh
 python examples/rna/release_demo.py --work "$work/demo" > "$work/events.json"
@@ -86,7 +109,9 @@ For repeated calls without a mount, run `biomountd serve /path/to/new-session` i
 
 ## Optional Linux mount
 
-Build the [in-tree mcpfs workspace](rust/mcpfs/UPSTREAM.md) with `bash scripts/install_mcpfs.sh` on a host with Rust, a C compiler, OpenSSL headers, pkg-config and FUSE 3. Cargo uses the checked-in lockfile. The mount requires a compatible capability handshake. From the same shell as the walkthrough, run the following after the build.
+Build the [in-tree mcpfs workspace](rust/mcpfs/UPSTREAM.md) with `bash scripts/install_mcpfs.sh` using Rust, a C compiler, `readelf` and CMake if required by the host toolchain. Current sources use rustls with system certificate roots. The published 0.3.0 Linux binaries still require OpenSSL 3.
+
+Mounting requires FUSE 3, access to `/dev/fuse` and a compatible capability handshake. Continue in the walkthrough shell after the build.
 
 ~~~sh
 python -m biomount mount "$work/bio" --snapshot "$snap" --background
@@ -96,7 +121,7 @@ fusermount3 -u -- "$work/bio"
 
 To run an MCP client without a mount, use `python -m biomount --mode offline serve --snapshot "$snap"` as the server command. Use `python -m biomount tools` to inspect the available live tools. Frozen mounts remain offline.
 
-The [Linux mcpfs guide](docs/mcpfs-architecture.md) covers a persistent Unix tool socket, offline template lookups, per-handle read coverage, authenticated Parquet ranges and the experimental `bm exp sandbox` runner. The socket works without FUSE. Read coverage alone cannot establish a citation. KVM guest isolation still needs validation on a capable host.
+The [Linux mcpfs guide](docs/mcpfs-architecture.md) covers a persistent Unix tool socket, offline template lookups, per-handle read coverage, authenticated Parquet ranges and the experimental `bm exp sandbox` runner. The socket works without FUSE. Development builds can also [authenticate ranges of local binary files](docs/columnar.md#verified-byte-ranges). Read coverage alone cannot establish a citation. KVM guest isolation still needs validation on a capable host.
 
 ## Scope and privacy
 

@@ -22,6 +22,21 @@ pub struct Server {
 }
 
 impl Server {
+    /// The core is selected by the operator before any child is started.
+    /// A peer cannot become the core by responding first or listing matching tools.
+    pub fn core_index(servers: &[Self]) -> Option<usize> {
+        if servers.len() == 1 && servers[0].name.is_none() {
+            return Some(0);
+        }
+        servers
+            .iter()
+            .position(|s| s.name.as_deref() == Some("core") && s.uri == "stdio://")
+    }
+
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn parse(name: Option<String>, uri: &OsStr, mut options: &[OsString]) -> Result<Self> {
         let uri = uri.to_str().context("server URI must be UTF-8")?.into();
         let command_flag = if name.is_some() { "--command" } else { "--" };
@@ -402,6 +417,29 @@ mod tests {
         assert_eq!(servers[0].name, None);
         assert_eq!(servers[0].resources, ["file://a"]);
         assert_eq!(servers[0].command, ["fixture"]);
+    }
+
+    #[test]
+    fn core_does_not_depend_on_order_or_remote_names() {
+        let args = [
+            "/m",
+            "--server",
+            "mirror",
+            "stdio://",
+            "--command",
+            "mirror",
+            "--server",
+            "core",
+            "stdio://",
+            "--command",
+            "local",
+        ]
+        .map(OsString::from);
+        let (_, servers) = parse_mount(&args).unwrap();
+        assert_eq!(Server::core_index(&servers), Some(1));
+        assert_eq!(Server::core_index(&servers[..1]), None);
+        let remote = ["/m", "--server", "core", "https://example.invalid"].map(OsString::from);
+        assert_eq!(Server::core_index(&parse_mount(&remote).unwrap().1), None);
     }
 
     #[test]

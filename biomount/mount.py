@@ -126,12 +126,15 @@ _BASE = {"catalog_limits", "deadlines", "initialize_first", "read_only_cache"}
 
 def _require_runtime(binary, options):
     """Fail before creating a mountpoint or passing any selectors or credentials."""
+    files = getattr(options, "backing_add", ())
+    backing = options.backing_socket or files
     required = _BASE | {feature for feature, enabled in (
         ("dynamic", options.dynamic), ("typed_templates", options.dynamic),
         ("observation", options.observe), ("audit_stream", options.observe),
-        ("verified_lru", options.backing_socket), ("control_bearer", options.ctl_sock),
+        ("verified_lru", backing), ("control_bearer", options.ctl_sock),
         ("control_backpressure", options.ctl_sock),
-        ("verified_backing", options.backing_socket), ("control", options.ctl_sock)) if enabled}
+        ("named_core", getattr(options, "named_core", False)), ("multi_backing", backing),
+        ("verified_backing", backing), ("control", options.ctl_sock)) if enabled}
     try:
         result = subprocess.run([binary, "--capabilities-json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=10, env={"PATH": os.defpath, "LANG": "C"})
@@ -156,9 +159,11 @@ def run(argv, prefix):
     parser.add_argument("--dynamic", action="store_true", help="offline /bio template lookups without catalog preload")
     parser.add_argument("--observe", action="store_true", help="record VFS operations in .session/readset.json")
     parser.add_argument("--fast-fail-s", type=int, help="fixed MCP deadline in seconds, 1–120 (disables progress renewal)")
-    parser.add_argument("--ctl-sock", type=Path, help="single-server tool socket under a private directory")
-    parser.add_argument("--backing-socket", type=Path, help="one-shot local Parquet fd broker")
+    parser.add_argument("--ctl-sock", type=Path, help="core-only tool socket under a private directory")
+    parser.add_argument("--backing-socket", type=Path, help="one-shot local projection fd broker")
     parser.add_argument("--backing-expect", help="trusted v2 projection ID for the local broker")
+    parser.add_argument("--backing-add", nargs=3, action="append", default=[], metavar=("LABEL", "SOCKET", "ID"),
+                        help="repeat for independently pinned local/LABEL.ext projections (8 files total)")
     parser.add_argument("--catalog-budget-mib", type=int, help="mount-wide mcpfs discovery budget in MiB")
     parser.add_argument("--max-nodes", type=int, help="mount-wide mcpfs projected node limit")
     parser.add_argument("--mode", choices=policy.MODES, action="append", default=[])
@@ -197,10 +202,24 @@ def run(argv, prefix):
         raise ValueError("--backing-socket and --backing-expect must be set together")
     if opts.backing_socket and not re.fullmatch("[0-9a-f]{64}", opts.backing_expect):
         raise ValueError("--backing-expect requires a lowercase SHA-256")
-    if any(p and not p.is_absolute() for p in (opts.backing_socket, opts.ctl_sock)):
+    files = {"records": opts.backing_socket} if opts.backing_socket else {}
+    for label, path, pin in opts.backing_add:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", label) or label in files:
+            raise ValueError("each projection requires a unique, safe label")
+        if not re.fullmatch("[0-9a-f]{64}", pin):
+            raise ValueError("--backing-add requires a lowercase SHA-256")
+        files[label] = Path(path)
+    if len(files) > 8:
+        raise ValueError("at most 8 projections per mount")
+    endpoints = list(files.values())
+    if opts.ctl_sock:
+        endpoints.extend((opts.ctl_sock, Path(str(opts.ctl_sock) + ".token")))
+    if any(not p.is_absolute() for p in endpoints):
         raise ValueError("socket paths must be absolute")
-    if (opts.ctl_sock or opts.backing_socket or opts.dynamic) and peers:
-        raise ValueError("socket and dynamic options require a single core")
+    if len({p.resolve() for p in endpoints}) != len(endpoints):
+        raise ValueError("use distinct sockets for local data and tool calls")
+    mixed = bool(peers and (endpoints or opts.dynamic))
+    opts.named_core = mixed or bool(peers and opts.observe)
     if opts.ctl_sock and (snapshot or opts.workspace):
         raise ValueError("frozen views do not expose a tool socket")
     if opts.dynamic and opts.resource:
@@ -214,13 +233,17 @@ def run(argv, prefix):
     except OSError as exc:
         raise ValueError("cannot open project") from exc
     requested = max(opts.mode, key=policy.MODES.index, default=None)
-    requires_offline = snapshot or opts.workspace or opts.dynamic or opts.backing_socket
+    requires_offline = snapshot or opts.workspace or opts.dynamic or files
     with policy.mount("offline" if requires_offline else requested, project) as effective:
         mode = effective.mode
     # Validate every peer before discovery, namespace probing or mountpoint creation.
     used = {"core"}
     peers = [_peer(spec, used, mode=mode, govern=opts.govern_peers, unsafe=opts.unsafe_unmanaged_peers)
              for spec in peers]
+    if mixed and any(not peer.managed for peer in peers):
+        raise ValueError("dynamic or socket mounts require managed stdio peers, use --govern-peers")
+    if (opts.dynamic and "bio" in used) or (files and "local" in used):
+        raise ValueError("peer name conflicts with a reserved mount directory")
     if opts.biomcp_public:
         if not (opts.with_biomcp and opts.govern_peers):
             raise ValueError("--biomcp-public requires --govern-peers --with-biomcp")
@@ -237,12 +260,9 @@ def run(argv, prefix):
         raise ValueError("install mcpfs-fusefs with scripts/install_mcpfs.sh or set MCPFS_FUSEFS")
     mountpoint = opts.mountpoint.expanduser().resolve()
     # Binding under the mountpoint would hide the control endpoint on mount.
-    for endpoint in (opts.ctl_sock, opts.backing_socket):
-        if endpoint and (endpoint == mountpoint or endpoint.parent.resolve().is_relative_to(mountpoint)):
+    for endpoint in endpoints:
+        if endpoint.resolve().is_relative_to(mountpoint) or endpoint.parent.resolve().is_relative_to(mountpoint):
             raise ValueError("choose a private socket directory outside the mountpoint")
-    if opts.ctl_sock and opts.backing_socket and opts.backing_socket.resolve() in (
-            opts.ctl_sock.resolve(), Path(str(opts.ctl_sock) + ".token").resolve()):
-        raise ValueError("use distinct sockets for local data and tool calls")
     if mountpoint.is_mount():
         raise ValueError(f"{mountpoint} is already mounted")
     if scoped():
@@ -252,7 +272,8 @@ def run(argv, prefix):
         if effective.legacy_local:
             env["BIOMOUNT_PRIVACY"] = "local"
     # Each mount requires explicit opt-in, even if another mcpfs client set these.
-    for key in ("MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_OBSERVE", "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"):
+    for key in ("MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_BACKING_FILES",
+                "MCPFS_OBSERVE", "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"):
         env.pop(key, None)
     if opts.fast_fail_s is not None:
         fixed = str(opts.fast_fail_s * 1000)
@@ -266,6 +287,8 @@ def run(argv, prefix):
         env["MCPFS_OBSERVE"] = "1"
     if opts.backing_socket:
         env.update(MCPFS_BACKING_SOCKET=str(opts.backing_socket), MCPFS_BACKING_EXPECT=opts.backing_expect)
+    if opts.backing_add:
+        env["MCPFS_BACKING_FILES"] = json.dumps(opts.backing_add, separators=(",", ":"))
     core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve"]
     if opts.dynamic:
         env["MCPFS_DYNAMIC"] = "1"

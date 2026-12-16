@@ -245,10 +245,48 @@ def _runtime_notices(target, source, host):
     (target / "dependencies.tsv").write_text("".join(lines), encoding="utf-8")
 
 
-def runtime(binaries, out, version):
+def _runtime_elf(path, machine):
+    """Check each helper separately. auditwheel may skip ELFs of another architecture."""
+    with path.open("rb") as f:
+        header = f.read(20)
+    expected = {"x86_64": 62, "aarch64": 183}.get(machine)
+    if header[:4] != b"\x7fELF" or (expected and (
+            header[4:6] != b"\x02\x01" or int.from_bytes(header[18:20], "little") != expected)):
+        raise ValueError(f"unexpected ELF architecture for {path.name}")
+    raw = subprocess.check_output(["readelf", "-dW", path], text=True, env=dict(os.environ, LC_ALL="C"))
+    needed = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", raw)
+    if not needed or any(Path(n).name.startswith(("libssl.", "libcrypto.", "libfuse")) for n in needed):
+        raise ValueError(f"unexpected shared libraries for {path.name}: {needed}")
+
+
+def _manylinux(wheel, bundle, prefix, arch, env):
+    """Require a clean PEP 600 audit without relocating executables or bundling libraries."""
+    if arch not in {"x86_64", "aarch64"}:
+        raise ValueError("manylinux builds require native x86_64 or aarch64")
+    policy = "manylinux_2_28_" + arch
+    subprocess.run([sys.executable, "-m", "auditwheel", "repair", "--plat", policy, "--only-plat",
+                    "--patcher", "none", "-w", bundle, wheel], check=True, env=env, stdout=sys.stderr)
+    tag = "py3-none-" + policy
+    checked = bundle / f"{prefix}-{tag}.whl"
+    if set(bundle.iterdir()) != {checked}:
+        raise ValueError("unexpected auditwheel output")
+    with zipfile.ZipFile(wheel) as source, zipfile.ZipFile(checked) as result:
+        # RECORD and WHEEL must change to bind the new platform. Nothing else may change.
+        names = [i.filename for i in result.infolist() if not i.is_dir()]
+        if sorted(names) != sorted(i.filename for i in source.infolist() if not i.is_dir()):
+            raise ValueError("auditwheel changed the runtime file set")
+        info = prefix + ".dist-info/"
+        metadata = BytesParser().parsebytes(result.read(info + "WHEEL"))
+        if metadata.get_all("Tag") != [tag] or metadata["Root-Is-Purelib"] != "false":
+            raise ValueError("incorrect manylinux wheel metadata")
+        if any(source.read(n) != result.read(n) for n in names if n not in (info + "WHEEL", info + "RECORD")):
+            raise ValueError("auditwheel changed the runtime payload")
+    return checked, tag
+
+
+def runtime(binaries, out, version, *, manylinux=False):
     """Package trusted local Linux builds separately from the pure Python release."""
     import platform
-    import sysconfig
 
     paths(version)
     if out.exists() or out.is_symlink():
@@ -256,7 +294,7 @@ def runtime(binaries, out, version):
     host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
     if sys.platform != "linux" or host != f"{platform.machine()}-unknown-linux-gnu":
         raise ValueError("build on the target GNU/Linux machine")
-    tag = "py3-none-" + sysconfig.get_platform().replace("-", "_")
+    tag = "py3-none-linux_" + platform.machine()
     prefix = f"biomount_mcpfs-{version}"
     info = f"{prefix}.dist-info"
     configs = {}
@@ -270,6 +308,7 @@ def runtime(binaries, out, version):
         for binary in ("mcpfs", "mcpfs-fusefs", "mcpfs-virtiofs"):
             path = scripts / binary
             shutil.copyfile(binaries / binary, path)
+            _runtime_elf(path, platform.machine())
             path.chmod(0o755)
             doc = json.loads(subprocess.check_output([path.resolve(), "--capabilities-json"], timeout=10,
                                                     env={"PATH": os.defpath, "LANG": "C"}))
@@ -288,7 +327,7 @@ def runtime(binaries, out, version):
             "\nLicense-Expression: Apache-2.0\nLicense-File: LICENSE\nLicense-File: NOTICE\n"
             "Summary: Linux mcpfs command-line binaries for Biomount\nRequires-Python: >=3.9\n"
             "Description-Content-Type: text/plain\n\n"
-            "Install on a compatible Linux host with OpenSSL 3. See bundled notices.\n")
+            "Install on a compatible GNU/Linux host. See bundled notices.\n")
         (metadata / "WHEEL").write_text(
             f"Wheel-Version: 1.0\nGenerator: Biomount\nRoot-Is-Purelib: false\nTag: {tag}\n")
         (licenses / "capabilities.json").write_text(json.dumps(configs, indent=2) + "\n")
@@ -297,9 +336,12 @@ def runtime(binaries, out, version):
             if path.is_file():
                 path.chmod(0o644)
         env = dict(os.environ, SOURCE_DATE_EPOCH="946684800")
-        subprocess.run([sys.executable, "-m", "wheel", "pack", payload, "-d", bundle],
+        packed = root if manylinux else bundle
+        subprocess.run([sys.executable, "-m", "wheel", "pack", payload, "-d", packed],
                        check=True, env=env, stdout=sys.stderr)
-        wheel = bundle / f"{prefix}-{tag}.whl"
+        wheel = packed / f"{prefix}-{tag}.whl"
+        if manylinux:
+            wheel, tag = _manylinux(wheel, bundle, prefix, platform.machine(), env)
         with zipfile.ZipFile(wheel) as archive:
             for name, doc in configs.items():
                 path = f"{prefix}.data/scripts/{name}"
@@ -319,7 +361,7 @@ def runtime(binaries, out, version):
         hashes = manifest(bundle, (wheel.name, tar.name))
         (bundle / "SHA256SUMS").write_bytes(hashes)
         bundle.rename(out)
-    return {"manifest_sha256": sha256(hashes), "host": host, "executables": configs}
+    return {"manifest_sha256": sha256(hashes), "host": host, "wheel_tag": tag, "executables": configs}
 
 
 def main():
@@ -338,12 +380,14 @@ def main():
     native = sub.add_parser("runtime", help="stage locally built Linux binaries and the companion wheel")
     native.add_argument("--binaries", type=Path, required=True)
     native.add_argument("--out", type=Path, required=True)
+    native.add_argument("--manylinux", action="store_true",
+                        help="require auditwheel validation for manylinux_2_28 on the native architecture")
     for command in (create, check, action, native):
         command.add_argument("--version", required=True)
     args = parser.parse_args()
     try:
         if args.action == "runtime":
-            result = runtime(args.binaries, args.out, args.version)
+            result = runtime(args.binaries, args.out, args.version, manylinux=args.manylinux)
         elif args.action == "action":
             result = stage_action(args.directory, args.out, args.version, args.expect)
         elif args.action == "build":

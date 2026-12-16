@@ -1,10 +1,12 @@
-"""Export and query private Parquet projections of installed, verified releases."""
+"""Query verified Parquet releases or authenticate a local file as opaque bytes."""
 
 import argparse
 from contextlib import closing, contextmanager, ExitStack
 from itertools import islice, zip_longest
 import json
+import os
 import re
+import stat
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -25,6 +27,7 @@ CLINVAR = "clinvar-variants"
 DELTA = ("source", "key", "change", "before", "after")
 SCAN_BATCH = 4096
 ROW_GROUP = 65_536
+EXTENSIONS = ("bam", "cram", "vcf", "vcf.gz", "h5ad", "bin")
 
 
 def _arrow():
@@ -253,8 +256,73 @@ def _query(conn, table, groups, manifest, chrom, start, end, limit, reader=None)
     return result
 
 
-def _manifest(root, expect):
-    with safe_path(root, "manifest.json").open("rb") as stream:
+def _opaque_meta(m):
+    """Names are claims by the operator. They select neither a parser nor an external path."""
+    if not (set(m) == {"format", "profile", "dataset", "extension", "assembly", "source", "table"}
+            and m["format"] == FORMAT and m["profile"] == m["dataset"] == "opaque"
+            and m["extension"] in EXTENSIONS and isinstance(m["assembly"], str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", m["assembly"])
+            and isinstance(m["source"], dict) and set(m["source"]) == {"release"}
+            and isinstance(m["source"]["release"], str) and m["source"]["release"].strip()
+            and m["source"]["release"].isprintable() and len(m["source"]["release"].encode()) <= 1024
+            and isinstance(m["table"], dict) and set(m["table"]) == {"sha256", "bytes", "merkle_root"}
+            and all(isinstance(m["table"][k], str) and re.fullmatch("[0-9a-f]{64}", m["table"][k])
+                    for k in ("sha256", "merkle_root"))):
+        raise ValueError("invalid opaque projection metadata")
+    list(columnar_blocks._layout(m["table"]["bytes"]))
+    return "records." + m["extension"]
+
+
+def pack_bytes(path, out, *, extension, release, assembly="none"):
+    """Copy one explicitly chosen regular file. Authenticate bytes without interpreting their contents."""
+    path, out = Path(path), Path(out)
+    dest = out.resolve()
+    if out.is_symlink() or dest.exists() or dest.is_relative_to(CONFIG.data_dir.resolve()):
+        raise ValueError("use a new private output directory outside the local registry")
+    _safe_output(dest)
+    if extension not in EXTENSIONS or path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular file and a supported extension")
+    stamp = local._stamp(path)
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage = Path(tmp) / "projection"
+        stage.mkdir(mode=0o700)
+        data = stage / ("records." + extension)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, flags), "rb") as source, data.open("xb") as output:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino, info.st_size) != stamp[:3]:
+                raise ValueError("source changed before packing")
+            for block in iter(lambda: source.read(1 << 20), b""):
+                if output.tell() + len(block) > stamp[2]:
+                    raise ValueError("source grew during packing")
+                output.write(block)
+            if output.tell() != stamp[2] or local._stamp(path) != stamp:
+                raise ValueError("source changed during packing")
+        table = columnar_blocks.build(data, stage / "records.merkle")
+        doc = {"format": FORMAT, "profile": "opaque", "dataset": "opaque", "extension": extension,
+               "source": {"release": release}, "assembly": assembly, "table": table}
+        _opaque_meta(doc)
+        doc["projection_id"] = digest(doc)
+        (stage / "manifest.json").write_bytes(json_bytes(doc))
+        stage.rename(dest)
+    return doc
+
+
+@contextmanager
+def _regular_stream(path):
+    # A FIFO must never stall a verifier, even if substituted after enumeration.
+    if not path.is_file():
+        raise ValueError("expected a regular projection file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb", buffering=0) as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("expected a regular projection file")
+        yield f
+
+
+def _manifest(root, expect, *, allow_opaque=False):
+    with _regular_stream(safe_path(root, "manifest.json")) as stream:
         raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
         raise ValueError("oversized columnar manifest")
@@ -264,6 +332,14 @@ def _manifest(root, expect):
             or m.get("projection_id") != digest({k: v for k, v in m.items() if k != "projection_id"})
             or (expect is not None and m["projection_id"] != expect)):
         raise ValueError("columnar manifest or expected digest mismatch")
+    if "profile" in m or "extension" in m or m.get("dataset") == "opaque":
+        if not allow_opaque or not expect:
+            raise ValueError("opaque bytes require --expect and do not support columnar queries")
+        filename = _opaque_meta({k: v for k, v in m.items() if k != "projection_id"})
+        names = {"manifest.json", "records.merkle", filename}
+        if {p.name for p in root.iterdir()} != names or not all(safe_path(root, n).is_file() for n in names):
+            raise ValueError("unexpected opaque file inventory")
+        return m
     meta = m["table"]
     hashes = ("sha256", "merkle_root") if m["format"] == FORMAT else ("sha256",)
     if (type(meta.get("rows")) is not int or meta["rows"] < 0
@@ -285,8 +361,8 @@ def _open_table(root, m, *, pinned):
         reader = None
         if m["format"] == FORMAT:
             proof = safe_path(root, "records.merkle")
-            data = stack.enter_context(path.open("rb", buffering=0))
-            index = stack.enter_context(proof.open("rb", buffering=0))
+            data = stack.enter_context(_regular_stream(path))
+            index = stack.enter_context(_regular_stream(proof))
             reader = stack.enter_context(columnar_blocks.VerifiedFile(data, index, m["table"]))
             if not pinned:
                 reader.check_all(m["table"]["sha256"])
@@ -333,6 +409,24 @@ def open_pinned(directory, *, expect):
                     closed = True
 
 
+@contextmanager
+def open_bytes(directory, *, expect):
+    """Read pinned v2 payload bytes on any OS. Every returned range is checked against its Merkle root."""
+    if not expect:
+        raise ValueError("byte reads require an independent projection ID")
+    root = Path(directory).resolve()
+    with policy.mount("offline"):
+        m = _manifest(root, expect, allow_opaque=True)
+        if m["format"] != FORMAT:
+            raise ValueError("byte reads require v2 Merkle proofs")
+        files = [safe_path(root, "records." + ext) for ext in (m.get("extension", "parquet"), "merkle")]
+        with ExitStack() as stack:
+            data, proof = (stack.enter_context(_regular_stream(p)) for p in files)
+            reader = stack.enter_context(columnar_blocks.VerifiedFile(data, proof, m["table"]))
+            stack.callback(reader.reset)
+            yield reader
+
+
 def _read(args):
     if getattr(args, "pinned", False):
         with open_pinned(args.directory, expect=args.expect) as query:
@@ -340,7 +434,13 @@ def _read(args):
     root = args.directory.resolve()
     paths = sorted(root.iterdir())
     stamps = local.pointer_stamps(paths)
-    m = _manifest(root, args.expect)
+    m = _manifest(root, args.expect, allow_opaque=args.columnar_action == "verify")
+    if m.get("profile") == "opaque":
+        with open_bytes(root, expect=args.expect) as reader:
+            reader.check_all(m["table"]["sha256"])
+        if sorted(root.iterdir()) != paths or local.pointer_stamps(paths) != stamps:
+            raise ValueError("opaque file changed during verification")
+        return m
     with _open_table(root, m, pinned=False) as (table, groups, _):
         with _source(m["dataset"], m["source"]["release"], m["assembly"]) as (source, rows):
             if source != m["source"]:
@@ -365,6 +465,12 @@ def add_parser(sub):
 
 def _options(parser):
     actions = parser.add_subparsers(dest="columnar_action", required=True)
+    pack = actions.add_parser("pack", allow_abbrev=False, help="copy one file with byte-level Merkle proofs")
+    pack.add_argument("path", type=Path)
+    pack.add_argument("--out", required=True, type=Path)
+    pack.add_argument("--release", required=True)
+    pack.add_argument("--assembly", default="none", help="operator-supplied assembly label")
+    pack.add_argument("--extension", choices=EXTENSIONS, required=True, help="label only, no content parsing")
     export = actions.add_parser("export", allow_abbrev=False, help="project one installed release into Parquet")
     export.add_argument("--dataset", required=True, help="clinvar-variants or gnomad-sites:DATASET:STRATUM")
     export.add_argument("--assembly", choices=("GRCh37", "GRCh38"), default="GRCh38")
@@ -387,6 +493,9 @@ def _options(parser):
 def run(args):
     with policy.mount("offline"):
         try:
+            if args.columnar_action == "pack":
+                return pack_bytes(args.path, args.out, release=args.release,
+                                  extension=args.extension, assembly=args.assembly)
             return _export(args) if args.columnar_action == "export" else _read(args)
         except sqlite3.Error as exc:
             raise ValueError("unreadable local columnar source") from exc

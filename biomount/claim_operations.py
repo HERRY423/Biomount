@@ -28,6 +28,7 @@ HELP = "Additional operations, e.g. bm claim compile --help\n" + "\n".join(
 
 def dispatch(argv):
     # The module names are fixed by the application, never supplied by the rules file.
-    module = importlib.import_module("." + ALL_OPERATIONS[argv[0]][0], __package__)
+    prefix = ".experimental." if argv[0] in EXPERIMENTAL else "."
+    module = importlib.import_module(prefix + ALL_OPERATIONS[argv[0]][0], __package__)
     with policy.mount("offline"):
         return module.command(argv[1:])

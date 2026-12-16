@@ -74,3 +74,12 @@ biomount --mode offline recheck "$base" --against current --out monitor
 ```
 
 Examine `monitor/DRIFT.md` and `monitor/drift.json` for changed classifications, MANE identities, declared frequency-threshold crossings, retractions and fields lacking comparable evidence. Exit 1 reports material drift and exit 2 an operational failure. Preserve the baseline digest when scheduling future checks. The repository's `examples/hybrid-discovery/` contains a weekly service and timer, a public APP replay, and a separately refreshed weekly public monitor.
+
+If a signed feed is available locally, use `bm watch` to triage the pinned
+study. Recheck affected claims on the two snapshots. A report-enabled MCP
+workspace exposes `list_claims`, `evaluate_claims`, `draft_claim`, `report_template`
+and `verify_report`. A draft does not change the operator's rules. When
+`watch_check` is present, review its audit separately from the two snapshots.
+Pass the complete generated template for verification. With a
+`biomount.claim.v3` graph, keep every premise in scope, including alternate
+branches. Report any refusal with its reason.

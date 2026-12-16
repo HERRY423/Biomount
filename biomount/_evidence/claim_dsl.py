@@ -8,8 +8,8 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import advisory_store, claims, execution, policy
-from .projects import json_bytes
+from . import advisory_store, claim_fields, claims, execution, policy
+from .projects import gene_key, json_bytes
 from .recheck import _safe_output
 from .snapshots import Snapshot
 
@@ -21,6 +21,8 @@ TOKEN = re.compile(
 NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 CLINVAR = {"clinvar.classification": claims.CLASS, "clinvar.review_stars": "clinvar.review_status",
            "clinvar.review_status": "clinvar.review_status", "clinvar.submitters": "clinvar.submitters"}
+GRAPH_PREDICATES = (claim_fields.DIRECT | claim_fields.FREQUENCY_FIELDS | set(claim_fields.TABLES)) - {claims.RNA}
+TABLE_OPS = {symbol: name for name, symbol in claim_fields.OPS.items()}
 
 
 def _tokens(text):
@@ -40,7 +42,8 @@ def _tokens(text):
 def _uses_graph(text):
     previous = None
     for token, _ in _tokens(text):
-        if token == "(" and previous in ("any", "all", "not"):
+        if (token == "(" and (previous in ("any", "all", "not") or previous in GRAPH_PREDICATES)
+                or token == "=" and previous in ("column", "transform")):
             return True
         previous = token
     return False
@@ -124,6 +127,21 @@ class _Compiler:
             raise ValueError("bare identifier requires one matching --baseline record or an explicit record")
         return next(iter(candidates))
 
+    def table(self, name, args, options, record):
+        """Select a measured column by its complete biological key."""
+        if record is None and "study" in options:
+            prefix = "transcriptome" if name.startswith("rna.") else "spatial"
+            record = prefix + "/" + options.pop("study") + "/record.json"
+        column = options.pop("column", None)
+        if args or not record or not column:
+            raise ValueError("table predicates require a study or record, row keys and column")
+        op = TABLE_OPS.get(self.take())
+        if not op:
+            raise ValueError("expected a table comparison")
+        value = _number(self.take()) if NUMBER.fullmatch(self.token or "") else self.atom()
+        return {"field": name, "record": record, "row": options,
+                "predicate": {"column": column, "op": op, "value": value}}
+
     def condition(self):
         name = self.take()
         args, options = self.arguments()
@@ -133,9 +151,11 @@ class _Compiler:
                 raise ValueError("expected one unversioned VCV accession")
             vid = int(args[0][3:])
             if "gene" in options and record is None:
-                record = "gene/" + options.pop("gene") + "/record.json"
+                record = "gene/" + gene_key(options.pop("gene")) + "/record.json"
             term = {"field": CLINVAR[name], "variation_id": vid, "record": record or self.resolve(vid)}
-        elif name == "rna.differential":
+        elif name in claim_fields.TABLES and (name != claims.RNA or "column" in options):
+            return self.table(name, args, options, record)
+        elif name == claims.RNA:
             self.take(".")
             column = self.take()
             if args or record or "study" not in options or "gene" not in options or "engine" not in options:
@@ -143,12 +163,27 @@ class _Compiler:
             term = {"field": name + "." + column, "record": "transcriptome/" + options.pop("study") + "/record.json",
                     "feature_id": options.pop("gene"), "cell_type": options.pop("cell_type", "bulk"),
                     "engine": options.pop("engine")}
+        elif name in claim_fields.DIRECT:
+            term = {"field": name}
+            if name == claim_fields.RETRACTION:
+                ident = args.pop(0) if args else options.pop("pmid", None)
+                if not ident:
+                    raise ValueError("retraction requires a PMID")
+                term["pmid"] = ident
+                record = record or "paper/" + ident + "/record.json"
+            elif name in claim_fields.TX:
+                term["transcript"] = args.pop(0) if args else options.pop("transcript", None)
+            elif "gene" in options and record is None:
+                record = "gene/" + gene_key(options.pop("gene")) + "/record.json"
+            if args or not record:
+                raise ValueError("expected a record and the field's exact identity selectors")
+            term["record"] = record
         elif name in ("PP3", "PS4"):
             if args or not record or options:
                 raise ValueError("unsupported evidence type requires only an explicit record")
             return {"field": "criterion." + name, "record": record}
-        elif name == claims.AF or name in claims.TEMPLATES:
-            term = {"field": claims.AF}
+        elif name in (claims.AF, claims.POPMAX) or name in claims.TEMPLATES or name in claim_fields.FREQUENCY_FIELDS:
+            term = {"field": claims.AF if name in claims.TEMPLATES else name}
             if args and re.fullmatch(r"(?:VRS:)?ga4gh:VA\.[A-Za-z0-9_-]{32}", args[0]):
                 term["vrs_id"] = args.pop(0).removeprefix("VRS:")
                 record = record or self.resolve(term["vrs_id"])
@@ -162,19 +197,28 @@ class _Compiler:
                 return {**term, "template": name, "dataset": options["dataset"], "stratum": stratum,
                         "min_an": _number(options["min_an"]), "value": _number(options["threshold"]),
                         "op": claims.TEMPLATES[name]}
-            if stratum == "popmax":
+            if name == claims.AF and stratum == "popmax":
                 term["field"] = claims.POPMAX
-            else:
+            elif name != claims.POPMAX or stratum is not None:
                 term["stratum"] = stratum
         else:
             raise ValueError("unknown claim predicate")
+        if "transform" in options:
+            term["transform"] = options.pop("transform")
         if options:
             raise ValueError("unknown argument for this predicate")
 
         def literal():
+            if term["field"] == claim_fields.RETRACTION:
+                token = self.take()
+                if token not in ("true", "false"):
+                    raise ValueError("expected true or false")
+                return token == "true"
             token = self.atom()
             if term["field"] == claims.CLASS:
                 return claims.CLASSES.get(token.lower().replace("_", " "), token)
+            if term["field"] in claim_fields.DIRECT and term["field"] not in claim_fields.CONSTRAINT:
+                return token
             return _number(token)
 
         op = self.take()

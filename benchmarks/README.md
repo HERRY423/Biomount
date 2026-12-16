@@ -1,53 +1,53 @@
-# 同一份证据的四种读取方式
+# Four ways to read the same evidence
 
-实验覆盖发现文件、读取记录、核对来源和生成带文件引用的结构化报告。四组共用同一个内容寻址快照。合成上游经过 biomount 实际的请求、解析和冻结流程，数据带有 `synthetic-fixture` 标记。HBB 和 P68871 是面板标识，转录本、序列、计数和共定位记录是人为设置的实验对照。
+Each route discovers files, reads records, checks sources and produces a structured report with file citations. All four use one content-addressed snapshot. Synthetic upstream responses go through Biomount’s request, parsing and freeze code. The data carry the `synthetic-fixture` label. HBB and P68871 identify the panel entries. Transcripts, sequences, counts and records at the same locus are synthetic controls.
 
-## 复现
+## Reproduce the comparison
 
-在仓库根目录执行。只需 Python 标准库。
+Run these commands from the repository root. The comparison script needs only the Python standard library.
 
 ~~~bash
 python -m benchmarks.compare --output results/local.json --store frozen --repeats 5 --host-label workstation-a
 ~~~
 
-默认用两份独立 SQLite 缓存生成快照并比对 ID，再复制目录，用新进程和空缓存核验。也可用 `--snapshot DIRECTORY` 读取之前冻结的同一份样本。普通目录基线通过公开 CLI 导出清单中的全部文件。真实挂载组要求 Linux、可用的 `/dev/fuse`、`fusermount3` 和 `mcpfs-fusefs`。程序确认操作系统已挂载且能读到快照清单后才计时。可用 `MCPFS_FUSEFS` 指定二进制。严格四组实验可加 `--require-all`。
+By default, the script builds snapshots with two independent SQLite caches, compares their IDs, copies the directory and verifies the copy in a fresh process with an empty cache. Pass `--snapshot DIRECTORY` to reuse a frozen fixture. The ordinary directory route exports every file in the manifest through the public CLI. A real mount requires Linux, access to `/dev/fuse`, `fusermount3` and `mcpfs-fusefs`. Timing starts once the OS reports an active mount and the script can read its snapshot manifest. Set `MCPFS_FUSEFS` to select the binary. Use `--require-all` to require all four routes.
 
-把快照目录和第一台机器的结果复制到第二台机器后执行以下命令，将参数换成实际路径。也可省略 `--snapshot`，测试第二台机器能否独立重建相同的证据。
+To compare two machines, copy the snapshot directory and the first machine’s results to the second machine. Adjust the paths below. Omit `--snapshot` to check whether the second machine can independently rebuild the same evidence.
 
 ~~~bash
 python -m benchmarks.compare --snapshot ./copied-snapshot --peer results/first.json --host-label workstation-b --output results/second.json
 ~~~
 
-跨机结果比较两个快照 ID 和包含每个相对路径、内容哈希的整树摘要。机器标签由操作者提供，同机复制单独记录。公开的 Windows 结果见 [windows.json](results/windows.json)。
+The comparison checks both snapshot IDs and a digest of the entire tree that covers each relative path and content hash. Operators supply host labels. The report records copies on the same machine separately. See the [Windows results](results/windows.json).
 
-## 指标与对照
+## Timing and controls
 
-| 入口 | 计入准备时间 | 每轮计入任务时间 |
+| Route | Setup time covers | Each timed trial covers |
 | --- | --- | --- |
-| CLI | 建立命令配置 | 枚举 1 次、读取 6 次，各自启动 CLI 进程 |
-| 原生 MCP | 启动服务及完成 initialize 握手 | 同一个 stdio 会话枚举和读取 |
-| mcpfs | 启动服务并等候内核挂载就绪 | 遍历真实挂载目录并打开文件 |
-| 普通目录 | 从 CLI 枚举并逐字节导出整个快照 | 遍历并读取已导出的文件 |
+| CLI | Command configuration | 1 listing and 6 reads, each in a new CLI process |
+| Native MCP | Server startup and the `initialize` handshake | Listing and reading in a single stdio session |
+| mcpfs | Server startup and the wait for the kernel mount | Directory traversal and file reads through the mount |
+| Ordinary directory | Listing and exporting the entire snapshot through the CLI | Traversal and reads of exported files |
 
-每轮按固定种子打乱已就绪入口的顺序。固定脚本从证据索引找到基因、两个变异和蛋白，检查 FASTA 哈希后提交 9 项结果。评分对照预先定义的字段值和证据路径，分别记录错值、缺项、额外字段，以及引用错误或本轮未读取的文件。特意加入了错误 REF、同位点其他 ALT 和缺失的 gnomAD 约束记录。每个入口还要独立读取完整文件树并比对字节。原始报告保存每轮耗时、实际读取路径、哈希和逐项评分。上游网络延迟、首次冻结时间、人的判断耗时不在计时范围内。
+Each trial shuffles the available routes with a fixed seed. A script uses the evidence index to locate a gene, two variants and a protein. It verifies the FASTA hash and reports 9 results. The scorer compares each result with predefined values and paths, counting wrong values, missing and extra fields, incorrect citations and citations to files the trial never read. Controls include an incorrect REF, a different ALT at the same locus and a missing gnomAD constraint record. Each route also reads the full tree for a separate byte comparison. Raw reports retain trial times, paths read, hashes and item scores. Timing excludes upstream network latency, the initial freeze and human judgment.
 
-## 模型和人工实验
+## Model and human trials
 
-模型引用按实际送达的文件版本和字符范围评分。每页最多 18,000 个 Unicode 码点，整次回复的序列化上限为 32,000 字符。模型可用单文件读取和 `offset` 续读。每轮的 `read_set` 绑定 `snapshot_id`，分别记录后台取回的路径和字节摘要（`fetched`）、客户端收到下一次成功模型响应后确认送达的区段及全文和区段 SHA-256（`delivered`）、最终报告各字段的引用和覆盖情况（`cited`）。整批出错、字节与快照不符、回复被截断或超时均可从轮次和 `errors` 追查。同一版本的已送达区段覆盖全文才给予引用分。
+Citation scores depend on the file version and character ranges the model actually received. Pages hold up to 18,000 Unicode code points. The full serialized response is limited to 32,000 characters. A model can read one file and resume at an `offset`. Each trial binds its `read_set` to a `snapshot_id`. The `fetched` entries record backend paths and byte digests. After the next successful model response, the client confirms delivered ranges in `delivered`, with SHA-256 digests for each range and the full text. The `cited` entries record citations and coverage for each report field. Check the trial and `errors` for batch failures, snapshot byte mismatches, truncation and timeouts. A citation earns credit only if the delivered ranges cover the entire file at a single version.
 
-独立重建和跨机器报告分别给出 `archive_equal`、`evidence_equal` 和 `execution_equal`，同时保留旧版 `scientific_content_equal`。回归用三个独立 Python 进程、三个空缓存、同一套上游响应和两把临时测试密钥核验。前两次使用同一测试密钥，三个标识均相同。第三次仅换密钥，归档标识随审计 MAC 改变，观察和执行摘要仍相同。旧报告缺少执行描述时返回 `null`。
+Independent rebuilds and cross-machine comparisons report `archive_equal`, `evidence_equal` and `execution_equal` separately and retain the legacy `scientific_content_equal` flag. The regression test used three independent Python processes, three empty caches, the same upstream responses and two temporary test keys. The first two runs used the same key and matched on all three identifiers. The third changed only the key. The audit MAC and archive ID changed, while the evidence and execution digests stayed equal. Older reports without an execution descriptor return `null` for execution equality.
 
-模型实验需要一个显式指定的、支持 Chat Completions 和温度 0 的端点。每组以相同快照、任务、请求的模型 ID 和轮次预算开启新对话，入口指令与各自访问方式对应。CLI 用 list/read，原生 MCP 用资源方法，两种文件系统用 ls/glob/cat。适配器将动作送入实际入口，可批量读取最多 8 份文件。每轮最多 16 次模型响应。输出保留操作、回答、返回的模型标识、用量及同一套证据评分。模型侧是受限的文件操作实验，完整交互 shell 的效率需要另行测量。
+Supply a Chat Completions endpoint that accepts temperature 0. Each route starts a new conversation with the same snapshot, task, requested model ID and turn budget. Instructions describe how to use that route. The CLI uses `list` and `read`, native MCP uses resource methods, and both filesystems use `ls`, `glob` and `cat`. The adapter executes actions through the selected route and reads up to 8 files per batch. Each trial allows up to 16 model responses. Results include actions, answers, the returned model ID, usage and the same evidence scores. The trial covers a limited set of file operations. Interactive shell performance requires a separate test.
 
 ~~~bash
 python -m benchmarks.compare --output results/model.json --model MODEL_ID --model-url https://YOUR-ENDPOINT/v1/chat/completions --model-repeats 3
 ~~~
 
-需要鉴权时由运行环境提供 `BIOMOUNT_MODEL_KEY`。每个入口完成实际人工试验后，可用 `--operator-log events.json` 合并操作员记录。文件按入口列出事件字符串数组，例如 `{"mcp":["手动纠正一次证据文件选择"]}`。未提交记录的入口保留“未测”。固定脚本的 API 调用次数只表示自动操作。当前 Windows 结果只覆盖三条可运行路径的固定脚本，真实挂载、独立模型会话、人工纠错和第二台机器均尚无实测值。
+If the endpoint requires authentication, set `BIOMOUNT_MODEL_KEY` in the environment. After human trials, pass `--operator-log events.json` to merge the operator’s records. The file maps each route to an array of event strings, such as `{"mcp":["Corrected the evidence file selection once"]}`. Missing logs leave the route unmeasured. API call counts reflect automated actions only. The Windows report covers the scripted task for three available routes. It has no measurements for a real mount, independent model sessions, human corrections or a second machine.
 
-### Linux 本地数据验收
+### Local data checks on Linux
 
-`BIOMOUNT_DATA_DIR` 指向已构建基因目录的数据根目录。以下命令使用当前 Python 环境和仓库固定版本的 FUSE 驱动。在支持无特权用户命名空间的 Linux 上可直接断网运行。
+Set `BIOMOUNT_DATA_DIR` to the data root containing the built gene catalog. These commands use the active Python environment and the FUSE driver pinned by the repository. Linux systems that support unprivileged user namespaces can run them without network access.
 
 ~~~bash
 unshare -Urn python -m pytest -q
@@ -55,65 +55,65 @@ unshare -Urnm python tests/fuse_smoke.py
 unshare -Urnm python tests/fuse_smoke.py --catalog
 ~~~
 
-验证联邦前，将 BioMCP CLI 0.9.3 和固定版本的 `mcpfs` 放入 PATH。第一条命令使用独立的离线面板、BioMCP 和一个同名工具服务。第二条使用已装入 `BIOMOUNT_DATA_DIR` 的全基因组目录、本地参考序列和 VEP GRCh38 测试 cache，每次创建新挂载，轮询 worker 就绪后提交第一批公开测试位点。
+For federation tests, put BioMCP CLI 0.9.3 and the pinned version of `mcpfs` on `PATH`. The first command uses an independent offline panel, BioMCP and a service exposing a tool with the same name. The second uses the genome-wide catalog, local reference and VEP GRCh38 test cache installed under `BIOMOUNT_DATA_DIR`. Each run creates a fresh mount, waits for the worker to become ready and submits the first batch of public test sites.
 
 ~~~bash
 unshare -Urnm python tests/fuse_smoke.py --federation
 unshare -Urnm python -m benchmarks.federation --variant '21-25585733-C-T,21-25585733-A-T'
 ~~~
 
-三次独立联邦挂载均发现 19,299 个基因与 BioMCP 的 7 个工具。`genes.tsv` 首次筛选的中位数为 41.2 ms，三次首次注释分别耗时 240、236、630 ms，均一次返回。上述注释耗时从 worker 就绪后发起请求开始计算，后台预热另耗约 9–16 秒。单服务逐文件扫描 38,598 份基因档案耗时 17.59 秒，该项用于观察逐文件遍历开销。全表筛选的性能指标取自汇总 TSV。相同 VEP 输入在 Apptainer 和无特权 Podman 中产生了逐行一致的注释。当前 CI 要求工具目录小于 22,000 字节且小于 5,000 个 `o200k_base` tokens。[逐次测量、目录版本与运行时](results/federated-linux.json)
+Three independent federated mounts each exposed 19,299 genes and 7 BioMCP tools. The median first filter of `genes.tsv` took 41.2 ms. Initial annotations took 240, 236 and 630 ms, each completing on the first request. Timing started after the worker became ready. Background warmup took about 9–16 seconds separately. A single service scanned 38,598 gene files in 17.59 seconds to measure file traversal overhead. Full-table filtering used the aggregate TSV. Identical VEP inputs yielded identical annotation rows in Apptainer and unprivileged Podman. CI limits the tool catalog to fewer than 22,000 bytes and fewer than 5,000 `o200k_base` tokens. See [individual runs, catalog versions and runtimes](results/federated-linux.json).
 
-目录基准以 open 模式启动 Biomount，在系统层隔离外网，记录 Python 进程的 DNS 与 IPv4/IPv6 套接字连接尝试。它抽查 100 份 JSON 的标识与字节长度，再用 GNU grep 读取整个 `resources/bio`。旧结果中的内存指标是 FUSE 驱动及其子进程各自 VmHWM 的和。当前基准每 100 ms 采样该进程树，报告总 RSS 峰值同一采样点的 RssAnon、RssFile、RssShmem，并单列两类页的采样峰值。
+The catalog benchmark starts Biomount in `open` mode with external networking disabled at the OS level. It records attempted DNS lookups and IPv4/IPv6 socket connections by the Python process. It checks identifiers and byte lengths for 100 JSON files, then uses GNU grep to read the entire `resources/bio` tree. Older results sum the individual VmHWM values for the FUSE driver and its children. The current benchmark samples the process tree every 100 ms. It reports RssAnon, RssFile and RssShmem at the sample with the highest total RSS, plus separate sampled peaks for anonymous and file-backed pages.
 
-在同一份 19,299 基因目录上，三个独立的 FUSE 挂载共享每次挂载 32 MiB 的 SQLite 映射额度。下表给出三次结果的中位数。首次 AWK 读取统计全表行数，随后五次 AWK 按基因符号筛选同一 TSV。抽读的每份基因记录均核对符号与字节数，遍历 38,598 份文件只用于测量协议开销。
+The table shows medians across three independent FUSE mounts of the same 19,299-gene catalog. Each mount had a shared 32 MiB SQLite mapping budget. The first AWK pass counted all rows. Five subsequent passes filtered the same TSV by gene symbol. The benchmark checked the symbol and byte count for each sampled gene record. The scan of 38,598 files measured protocol overhead.
 
-| 操作或内存指标 | 中位数 |
+| Operation or memory metric | Median |
 | --- | ---: |
-| 首次读取并统计 genes.tsv | 46.89 ms |
-| 缓存后的 TSV 全表筛选 | 6.32 ms |
-| 随机读取 100 份 record.json 的 P95 | 0.87 ms |
-| 递归扫描 | 15.53 s |
-| 采样进程树 RSS 峰值 | 118.9 MiB |
-| 同一峰值采样点的 RssAnon / RssFile | 102.1 / 16.8 MiB |
-| 进程 VmHWM 之和（历史指标） | 122.2 MiB |
+| First read and row count of `genes.tsv` | 46.89 ms |
+| Full TSV filter after caching | 6.32 ms |
+| 100 random `record.json` reads, P95 latency | 0.87 ms |
+| Recursive scan | 15.53 s |
+| Peak sampled RSS for the process tree | 118.9 MiB |
+| RssAnon / RssFile at that peak | 102.1 / 16.8 MiB |
+| Sum of process VmHWM values (historical metric) | 122.2 MiB |
 
-三次扫描均观测到零次外部套接字操作。另一次受治理的联邦挂载使用 Apptainer 的 userns 网络隔离，VEP 就绪后首批注释耗时 304 ms，返回一次成功注释和一次参考等位基因不匹配，期间没有 PENDING。[逐次结果与目录摘要](results/catalog-readers-linux.json)
+All three scans recorded zero external socket operations. A separate policy-controlled federated mount used Apptainer user-namespace network isolation. After VEP became ready, the first batch took 304 ms and returned one successful annotation and one reference allele mismatch, with no `PENDING` responses. See [individual results and catalog digest](results/catalog-readers-linux.json).
 
-VEP 对照接受 CLI 的 JSON 文件或带有 `structuredContent` 的 MCP 响应。两次查询使用相同的公开坐标、组装和 `--all_transcripts`。本地命令使用 `--mode offline`，远程对照使用 `BIOMOUNT_PREFER=remote`。公开测试位点为 `21-25585733-C-T,21-25587701-T-C`。比较器按输入、ALT 和稳定转录本 ID 配对，逐项列出 HGVS、MANE、后果及转录本集合的差异。
+The VEP comparison accepts CLI JSON files or MCP responses with `structuredContent`. Both queries use the same public coordinates, assembly and `--all_transcripts`. Run the local query with `--mode offline` and the remote comparison with `BIOMOUNT_PREFER=remote`. The public test sites are `21-25585733-C-T,21-25587701-T-C`. The comparator pairs records by input, ALT and stable transcript ID, then lists differences in HGVS, MANE, consequences and transcript sets.
 
 ~~~bash
 python -m benchmarks.vep_parity local-vep.json remote-vep.json
 ~~~
 
-[本次 Linux 实测结果及数据来源](results/linux-local.json)
+[Linux measurements and data sources](results/linux-local.json)
 
-Inciteful 文献验收使用仓库附带的 VEP、MANE 实际采集包。在 Linux 无网命名空间中运行 `unshare -Urnm python tests/fuse_smoke.py --literature`，可从空目录导入样本，并通过内核挂载检查四个文献工具、两个书目文件和出口台账。[文献验收记录](results/inciteful-linux.json)
+The Inciteful literature check uses the repository’s captured VEP and MANE examples. Run `unshare -Urnm python tests/fuse_smoke.py --literature` on Linux to import the samples into an empty directory without networking. The check exercises four literature tools, two bibliography files and the egress ledger through the kernel mount. See the [literature check results](results/inciteful-linux.json).
 
-## 实时项目路径索引
+## Live project path index
 
-`python -m benchmarks.project_paths` 使用合成 PMID 调用真实 `Project._read()`，只把数据库获取和文件渲染替换为空操作。下表在同一台 Linux 主机、同一 Python 和同一脚本下各运行 9 次，取中位数。构建索引和随后逐条读取全部路径分别计时。真实内核挂载的测量见本页的四入口实验。[原始测量](results/project-paths-linux.json)
+`python -m benchmarks.project_paths` exercises the actual `Project._read()` method with synthetic PMIDs. It stubs only database retrieval and file rendering. The table shows medians from 9 runs with the same Linux host, Python and script. Index construction and the subsequent full sweep of individual paths are timed separately. See the four-route comparison above for kernel mount measurements and the [raw path timings](results/project-paths-linux.json).
 
-| 项目 PMID 数 | `9ddafa0` 逐条读取 | 当前冷建索引 | 当前逐条读取 |
+| Project PMIDs | Full sweep at `9ddafa0` | Cold index build | Full sweep with index |
 | ---: | ---: | ---: | ---: |
 | 1,000 | 65.080 ms | 0.250 ms | 1.253 ms |
 | 2,000 | 280.679 ms | 0.538 ms | 2.772 ms |
 | 4,000 | 992.944 ms | 1.248 ms | 5.264 ms |
 | 8,000 | 3,924.745 ms | 2.432 ms | 10.486 ms |
 
-## 证据漂移复核
+## Evidence drift review
 
-在默认面板的 40 个基因中，选取了 50 个不同的公开 ClinVar VariationID。每条样本都保存了两个经 Entrez EFetch 核实的 VCV 修订号、GRCh38 位置和各自的原始胚系分类字段。样本文件中的地址模板可用任一 accession 复查 NCBI 原文。两个本地输入分别由这些修订的字段组成，导入时使用局部覆盖。[公开修订对](results/recheck-vcv-pairs.json)
+The sample spans 40 genes in the default panel and includes 50 distinct public ClinVar VariationIDs. It stores two VCV revisions verified through Entrez EFetch per ID, their GRCh38 positions and the original germline classification fields. Use the URL template in the sample file with either accession to check the NCBI record. The two local inputs contain fields from the paired revisions and were imported with partial coverage. See the [public revision pairs](results/recheck-vcv-pairs.json).
 
 ~~~bash
 python -m benchmarks.recheck_vcv --out /tmp/biomount-vcv-check
 ~~~
 
-脚本依次经过本地安装、冻结、`recheck --against current` 和显式双快照复核，再按输入字段独立核对分类、方向、星级、提交者数和最后评估日期。此次 Linux 离线验收中，3 个 VariationID 转为冲突，47 个分类相同，15 个审核星级改变。50 对记录的核对差异为 0。HBB 的 VCV000015333.10 为 Pathogenic、两星，VCV000015333.50 为 Conflicting classifications of pathogenicity、一星。[验证结果](results/recheck-vcv-validation.json) · [HBB 第 10 版](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.10) · [HBB 第 50 版](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.50)
+The script installs the local inputs, freezes a snapshot, runs `recheck --against current` and explicitly compares both snapshots. It independently checks the classification, direction, review stars, submitter count and last evaluation date against the input fields. In this offline Linux run, 3 VariationIDs changed to conflicting classifications, 47 retained the same classification and 15 changed review stars. Checks of all 50 pairs found 0 discrepancies. For HBB, VCV000015333.10 was Pathogenic with two stars. VCV000015333.50 was Conflicting classifications of pathogenicity with one star. See the [validation results](results/recheck-vcv-validation.json), [HBB revision 10](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.10) and [HBB revision 50](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&retmode=xml&id=VCV000015333.50).
 
-这批 VCV 的修订日期各自独立。两期完整 variant_summary 发布的面板增删、全发布范围的撤回以及 MANE v1.4 到 v1.5 的实际替换清单仍待历史发布文件核验。使用完整 ClinVar 发布的操作见[复核文档](../docs/recheck.md)。
+Each VCV has its own revision dates. Historical release files are still needed to check panel additions and removals between two complete `variant_summary` releases, withdrawals across an entire release and the actual list of MANE transcript replacements from v1.4 to v1.5. See the [complete ClinVar release guide (Chinese)](../docs/recheck.md).
 
-有两个本地 MANE summary 文件时，可独立按 HGNC ID 核对全表的 MANE Select 稳定转录本，再将面板内的替换集合与快照报告逐项比较。结果中的 `missing` 和 `unexpected` 列出差异。该入口已用包含转录本替换的合成文件验证。
+With two local MANE summary files, check stable MANE Select transcript IDs across the full tables by HGNC ID. Then compare the replacements in the panel with the snapshot report. The `missing` and `unexpected` fields list discrepancies. This check has been tested with synthetic files containing transcript replacements.
 
 ~~~bash
 python -m benchmarks.recheck_mane \
@@ -122,7 +122,7 @@ python -m benchmarks.recheck_mane \
   --out /tmp/biomount-mane-check
 ~~~
 
-另一次 40 个基因、2,000 个合成 VariationID 的压力测试写出 8,160 条证据项，完整 JSON 约 10.2 MB。Linux 无网命名空间内，双快照校验、比较和报告写入合计 0.42 秒，预设的 20 项 VUS → LP 均被检出。
+A separate stress test with 40 genes and 2,000 synthetic VariationIDs produced 8,160 evidence items and about 10.2 MB of JSON. Verifying both snapshots, comparing them and writing the report took 0.42 seconds in a Linux namespace without networking. The test detected all 20 seeded VUS → LP transitions.
 
 ## Paired review of archived ClinVar revisions
 

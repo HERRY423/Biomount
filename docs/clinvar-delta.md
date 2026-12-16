@@ -1,37 +1,44 @@
-# 离线比较两版 ClinVar 索引
+# Compare two ClinVar indexes offline
 
-维护者可以先找出某个组装上发生变化的 VariationID，再选择需要重新冻结和复核的项目。用 [ClinVar 发布导入步骤](recheck.md#准备-clinvar-发布) 安装两版 `clinvar-variants`。仅在已确认输入覆盖该次发布的全部 VariationID 时加 `--complete-release`。
+Use a local comparison to identify changed VariationIDs on one assembly before freezing and reviewing affected projects. Install two `clinvar-variants` releases with independently verified inputs. For each release set `TSV`, `URL`, `RELEASE` and `SHA256` to the local variant summary, its public source URL, release label and expected digest. Add `--complete-release` only after confirming that the input covers every VariationID in that release.
+
+~~~bash
+biomount data install clinvar-variants --input "$TSV" --source-url "$URL" \
+  --release "$RELEASE" --sha256 "$SHA256"
+~~~
+
+Set `OLD_RELEASE` and `NEW_RELEASE` to the two installed labels. Choose a fresh output directory under restricted storage.
 
 ~~~bash
 biomount advisory delta --baseline "$OLD_RELEASE" --current "$NEW_RELEASE" \
   --assembly GRCh38 --out private/clinvar-delta
 ~~~
 
-命令显式选择两个已安装的版本，默认比较 GRCh38，也支持 GRCh37。它在本地核对两侧原始文件与索引的 SHA-256，并检查索引格式、星级表版本及覆盖声明。任何一侧缺少所选组装时会终止。运行过程不切换活动版本。
+The comparison defaults to GRCh38 and also accepts GRCh37. It checks both source and index SHA-256 values, index formats, review star table versions and coverage declarations. If either index lacks the requested assembly, the comparison stops. The active release remains unchanged.
 
-新目录中有两份文件。标准输出与 `manifest.json` 一致，包含组装、版本、输入摘要、覆盖声明、各类计数、`delta.jsonl` 的 SHA-256 和清单摘要 `delta_id`。两侧按 VariationID 的数值顺序归并，相同记录仅计数，其他记录逐行写入 `delta.jsonl`。
+The command prints `manifest.json` and writes it alongside `delta.jsonl`. The manifest records assembly, release labels, input digests, coverage, counts, the SHA-256 of `delta.jsonl` and the manifest digest `delta_id`. The reader merges both sides in numeric VariationID order. Equal records contribute only to counts. Other records appear one per line in `delta.jsonl`.
 
-| `change` | 含义 |
+| `change` | Meaning |
 | --- | --- |
-| `changed` | 两侧都有此 ID，`changed_fields` 列出 `before` 和 `after` 之间的字段差异。星级缺失保留为 `null`。 |
-| `added` 或 `removed` | 仅一侧出现，另一侧声明了完整覆盖且所有组装都没有该 ID。具体原因需回查来源。 |
-| `baseline_only` 或 `current_only` | 仅在对应一侧的所选组装中看到，另一侧覆盖有限或在别的组装仍有记录。不能据此推断撤回。 |
+| `changed` | Both sides contain the ID. `changed_fields` lists differences between `before` and `after`. Missing stars remain `null`. |
+| `added` or `removed` | Only one side has the ID. The other declares complete coverage and lacks the ID on every assembly. Check the source for the reason. |
+| `baseline_only` or `current_only` | The ID occurs on the requested assembly on one side. The other has limited coverage or a record on another assembly. This cannot establish withdrawal. |
 
-比较对象为 `variant_summary` 索引按组装合并后的记录，包括等位基因及位置、分类、审核状态和星级、提交者数、日期、VRS ID 以及可选 VCV 修订号。基因列表、多重位置的原始备选行和 XML 中独有的字段不在比较范围内。位置或修订号变化也会列为 `changed`，所以总数不能直接解读为分类改变数。
+The comparison uses `variant_summary` records aggregated by assembly. It covers allele and position, classification, review status and stars, submitters, dates, VRS ID and optional VCV revision. Gene lists, alternate source rows for multiple locations and XML-only fields fall outside scope. A location or revision change also counts as `changed`. Review individual fields before counting reclassifications.
 
-差量可能暴露本地面板、版本名称和原始字段，请在受限目录保存。它不能直接作为公共公告安装。项目级影响仍通过 [recheck](recheck.md) 或 [公共公告审计](advisories.md) 复核。
+Keep results private. They can expose panel membership, release names and source fields. A local delta cannot be installed directly as a public advisory. To review project impact, use a [local advisory and a registered study](quickstart.md#trace-a-change-to-a-figure).
 
-## 复现合成规模测试
+## Reproduce the synthetic benchmark
 
-在仓库根目录运行。默认每版 10,000 条，第二条命令每版 300 万条，建议临时目录至少留出 1 GiB。
+Run from the repository root. The default uses 10,000 records per release. For the second command, allow at least 1 GiB of temporary storage for 3 million records per release.
 
 ~~~bash
 python -m benchmarks.clinvar_delta
 python -m benchmarks.clinvar_delta --rows 3000000
 ~~~
 
-[测试脚本](../benchmarks/clinvar_delta.py) 在独立的临时数据目录生成两份 GRCh38 单组装输入，每 1,000 个 ID 改变一条提交者数。它检查每条变化的 ID 与字段、汇总计数和差量摘要，运行结束后清理临时数据。300 万条应得到 3,000 条变更和 2,997,000 条未变。
+The [benchmark](../benchmarks/clinvar_delta.py) creates two GRCh38 inputs in an isolated temporary directory and changes the submitter count for one ID in every 1,000. It checks each affected ID and field, the totals and the delta digest, then clears the temporary data. At 3 million rows, expect 3,000 changed and 2,997,000 unchanged records.
 
-`delta_seconds` 计时包含 CLI 参数处理、源文件与索引核验、归并和写盘，排除数据生成、建库与事后校验。`peak_rss_kib` 是 Linux 上独立差量进程的峰值常驻内存，其他平台为 `null`。输入只模拟简短索引行，未覆盖真实发布的字段分布、多组装或 VCV XML 解析开销。
+`delta_seconds` includes CLI parsing, source and index verification, merge and output. It excludes generation, indexing and final validation. `peak_rss_kib` reports peak resident memory of the separate comparison process on Linux and `null` elsewhere. The short synthetic rows omit real field distributions, multiple assemblies and VCV XML parsing costs.
 
-在 Linux、Python 3.12.14、SQLite 3.53.1 下，每版 300 万条的单次测试用时 12.692 秒，峰值 RSS 为 26,176 KiB。变化计数符合预期，`delta.jsonl` 的 SHA-256 为 `30706d4a260df95f563590b4a1bc060a6a8f9bababf64d25adba3e97720c546c`。耗时和内存会随运行环境变化。
+One Linux run with Python 3.12.14 and SQLite 3.53.1 took 12.692 seconds at 3 million rows per release with peak RSS of 26,176 KiB. Counts matched expectations. The SHA-256 of `delta.jsonl` was `30706d4a260df95f563590b4a1bc060a6a8f9bababf64d25adba3e97720c546c`. Timing and memory depend on the host.

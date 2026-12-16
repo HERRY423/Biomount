@@ -172,9 +172,9 @@ def _main(cmd, argv, selected_project, prefix):
         if cmd == "report":
             from .report_browser import command
         elif cmd == "domain":
-            from .domain_evidence import command
+            from .experimental.domain_evidence import command
         else:
-            from .omics import command
+            from .experimental.omics import command
         with policy.mount("offline"):
             return command(argv)
     if cmd == "watch":
@@ -193,7 +193,7 @@ def _main(cmd, argv, selected_project, prefix):
         from .columnar import command
         return command(argv)
     if cmd == "incremental":
-        from .incremental import command
+        from .experimental.incremental import command
         return command(argv)
     if cmd == "advisory":
         from .advisory_cli import command
@@ -208,7 +208,7 @@ def _main(cmd, argv, selected_project, prefix):
         from .sandbox import command
         return command(argv)
     if cmd == "backing":
-        from .backing import command
+        from .experimental.backing import command
         return command(argv)
     if cmd == "mount":
         from .mount import run
@@ -276,7 +276,7 @@ def _main(cmd, argv, selected_project, prefix):
         from .fetch import UpstreamError
         from .local import data_command
         try:
-            return data_command(argv, selected_project)
+            return data_command(argv, selected_project, open_requested=prefix == ["--mode", "open"])
         except UpstreamError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -340,6 +340,11 @@ def _main(cmd, argv, selected_project, prefix):
             parser.add_argument("--dynamic", action="store_true", help="offline, lazy resource templates")
             parser.add_argument("--live", action="store_true", help="follow changes to local release selections")
             parser.add_argument("--report-rules", help="enable read-only report compilation on a public --workspace")
+            parser.add_argument("--watch-observatory", help="audit the current public workspace snapshot at startup")
+            parser.add_argument("--watch-expect", help="independent Observatory release ID pin")
+            parser.add_argument("--watch-trusted-root", help="independent Sigstore trust root for signed releases")
+            parser.add_argument("--watch-max-age-days", type=int, help="reject older or future observations")
+            parser.add_argument("--watch-allow-sample", action="store_true", help="allow sample observations")
         if cmd != "verify":
             mode = parser.add_mutually_exclusive_group()
             mode.add_argument("--project")
@@ -382,8 +387,22 @@ def _main(cmd, argv, selected_project, prefix):
                     snapshot_path = os.environ.get("BIOMOUNT_SNAPSHOT")
             if project_path and snapshot_path:
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
-            if getattr(opts, "dynamic", False) and opts.report_rules is not None:
-                raise ValueError("--report-rules requires the complete workspace catalog")
+            if cmd in ("serve", "stdio"):
+                watch = (opts.watch_observatory, opts.watch_expect, opts.watch_trusted_root, opts.watch_max_age_days)
+                if any(value is not None for value in watch) or opts.watch_allow_sample:
+                    if not (opts.report_rules and opts.watch_observatory and opts.watch_expect):
+                        print("biomount: watch requires --report-rules, --watch-observatory and --watch-expect",
+                              file=sys.stderr)
+                        return 2
+                if opts.report_rules is not None:
+                    from .server import serve_stdio
+                    from .verification_tools import open_workspace
+                    if not workspace_path or opts.live or opts.dynamic:
+                        raise ValueError("--report-rules requires a frozen --workspace")
+                    with policy.mount("offline"):
+                        view = open_workspace(opts)
+                        serve_stdio(snapshot=view)
+                    return 0
             project = selected_project if project_path else None
             if cmd == "freeze":
                 from .local import release_overrides
@@ -419,19 +438,11 @@ def _main(cmd, argv, selected_project, prefix):
                     sys.stdout.write(body.decode("utf-8"))
             else:
                 from .server import serve_stdio
-                if opts.report_rules is not None:
-                    from .report import ReportCompiler
-                    if not workspace_path or opts.live:
-                        raise ValueError("--report-rules requires a frozen --workspace")
-                    with policy.mount("offline"):
-                        snapshot.report_compiler = ReportCompiler(opts.report_rules, workspace=snapshot)
-                        serve_stdio(snapshot=snapshot)
-                    return 0
                 serve_stdio(snapshot=snapshot, project=project, live=opts.live, dynamic=opts.dynamic)
             return 0
         except (ValueError, OSError, KeyError, UpstreamError, TypeError, RecursionError, OverflowError) as exc:
             if getattr(opts, "report_rules", None) is not None:
-                print("biomount: cannot load the public workspace and report rules", file=sys.stderr)
+                print("biomount: cannot verify public workspace, report rules or requested observation", file=sys.stderr)
                 return 2
             if isinstance(exc, (TypeError, RecursionError, OverflowError)):
                 raise
@@ -561,8 +572,8 @@ def _main(cmd, argv, selected_project, prefix):
                 bad += 1
                 print(f"FAIL  {name:18s} {time.time() - t:5.2f}s  {exc}")
         if bad:
-            print("\nSome upstreams are unreachable. Behind a proxy set HTTPS_PROXY; "
-                  "see README (网络与代理).")
+            print("\nSome upstreams are unreachable. If your network requires a proxy, "
+                  "set HTTPS_PROXY and retry.")
         return 1 if bad else 0
 
     raise SystemExit(f"unknown command {cmd!r}; see `biomount --help`")

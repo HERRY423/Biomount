@@ -67,7 +67,32 @@ A signature attributes the packaged bytes to a key. It makes no claim about clin
 bm --mode offline serve --workspace "$COMPARISON" --report-rules "$RULES"
 ~~~
 
-The operator chooses both local paths at startup. This opens the comparison resources to the client, so select a workspace and rule set authorized for that client. The only tool on this transport is `verify_report`. It requires a [complete, anchored template](report-compiler-v2.md). The optional `anchored` flag must be true. It returns rendered text, scope, coverage and digests, or a structured refusal. Share the permitted rule IDs separately. The client cannot supply paths, write a file or request signing. The server holds the verified comparison and rules for its session. Start a new session or run CLI replay for a fresh check of all disk inputs. Plain frozen sessions retain their resources-only behavior.
+The operator chooses both local paths at startup. This opens the comparison resources to the client, so select a public workspace and rule set authorized for that client. In the current checkout this mode exposes five tools on one page. It also serves the installed `skill://evidence-verification/SKILL.md` with its own content digest. This skill describes the running server and stays separate from either frozen manifest.
+
+1. Call `list_claims` with `{}`. It returns up to 48 premise entries with claim IDs, one-based premise numbers, field labels and current-value slots. Pass `nextCursor` back as `cursor` until no further page is returned.
+2. Call `evaluate_claims` with `{}`. The evaluator checks all declared claims and preserves graph operators and missing evidence. The summary covers all claims. Each page returns at most 48 claim decisions, including unresolved premise counts. Pass its own `nextCursor` back as `cursor` until complete. Require consistent `rules_sha256`, `snapshots` and `evaluation_id` across pages. A false condition is a reportable result. An undetermined condition can block the report.
+3. Call `report_template` with `{}` for complete comparison sentences or `{"layout":"current"}` for compact slots. Check that the rules digest matches. A template alone cannot establish evidence.
+4. Send the returned `template` unchanged to `verify_report` in a single `template` argument. The optional `anchored` flag must be true. This call verifies [all declared premises](report-compiler-v2.md) and returns rendered text, scope, coverage and digests, or a structured refusal. Require the same evaluation ID as in step 2.
+
+To propose a condition for human review, call `draft_claim` with an ID and a one-based premise from `list_claims`. For the public APP example, `{"id":"app-review-and-frequency","premise":1,"threshold":"3"}` proposes a different review-star threshold. Supply thresholds as decimal strings. Omitting the threshold returns the original condition. The draft identifies the operator's rule set and both predicate digests. It omits file locations and has no evidence receipts. An operator must review the entire rule, including any shared nodes in a graph, before issuing a different rule set. A proposal cannot alter the session.
+
+### Add the optional Observatory check
+
+Use a trusted observation and the columnar extra. Supply a release directory or a store populated by `bm data feed sync`. Obtain the release ID and signing root independently.
+
+~~~bash
+bm --mode offline serve --workspace "$COMPARISON" --report-rules "$RULES" \
+  --watch-observatory "$OBSERVATIONS" --watch-expect "$RELEASE_ID" \
+  --watch-trusted-root "$TRUSTED_ROOT" --watch-max-age-days 14
+~~~
+
+The operator can omit `--watch-trusted-root` for an independently pinned unsigned directory. A signed release or an installed store requires the trusted root. Full scope is required by default. Only a controlled demonstration should use `--watch-allow-sample`. An invalid feed prevents startup. The server verifies the observation before opening the workspace and checks the current snapshot once at startup.
+
+This configuration adds the sixth tool, `watch_check`. Call it with `{}` to read the saved summary. Compare `snapshot_id` with the current snapshot from `evaluate_claims`. Record the observation date and scope, the feed ID, audit ID, review leads and coverage gaps. The response omits local labels and per-record findings. A lack of leads cannot establish unchanged evidence. Restart the server to audit a new observation.
+
+A client cannot supply paths, write files, change rules or request signing. The server holds the verified comparison and rules for its session. Start a new session or run CLI replay for a fresh check of all disk inputs. Plain frozen sessions retain their resources-only behavior. The compact tool set applies only to report-enabled workspaces. General database discovery remains a separate mode.
+
+The [stdio regression](../tests/test_verification_tools.py) runs an offline exchange with the actual server, including attempts to override paths, submit a partial template and weaken verification. The [catalog check](../.github/workflows/egress.yml) measures the complete six-tool JSON-RPC response against a budget of fewer than 2,000 `o200k_base` tokens. This excludes later tool responses and skill text.
 
 ## Repeat the field benchmark
 
@@ -75,4 +100,4 @@ The operator chooses both local paths at startup. This opens the comparison reso
 python -m benchmarks.grounded_reports "${inputs[@]}" --out "$work/checked"
 ~~~
 
-By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive](round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The eleven refusal controls include a deliberately inverted direction. See the [paired model trial](../benchmarks/README.md#paired-review-of-archived-clinvar-revisions) for the separate model protocol.
+By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive guide (Chinese)](round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The eleven refusal controls include a deliberately inverted direction. See the [paired model trial](../benchmarks/README.md#paired-review-of-archived-clinvar-revisions) for the separate model protocol.

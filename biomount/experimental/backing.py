@@ -14,8 +14,8 @@ import struct
 import sys
 import time
 
-from . import columnar, columnar_blocks
-from .projects import json_bytes
+from .. import columnar, columnar_blocks
+from ..projects import json_bytes
 
 
 def _open(stack, directory, name):
@@ -33,7 +33,8 @@ def _projection(stack, root, expect):
         raise ValueError("expected a lowercase SHA-256 projection ID")
     directory = os.open(root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | os.O_CLOEXEC)
     stack.callback(os.close, directory)
-    if set(os.listdir(directory)) != {"manifest.json", "records.parquet", "records.merkle"}:
+    names = set(os.listdir(directory))
+    if len(names) != 3 or not {"manifest.json", "records.merkle"} <= names:
         raise ValueError("expected a v2 columnar projection")
     manifest = _open(stack, directory, "manifest.json")
     raw = os.pread(manifest, (1 << 20) + 1, 0)
@@ -49,7 +50,10 @@ def _projection(stack, root, expect):
     if len(metadata) > 65536 or sha256(metadata).hexdigest() != expect:
         raise ValueError("backing projection digest mismatch or oversized metadata")
     table, source = obj.get("table"), obj.get("source")
-    if (not isinstance(table, dict) or not isinstance(source, dict)
+    filename = "records.parquet"
+    if "profile" in obj or "extension" in obj or obj.get("dataset") == "opaque":
+        filename = columnar._opaque_meta(obj)
+    elif (not isinstance(table, dict) or not isinstance(source, dict)
             or not isinstance(source.get("release"), str) or not source["release"]
             or len(source["release"].encode()) > 1024 or not source["release"].isprintable()
             or obj.get("assembly") not in ("GRCh37", "GRCh38")
@@ -57,7 +61,9 @@ def _projection(stack, root, expect):
             or any(not isinstance(table.get(k), str) or not re.fullmatch(r"[0-9a-f]{64}", table[k])
                    for k in ("sha256", "merkle_root"))):
         raise ValueError("invalid backing metadata")
-    data = _open(stack, directory, "records.parquet")
+    if filename not in names:
+        raise ValueError("expected a v2 columnar projection")
+    data = _open(stack, directory, filename)
     proof = _open(stack, directory, "records.merkle")
     end = list(columnar_blocks._layout(table.get("bytes")))[-1]
     if os.fstat(data).st_size != table["bytes"] or os.fstat(proof).st_size != sum(end):
@@ -112,7 +118,7 @@ def serve(directory, path, expect, timeout):
 
 def command(argv):
     parser = argparse.ArgumentParser(prog="biomount backing", description=__doc__, allow_abbrev=False)
-    parser.add_argument("directory", type=Path, help="existing columnar v2 projection")
+    parser.add_argument("directory", type=Path, help="v2 Parquet or opaque byte projection")
     parser.add_argument("--socket", required=True, type=Path, help="new socket in a private 0700 directory")
     parser.add_argument("--expect", required=True, help="independently trusted projection ID")
     parser.add_argument("--timeout", type=int, default=30, help="one-shot connection budget in seconds")

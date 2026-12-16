@@ -50,6 +50,23 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 
 Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.3.0`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
 
+## Build the optional Linux runtime
+
+The Linux downloads attached to v0.3.0 target x86-64 and require compatible glibc and OpenSSL 3 libraries. The following instructions apply to builds from this checkout. They do not change the published binaries.
+
+For a local GNU/Linux build, follow the [runtime guide](../rust/mcpfs/UPSTREAM.md). This produces a host-specific `linux_*` wheel. Keep it out of the PyPI upload. Each helper must pass its capability check and the ELF dependency check for system OpenSSL and libfuse. Mounting still requires FUSE 3 and access to `/dev/fuse`. The CLI and daemon work without a mount.
+
+For a portable build, run these commands once on native x86-64 and again on native ARM64. Use a trusted checkout, Docker, Python and a GNU/Linux toolchain installed by rustup. The builder downloads a digest-pinned PyPA image and build dependencies, compiles the locked workspace on glibc 2.28, then installs and runs the wheel in that same environment.
+
+```sh
+version=$(python3 -c 'import biomount; print(biomount.__version__)')
+out="$PWD/portable-$(uname -m)"
+bash scripts/manylinux.sh "$version" "$out"
+(cd "$out/native" && sha256sum --check SHA256SUMS)
+```
+
+The `runtime --manylinux` option requires `auditwheel==6.8.2` and `wheel==0.48.0`. The builder requests only the native `manylinux_2_28_x86_64` or `manylinux_2_28_aarch64` policy and disables ELF patching. An incompatible symbol, added library, rewritten executable or mismatched wheel tag fails the build. Recompile with a compatible toolchain if the check fails. Review both [CI matrix jobs](../.github/workflows/fuse-smoke.yml) and their output digests before distributing these packages. The jobs only retain candidates for review.
+
 ## Publication gates
 
 Each distribution channel has separate requirements. Verify the [required checks](maintenance.md), the same wheel on Linux, macOS and Windows, the final release assets and the account permissions before publishing.

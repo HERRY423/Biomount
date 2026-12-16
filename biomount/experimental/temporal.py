@@ -17,12 +17,13 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from . import advisory_store, clinvar_history, execution, local, observatory_sources, policy
-from .projects import json_bytes
-from .readset import ReadSet
-from .recheck import _atomic, _safe_output
-from .snapshots import Snapshot, digest, safe_path
-from .storage import locked
+from .. import advisory_store, execution, local, observatory_sources, policy
+from . import clinvar_history
+from ..projects import json_bytes
+from ..readset import ReadSet
+from ..recheck import _atomic, _safe_output
+from ..snapshots import Snapshot, digest, safe_path
+from ..storage import locked
 
 FORMAT = "biomount.timeline.v1"
 SOURCES = ("clinvar", clinvar_history.SOURCE, "mane", "hgnc", "retractions", "snapshot")

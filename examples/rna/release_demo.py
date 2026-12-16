@@ -65,6 +65,8 @@ def inputs(root):
 
 
 def dependencies():
+    from biomount.config import msg
+
     record = STUDY + "record.json"
     dep = {"field": "rna.gsea", "record": record, "row": {"cell_type": "Alpha", "pathway": TERM}}
     return {"format": "biomount.dependencies.v1", "steps": [
@@ -76,11 +78,11 @@ def dependencies():
         {"id": "figure", "outputs": ["figure-2a.svg"], "illustrates": ["figure-2a", "exploratory"],
          "depends": [{**dep, "column": "q_value"}]},
         {"id": "primary", "claims": ["figure-2a"],
-         "claim_text": {"figure-2a": f"图 2A 中 Alpha 的 {TERM} 满足预定的 q ≤ 0.01。"},
+         "claim_text": {"figure-2a": msg("In Figure 2A, {} in Alpha meets the prespecified cutoff of q ≤ 0.01.", TERM)},
          "depends": [{"claim": "figure-2a", "field": "rna.gsea",
                       "predicate": {"op": "le", "column": "q_value", "value": 0.01}}]},
         {"id": "secondary", "claims": ["exploratory"],
-         "claim_text": {"exploratory": f"Alpha 的 {TERM} 满足探索性阈值 q ≤ 0.05。"},
+         "claim_text": {"exploratory": msg("{} in Alpha meets the exploratory cutoff of q ≤ 0.05.", TERM)},
          "depends": [{**dep, "predicate": {"op": "le", "column": "q_value", "value": 0.05}}]},
     ]}
 
@@ -162,7 +164,8 @@ def prepare(work):
     inputs(root)
     save(root / "dependencies.json", dependencies())
     env = {k: v for k, v in os.environ.items() if not k.startswith("BIOMOUNT_")}
-    env.update(BIOMOUNT_MODE="offline", BIOMOUNT_DATA_DIR=str(work / "data"),
+    env.update(BIOMOUNT_MODE="offline", BIOMOUNT_LANG=os.environ.get("BIOMOUNT_LANG", "en"),
+               BIOMOUNT_DATA_DIR=str(work / "data"),
                BIOMOUNT_CACHE_DIR=str(work / "cache"), BIOMOUNT_EGRESS_LEDGER=str(work / "ledger"))
 
     def cli(*args):
@@ -222,6 +225,7 @@ def prepare(work):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(SOURCE.parents[1]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     print(json.dumps(prepare(parser.parse_args().work.resolve()), indent=2))

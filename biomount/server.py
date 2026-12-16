@@ -34,6 +34,7 @@ from .tools import TOOLS, Text, ToolInputError
 
 SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 SKILLS_EXT = "io.modelcontextprotocol/skills"
+VERIFICATION_SKILL = "skill://evidence-verification/SKILL.md"
 INSTRUCTIONS = (
     "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
     "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature, Visium, bulk and single-cell RNA studies. "
@@ -256,7 +257,10 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         if snapshot:
             instructions = f"Frozen evidence {snapshot.id}. Read {snapshot.prefix}{snapshot.entrypoint} for the evidence index."
             if compiler:
-                instructions += " Use verify_report with the operator's fixed claim IDs for grounded fields only."
+                instructions += (" Inspect list_claims, run evaluate_claims, then report_template and verify_report. "
+                                 "A failed predicate is a valid result. A draft_claim proposal needs human review.")
+                if hasattr(snapshot, "watch_summary"):
+                    instructions += " Use watch_check for startup coverage and review leads."
         elif CONFIG.restricted:
             instructions = (f"{policy.current().mode} mount. BIOMOUNT_LOCAL_MISS means missing local coverage. "
                             "BIOMOUNT_POLICY_DENIED means this mount forbids the request.")
@@ -277,7 +281,10 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         return {}
     if method == "tools/list":
         if compiler:
-            return {"tools": [compiler.tool_schema()]}
+            from .verification_tools import schemas
+            if params.get("cursor") is not None:
+                raise RpcError(-32602, "invalid tool cursor")
+            return {"tools": schemas(snapshot)}
         if snapshot:
             return {"tools": []}
         # Keep discovery pages bounded. Put the selected project's expression tools first.
@@ -292,9 +299,11 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
                 **({"nextCursor": following} if cursor is None else {})}
     if method == "tools/call":
         if compiler:
-            if params.get("name") != "verify_report":
+            from .verification_tools import call, schemas
+            name = params.get("name")
+            if not any(name == schema["name"] for schema in schemas(snapshot)):
                 raise RpcError(-32601, "unknown workspace tool")
-            return compiler.call(params.get("arguments"))
+            return call(snapshot, name, params.get("arguments", {}))
         if snapshot:
             raise RpcError(-32601, "offline snapshot provides resources only")
         return _call_tool(params.get("name", ""), params.get("arguments") or {}, CONFIG.deadline_s, project)
@@ -326,6 +335,12 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         if not isinstance(uri, str):
             raise RpcError(-32602, "expected a resource URI")
         try:
+            if compiler and uri == VERIFICATION_SKILL:
+                # Runtime instructions have their own digest. Adding files to
+                # either previously frozen manifest would invalidate its ID.
+                mime, text = read_resource(uri, None)
+                return {"contents": [{"uri": uri, "mimeType": mime, "text": text}],
+                        "ttlMs": ttl_ms("immutable"), "_meta": {"biomount": resource_metadata(uri)}}
             target = scoped_uri(uri, project, snapshot) if dynamic and (snapshot or project) else uri
             if snapshot:
                 attrs = resource_metadata(uri, snapshot=snapshot)
@@ -359,6 +374,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
         return {"contents": [{"uri": uri, "mimeType": mime, "text": text}],
                 "_meta": {"biomount": attrs}, "ttlMs": ttl_ms(resource_kind(target, project))}
     if method == "skills/list":
+        if compiler:
+            return {"skills": [s for s in list_skills() if s["uri"] == VERIFICATION_SKILL]}
         return {"skills": snapshot.manifest["skills"] if snapshot else list_skills()}
     raise RpcError(-32601, f"method not found: {method}")
 

@@ -4,6 +4,7 @@ import argparse
 import gzip
 from html import escape
 from importlib import resources
+from itertools import islice
 import json
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
 
-from . import claim_dsl, claim_fields, claim_signing, claim_v3, claims, drift, execution, policy
+from . import claim_dsl, claim_fields, claim_signing, claim_v3, claims, drift, execution, policy, report_memo
 from .local.pubmed import pmid
 from .projects import json_bytes
 from .snapshots import Snapshot, digest, safe_path
@@ -39,9 +40,52 @@ POLARITY = re.compile(r"\b(?:not|no|never|without|neither|false|benign|pathogeni
                      r"decreas(?:e|ed|ing)|increas(?:e|ed|ing)|upregulated|downregulated|disproved|confirmed|"
                      r"fell|fallen|fall(?:s|ing)?|rose|risen|rises?|rising|higher|lower|dropped|declined|grew|"
                      r"absent|negative|positive|refuted|unchanged)\b|不支持|否定|并非|未发现|降低|升高|良性|致病", re.I)
-FIELD_LABELS = {"clinvar.review_status": "review stars", "gnomad.af": "allele frequency",
-                "clinvar.classification": "classification", "clinvar.submitters": "submitter count",
-                "rna.differential.log2fc": "log2 fold change", "rna.differential.q": "adjusted p-value"}
+FIELD_LABELS = {
+    "clinvar.review_status": "review stars", "clinvar.classification": "classification",
+    "clinvar.submitters": "submitter count", "gnomad.af": "allele frequency",
+    "gnomad.an": "allele number", "gnomad.ac": "allele count", "gnomad.popmax": "population maximum",
+    "gnomad.faf95_popmax": "maximum population filtering allele frequency (FAF95)",
+    "constraint.LOEUF": "LOEUF", "constraint.pLI": "pLI", "constraint.mis_z": "missense Z score",
+    "gene.symbol": "gene symbol", "mane.select": "MANE Select transcript",
+    "vep.consequence": "VEP consequence", "vep.transcript_version": "transcript version",
+    "vep.hgvsc": "coding HGVS", "vep.hgvsp": "protein HGVS", "vep.polyphen": "PolyPhen prediction",
+    "vep.sift": "SIFT prediction", "literature.retraction": "archived retraction flag",
+    "rna.differential.log2fc": "log2 fold change", "rna.differential.q": "adjusted p-value",
+    "rna.differential.delta_log2_cpm": "change in log2 CPM", "rna.differential": "differential expression",
+    "rna.enrichment": "enrichment", "rna.gsea": "GSEA", "rna.sensitivity": "sensitivity",
+    "rna.interactions": "interaction", "rna.interaction_gsea": "interaction GSEA",
+    "spatial.expression": "spatial expression", "spatial.regional_expression": "regional expression",
+    "spatial.registration": "spatial registration", "criterion.PP3": "PP3", "criterion.PS4": "PS4",
+}
+CLAUSE_BREAK = re.compile(r"(?:(?<=\}\})|(?<=\}\}\)))[.;][ \t]+(?=\S)")
+FREQUENCIES = claim_fields.FREQUENCY_FIELDS | {claims.AF}
+
+
+def _field_label(term):
+    field = term["field"]
+    label = FIELD_LABELS[field]
+    if field in claim_fields.TABLES:
+        return label + " " + term["predicate"]["column"]
+    if field in claim_fields.TX:
+        return label + " for " + term["transcript"]
+    if "stratum" in term:
+        return term["stratum"] + " " + label
+    return label
+
+
+def _literal_subjects(term):
+    # Match only the operator-selected identity, even for symbols outside the bundled examples.
+    gene = term["record"].startswith("gene/")
+    name = term["record"].split("/")[1] if gene else term.get("feature_id")
+    pattern = r"[A-Z][A-Z0-9._-]{0,63}@?" if gene else r"[A-Z][A-Z0-9.-]{0,63}"
+    if not name or not re.fullmatch(pattern, name) or POLARITY.search(name):
+        return ()
+    # Preserve official C11orf16 spelling while resolving only C11ORF16.
+    if gene and "ORF" in name:
+        display = re.sub(r"((?:^|-)C(?:[0-9]{1,2}|[XY]))ORF(?=[0-9])", r"\1orf", name)
+        if display != name:
+            return name, display
+    return (name,)
 
 
 class Refusal(ValueError):
@@ -50,10 +94,21 @@ class Refusal(ValueError):
         self.issue = {"code": code, "offset": offset, "unit": "unicode_codepoint", **details}
 
 
-def _literal(text, offset, *, strict=False):
+def _literal(text, offset, *, strict=False, bound=None):
     # Only complete, recognized labels can contain digits. Mask without
     # changing source offsets or exempting any neighbouring measurements.
-    masked = LABEL.sub(lambda m: " " * len(m[0]), text)
+    masked = text
+    if bound:
+        # This only permits digits in a known label. _sentence still checks the
+        # full grammar and the exact premise of every slot in that clause.
+        for label in (_field_label(bound), *_literal_subjects(bound)):
+            if label:
+                masked = masked.replace(label, " " * len(label))
+    if strict and "@" in masked:
+        raise Refusal("free_prose", offset)
+    # A sample symbol such as BRCA1 can be the prefix of a different
+    # selected symbol such as BRCA1-AS1. Match the exact bound label first.
+    masked = LABEL.sub(lambda m: " " * len(m[0]), masked)
     for i, char in enumerate(masked, offset):
         if char in "{}":
             raise Refusal("invalid_slot", i)
@@ -137,7 +192,7 @@ def _cite_paper(ident, entries, reads, offset, claim=None):
     return receipt
 
 
-def _page(rendered, bindings, rows, files, evaluation, notice=NOTICE):
+def _page(rendered, bindings, rows, files, evaluation, notice=NOTICE, *, narrative=None):
     """Escape all prose and source values. This page never asserts signature validity."""
     summary = evaluation["summary"]
     body = ["""<!doctype html><html lang="en"><meta charset="utf-8">
@@ -158,6 +213,10 @@ details{padding:.8rem 0;border-bottom:1px solid #d0dddc} b{font-weight:600}
             f'<span><b class="warn">{summary["now_false"]}</b> now false</span>'
             f'<span><b>{summary["baseline_false"]}</b> false at baseline</span></div>',
             f"<p>{notice}</p><pre><code>{escape(rendered)}</code></pre><h2>Source checks</h2>"]
+    if narrative is not None:
+        panel = report_memo.section(narrative, digest(narrative.encode()))
+        body[0] = body[0].replace("</style>", report_memo.CSS + "</style>").replace(
+            "<h1>Evidence report</h1>", "<h1>Research memo</h1>" + panel + "<h2>Checked evidence</h2>")
     seen = set()
     provenance = {s: json.loads(files[s + ".reads.json"])["reads"] for s in SIDES}
     for binding in bindings:
@@ -190,13 +249,12 @@ details{padding:.8rem 0;border-bottom:1px solid #d0dddc} b{font-weight:600}
 
 def _sentence(line, rule, offset):
     """A controlled sentence binds each subject, field and direction to one premise."""
-    field = FIELD_LABELS.get(rule["field"], "value")
-    label = re.escape(field)
+    label = re.escape(_field_label(rule))
+    if rule["field"] == claims.AF:
+        label = "(?:" + label + "|allele frequency)"  # Original v2 sentence.
     subject = "@entity"
-    if rule["record"].startswith("gene/"):
-        subject = "(?:@entity|" + re.escape(rule["record"].split("/")[1]) + ")"
-    elif rule.get("feature_id") in GENES:
-        subject = "(?:@entity|" + re.escape(rule["feature_id"]) + ")"
+    if names := _literal_subjects(rule):
+        subject = "(?:@entity|" + "|".join(map(re.escape, names)) + ")"
     cell = re.escape(rule["cell_type"]) + ", " if rule.get("cell_type") in ("CD8+ T cells", "CD4+ T cells") else None
     prefix = r"(?:(?:Figure|Table) [1-9][0-9]{0,2}[:.] )?"
     if cell:
@@ -218,9 +276,12 @@ def _anchored_slots(text, rules, assembly):
         if not SEPARATOR.fullmatch(literal):
             if "{{" in literal:
                 raise Refusal("invalid_anchor", end + literal.index("{{"), expected="claim#premise:field:side")
-            _literal(literal, end, strict=True)
-            if "@" in literal:
-                raise Refusal("free_prose", end)
+            bound = None
+            if token and token["claim"] in rules:
+                group = rules[token["claim"]]["all"]
+                if int(token["index"]) <= len(group):
+                    bound = group[int(token["index"]) - 1]
+            _literal(literal, end, strict=True, bound=bound)
             prose = True
         if not token:
             break
@@ -246,13 +307,18 @@ def _anchored_slots(text, rules, assembly):
     if prose:
         offset = 0
         for line in text.splitlines(keepends=True):
-            refs = list(ANCHOR.finditer(line))
-            if line.strip() and not SEPARATOR.fullmatch(ANCHOR.sub("", line)):
-                if len({(t["claim"], t["index"]) for t in refs}) != 1:
-                    raise Refusal("free_prose", offset)
-                term = rules[refs[0]["claim"]]["all"][int(refs[0]["index"]) - 1]
-                shape = ANCHOR.sub(lambda t: "@" + (t["kind"] or t["part"] or "pmid"), line)
-                _sentence(" ".join(shape.split()), term, offset)
+            if line.strip() not in ("Results", "## Results") and not SEPARATOR.fullmatch(ANCHOR.sub("", line)):
+                start = 0
+                for end in [*CLAUSE_BREAK.finditer(line), None]:
+                    clause = line[start:end.start() if end else len(line)]
+                    refs = list(ANCHOR.finditer(clause))
+                    if len({(t["claim"], t["index"]) for t in refs}) != 1:
+                        raise Refusal("free_prose", offset + start)
+                    term = rules[refs[0]["claim"]]["all"][int(refs[0]["index"]) - 1]
+                    shape = ANCHOR.sub(lambda t: "@" + (t["kind"] or t["part"] or "pmid"), clause)
+                    _sentence(" ".join(shape.split()), term, offset + start)
+                    if end:
+                        start = end.end()
             offset += len(line)
 
     shown = {(t["claim"], int(t["index"])) for t in tokens if t["part"] == "current"}
@@ -278,11 +344,29 @@ def _render_text(text, bindings, prose):
     if not prose:
         return "".join(line(b) + "\n" for b in bindings)
     values, parts = iter(bindings), []
+    previous = None
+
+    def insert(token):
+        nonlocal previous
+        binding = next(values)
+        # Controlled comparisons always place the baseline immediately
+        # before the current value. Rounding can preserve both predicates
+        # yet erase, invent or reverse the difference shown to the reader.
+        if previous and previous.get("side") == "baseline" and binding.get("side") == "current":
+            old, new = previous["actual"], binding["actual"]
+            if type(old) in (int, float) and type(new) in (int, float):
+                left = old if previous["format"] == "raw" else float(previous["rendered"])
+                right = new if binding["format"] == "raw" else float(binding["rendered"])
+                if (old < new, old == new) != (left < right, left == right):
+                    raise Refusal("rounding_changes_direction", binding["offset"])
+        previous = binding
+        return binding["rendered"]
+
     for row in text.splitlines(keepends=True):
         if SEPARATOR.fullmatch(ANCHOR.sub("", row)) and ANCHOR.search(row):
             parts.extend(line(next(values)) + "\n" for _ in ANCHOR.finditer(row))
         else:
-            parts.append(ANCHOR.sub(lambda _: next(values)["rendered"], row))
+            parts.append(ANCHOR.sub(insert, row))
     return "".join(parts)
 
 
@@ -385,6 +469,28 @@ def _association(snapshot, term, ident, directory):
     return None
 
 
+def _package_strict(files, rendered, bindings, rows, evaluation, coverage, signer, narrative=None, aliases=None):
+    """Bind a memo to the exact unsigned ledger anyone can independently reproduce."""
+    files["report.html"] = _page(rendered, bindings, rows, files, evaluation, ANCHORED_NOTICE)
+    info = {"format": V2, "scope": "machine_grounded_fields", "machine_grounded": True, "human_endorsed": False,
+            "evaluation_id": evaluation["evaluation_id"], "snapshots": evaluation["snapshots"],
+            "coverage": coverage, "rules_sha256": evaluation["rules_sha256"],
+            "signer": signer, "bindings": bindings, "files": {name: digest(data) for name, data in files.items()}}
+    if narrative is not None:
+        report_memo.check(narrative, bindings, aliases, FIELD_LABELS, Refusal)
+        evidence_id = execution.digest(dict(info, signer=None))
+        files["narrative.txt"] = narrative.encode()
+        files["report.html"] = _page(rendered, bindings, rows, files, evaluation, ANCHORED_NOTICE, narrative=narrative)
+        info.update(profile=report_memo.PROFILE, scope=report_memo.SCOPE, machine_grounded=False,
+                    verified_evidence_sha256=evidence_id, narrative_sha256=digest(files["narrative.txt"]),
+                    narrative_verified=False, guarded_symbols=aliases)
+        for filename in ("report.html", "narrative.txt"):
+            info["files"][filename] = digest(files[filename])
+    info["report_id"] = execution.digest(info)
+    files["proof.json"] = json_bytes(info)
+    return info, files
+
+
 class ReportCompiler:
     """Hold operator-selected rules and verify every premise of a strict report."""
 
@@ -411,6 +517,7 @@ class ReportCompiler:
         spec = (claim_dsl.compile_rules(raw.decode("utf-8-sig"), snapshots["baseline"].root)
                 if Path(rules).suffix == ".claim" else claims.read_rules(raw))
         self.spec = spec
+        self.rules_sha256 = execution.digest(spec)
         self.graph = spec["format"] == claim_v3.FORMAT
         self.citations = Path(citations) if citations else resources.files("biomount").joinpath("data").joinpath("citations")
         for snapshot in snapshots.values():
@@ -452,7 +559,7 @@ class ReportCompiler:
                        for name, rule in self.rules.items() for i, term in enumerate(rule["all"], 1)
                        for side in SIDES)
 
-    def _anchored(self, text, signer):
+    def _anchored(self, text, signer, narrative):
         assembly = self.snapshots["baseline"].manifest["assembly"]
         tokens, prose = _anchored_slots(text, self.rules, assembly)
         spec = self.spec
@@ -476,14 +583,15 @@ class ReportCompiler:
             if row["status"] == "undetermined":
                 gap = row["unresolved_premises"][0]
                 unresolved = row["premises"][gap - 1]
-                code = "frequency_unknown" if unresolved["field"] == claims.AF else "incomplete_citation"
+                code = ("frequency_unknown" if unresolved["field"] in FREQUENCIES
+                        else "incomplete_citation")
                 raise Refusal(code, pos, premise=gap, reason=unresolved["reason"])
             premise = row["premises"][i - 1]
             predicate = self.rules[name]["all"][i - 1]
             keys = {s: sorted(claim_v3._receipts(premise[s])) for s in SIDES}
             proof = {s: _evidence(batches[s], name, keys[s], snapshot.id, pos)
                      for s, snapshot in self.snapshots.items()}
-            if predicate["field"] == claims.AF:
+            if predicate["field"] in FREQUENCIES:
                 for s, snapshot in self.snapshots.items():
                     _check_frequency(predicate, snapshot, proof[s][0], pos)
             subject = {"claim_id": name, "premise": i, "predicate": predicate, "assembly": assembly,
@@ -517,24 +625,18 @@ class ReportCompiler:
                             batch, binding["claim"], [key], self.snapshots[side].id, binding["offset"])
         coverage = _coverage(self.rules, rows)
         rendered = _render_text(text, bindings, prose)
-        files.update({"template.txt": text.encode(), "report.txt": rendered.encode(),
-                      "report.html": _page(rendered, bindings, rows, files, evaluation, ANCHORED_NOTICE)})
-        info = {"format": V2, "scope": "machine_grounded_fields", "machine_grounded": True, "human_endorsed": False,
-                "evaluation_id": evaluation["evaluation_id"], "snapshots": evaluation["snapshots"],
-                "coverage": coverage, "rules_sha256": evaluation["rules_sha256"],
-                "signer": signer, "bindings": bindings, "files": {name: digest(data) for name, data in files.items()}}
-        info["report_id"] = execution.digest(info)
-        files["proof.json"] = json_bytes(info)
-        return info, files
+        files.update({"template.txt": text.encode(), "report.txt": rendered.encode()})
+        aliases = report_memo.symbols(self.snapshots, bindings) if narrative is not None else None
+        return _package_strict(files, rendered, bindings, rows, evaluation, coverage, signer, narrative, aliases)
 
-    def render(self, text, *, signer=None, anchored=True):
+    def render(self, text, *, signer=None, anchored=True, narrative=None):
         """Require complete evidence by default. Only explicit False opts into local v1 slots."""
-        if type(anchored) is not bool:
+        if type(anchored) is not bool or (narrative is not None and not anchored):
             raise Refusal("invalid_report_mode")
         if not isinstance(text, str) or len(text.encode()) > LIMIT:
             raise Refusal("invalid_template_size")
         if anchored or self.graph or ANCHOR.search(text):
-            return self._anchored(text, signer)
+            return self._anchored(text, signer, narrative)
         tokens = list(SLOT.finditer(text))
         if len(tokens) > 512:
             raise Refusal("too_many_slots", tokens[512].start())
@@ -619,17 +721,78 @@ class ReportCompiler:
                                 "required": ["template"], "additionalProperties": False},
                 "annotations": {"readOnlyHint": True, "openWorldHint": False}}
 
-    def call(self, args):
+    @classmethod
+    def tool_schemas(cls):
+        def read_only(name, description, properties):
+            return {"name": name, "description": description,
+                    "inputSchema": {"type": "object", "properties": properties, "additionalProperties": False},
+                    "annotations": {"readOnlyHint": True, "openWorldHint": False}}
+
+        return [
+            read_only("list_claims", "List the operator's claim IDs, premise numbers, labels and current slots. "
+                      "Follow nextCursor to see more. This does not evaluate the evidence.",
+                      {"cursor": {"type": "string", "pattern": "^[1-9][0-9]{0,5}$"}}),
+            read_only("report_template", "Generate a complete strict template. Pass its template to verify_report. "
+                      "Use current for compact, self-describing measurements.",
+                      {"layout": {"type": "string", "enum": ["sentences", "current"], "default": "sentences"}}),
+            cls.tool_schema(),
+        ]
+
+    def _discovery(self, name, args):
+        # Return only operator-selected identities and slots. The caller cannot
+        # replace the rules, load a path or request a narrower evaluation.
+        if not isinstance(args, dict):
+            raise Refusal("expected_arguments")
+        total = sum(len(rule["all"]) for rule in self.rules.values())
+        result = {"rules_sha256": self.rules_sha256, "total_premises": total}
+        terms = ((key, i, term) for key, rule in self.rules.items() for i, term in enumerate(rule["all"], 1))
+        if name == "list_claims":
+            cursor = args.get("cursor", "0")
+            if (set(args) - {"cursor"} or not isinstance(cursor, str)
+                    or "cursor" in args and not re.fullmatch("[1-9][0-9]{0,5}", cursor)
+                    or int(cursor) >= total):
+                raise Refusal("invalid_cursor")
+            start = int(cursor)
+            page = []
+            for key, i, term in islice(terms, start, start + 48):
+                page.append({"id": key, "premise": i, "field": term["field"], "label": _field_label(term),
+                             "current": "{{bio:" + key + "#" + str(i) + ":" + term["field"] + ":current}}"})
+            if start + len(page) < total:
+                result["nextCursor"] = str(start + len(page))
+            return {**result, "claims": page}
+        layout = args.get("layout", "sentences")
+        if set(args) - {"layout"} or layout not in ("sentences", "current"):
+            raise Refusal("invalid_layout")
+        lines, size = [], 0
+        for key, i, term in terms:
+            prefix = "{{bio:" + key + "#" + str(i) + ":"
+            field = prefix + term["field"] + ":"
+            current = field + "current}}"
+            line = current + "\n"
+            if layout == "sentences":
+                line = prefix + "entity}} " + _field_label(term) + " " + field + "baseline}} → " + current + ".\n"
+            size += len(line.encode())
+            if size > LIMIT:
+                raise Refusal("invalid_template_size", limit_bytes=LIMIT)
+            lines.append(line)
+        template = "".join(lines)
+        _anchored_slots(template, self.rules, self.snapshots["baseline"].manifest["assembly"])
+        return {**result, "template": template, "layout": layout}
+
+    def call(self, args, *, name="verify_report"):
         try:
-            if (not isinstance(args, dict) or set(args) - {"template", "anchored"} or "template" not in args
-                    or type(args.get("anchored", True)) is not bool):
-                raise Refusal("expected_template_only")
-            if args.get("anchored") is False:
-                raise Refusal("strict_mode_required")
-            info, files = self.render(args["template"], anchored=True)
-            result = {"report_id": info["report_id"], "evaluation_id": info["evaluation_id"],
-                      "text": files["report.txt"].decode(), "scope": info["scope"], "coverage": info["coverage"],
-                      "notice": ANCHORED_NOTICE if info["format"] == V2 else NOTICE}
+            if name in ("list_claims", "report_template"):
+                result = self._discovery(name, args)
+            else:
+                if (name != "verify_report" or not isinstance(args, dict) or set(args) - {"template", "anchored"}
+                        or "template" not in args or type(args.get("anchored", True)) is not bool):
+                    raise Refusal("expected_template_only")
+                if args.get("anchored") is False:
+                    raise Refusal("strict_mode_required")
+                info, files = self.render(args["template"], anchored=True)
+                result = {"report_id": info["report_id"], "evaluation_id": info["evaluation_id"],
+                          "text": files["report.txt"].decode(), "scope": info["scope"], "coverage": info["coverage"],
+                          "notice": ANCHORED_NOTICE if info["format"] == V2 else NOTICE}
             return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result}
         except Refusal as exc:
             issue = exc.issue
@@ -648,7 +811,7 @@ def _run(args):
         root = args.verify.resolve()
         if root in args.allowed_signers.resolve().parents:
             raise Refusal("trust_root_inside_report")
-    if (args.anchored or args.legacy_slots) and args.table:
+    if ((args.anchored or args.legacy_slots or args.memo) and args.table) or (args.legacy_slots and args.memo):
         raise Refusal("conflicting_layouts")
     if args.legacy_slots and not (args.template or args.verify):
         raise Refusal("legacy_template_required")
@@ -664,7 +827,14 @@ def _run(args):
             raise Refusal("expected_regular_template")
         with path.open("rb") as source:
             text = source.read(LIMIT + 1).decode("utf-8")
-    info, files = compiler.render(text, signer=args.identity, anchored=not (args.legacy_slots or args.table))
+    narrative = None
+    if args.memo is not None:
+        if not args.memo.is_file():
+            raise Refusal("expected_regular_narrative")
+        with args.memo.open("rb") as source:
+            narrative = source.read(report_memo.LIMIT + 1).decode("utf-8")
+    info, files = compiler.render(text, signer=args.identity, anchored=not (args.legacy_slots or args.table),
+                                  narrative=narrative)
     if args.expect is not None and args.expect != info["report_id"]:
         raise Refusal("unexpected_report_id")
     if args.key:
@@ -677,7 +847,9 @@ def _run(args):
             files["proof.sig"] = stream.read(65537)
         claim_signing.verify("report", files["proof.json"], args.identity, args.allowed_signers, files["proof.sig"])
     claims.publish(files, args.out, args.verify)
-    print(json.dumps({"report_id": info["report_id"], "slots": len(info["bindings"]), "scope": info["scope"],
+    print(json.dumps({**{k: info[k] for k in ("profile", "verified_evidence_sha256", "narrative_sha256",
+                                            "narrative_verified") if k in info},
+                      "report_id": info["report_id"], "slots": len(info["bindings"]), "scope": info["scope"],
                       "signature": "verified" if args.allowed_signers else "created" if args.key else "unsigned"}))
     return 0
 
@@ -692,6 +864,7 @@ def command(argv):
     parser.add_argument("--citations", type=Path, help="trusted local directory of VCV-accession.version.xml.gz files")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--anchored", action="store_true", help="require complete typed evidence (default)")
+    parser.add_argument("--memo", type=Path, help="bind separate, explicitly unverified UTF-8 research notes to a strict report")
     mode.add_argument("--legacy-slots", action="store_true",
                       help="opt into local v1 templates. Only inserted fields are checked. Prose and omissions are not.")
     layout = parser.add_mutually_exclusive_group()

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "Please cite Biomount if you use it in your research. Include the exact software version and cite each underlying data source separately."
+type: software
+title: Biomount
+authors:
+  - name: Biomount contributors
+repository-code: "https://github.com/HERRY423/Biomount"
+url: "https://github.com/HERRY423/Biomount/releases/tag/v0.3.0"
+version: "0.3.0"
+date-released: 2026-12-15
+license: Apache-2.0
+keywords:
+  - bioinformatics
+  - ClinVar
+  - VCF
+  - MCP
+  - reproducibility
+  - genomics

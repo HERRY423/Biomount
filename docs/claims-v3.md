@@ -1,19 +1,19 @@
-# 用同一张图复核多条研究条件
+# Review multiple claims with one evidence graph
 
-[示例规则](../examples/pillars/rules.json)围绕一条历史记录提出四个问题。两版 ClinVar 分类均为 VUS，审核星级由 1 变成 2。
+The [example rules](../examples/pillars/rules.json) ask four questions about the same historical ClinVar record. Both revisions reported a variant of uncertain significance (VUS). The review rating rose from one star to two.
 
-| 条件 | 基线 | 当前 | 复核状态 |
+| Condition | Baseline | Current | Review status |
 | --- | --- | --- | --- |
-| 星级小于 2 且分类为 VUS | 真 | 假 | `now_false` |
-| 分类仍为 VUS | 真 | 真 | `still_holds` |
-| 星级不小于 2 | 假 | 真 | `baseline_false` |
-| 分类为 VUS 或有 PP3 证据 | 真 | 真 | `undetermined`，PP3 仍缺失 |
+| Fewer than two stars and a VUS classification | True | False | `now_false` |
+| A VUS classification | True | True | `still_holds` |
+| At least two stars | False | True | `baseline_false` |
+| A VUS classification or PP3 evidence | True | True | `undetermined` because PP3 evidence is missing |
 
-第四行解释了为何输出分两层。强 Kleene 逻辑允许一条真分支确定析取为真，也允许一条假分支确定合取为假。任何可达前提缺证，整条断言仍不能通过完整性检查。未知取反仍为未知。缺失、未检验、不可比均不补零。
+The last row shows why each claim has both a **logical value** and a **review status**. Under strong Kleene logic, one true branch makes an `any` expression true and one false branch makes an `all` expression false. Negating an unknown value leaves it unknown. The evidence check still covers every reachable premise. A gap anywhere yields `undetermined`, even when another branch decides the logical value. Missing, untested and incomparable observations remain unknown.
 
-## 复跑、迁移与反例
+## Replay the example and migrate existing rules
 
-在仓库根目录使用安装了当前代码的 Python，或用 `python -m biomount.brief_cli` 代替 `bm`。下面为 Bash 示例。
+Run these Bash commands from the repository root with the current checkout installed. You can also replace `bm` with `python -m biomount.brief_cli`. The migration step converts the historical panel's v2 rules. The remaining commands use the four example claims above.
 
 ~~~bash
 work=$(mktemp -d)
@@ -25,25 +25,54 @@ bm claim "${pair[@]}" --rules examples/pillars/rules.json --verify "$work/result
 bm report build "$work/result" --out "$work/graph.html" "${pair[@]}" --rules examples/pillars/rules.json
 ~~~
 
-正式复核还应从可信记录取得 `evaluation_id` 并传入 `--expect`。既有对照工作区可用 `--workspace DIR` 代替快照对。每次重算比较全部文件。输入摘要、软件版本或文件集合变化均会阻止通过验证。默认成功返回 0，`--fail-on any` 遇到除 `still_holds` 外任一结果返回 1，验证错误返回 2。
+Open `$work/graph.html` locally to inspect the evidence. For a formal review, obtain the `evaluation_id` from a trusted independent record and pass it to `--expect` when verifying. An existing comparison workspace can supply both snapshots via `--workspace DIR`. Verification recomputes every file and compares its bytes. A change to the input digests, the evaluation code covered by the software digest or the set of files will prevent verification.
 
-`bm claim` 识别 v2 与 v3，`bm claim v3` 只接受 v3。迁移器为相同谓词生成共享节点，合并合取中的重复前提。旧平台的 v2 评估格式、已有工作流和已登记订阅不自动升级。保留旧规则、原版本实现和原始回执，用于回放历史证据。
+A successful run exits with code 0 by default. With `--fail-on any`, any status other than `still_holds` yields code 1. Verification errors yield code 2.
 
-## 规则语法
+`bm claim` evaluates both v2 and v3 rules. The evaluation mode of `bm claim v3` requires a v3 graph. The migrator shares identical predicates across claims and removes duplicate premises within a conjunction. Existing v2 evaluations, workflows and registered subscriptions keep their original format. Retain the old rules, implementation and receipts to replay historical evidence.
 
-根对象固定为 `{"format":"biomount.claim.v3","nodes":{…},"claims":[{"id":"review","root":"gate"}]}`。节点可以是一个完整的观察谓词，或 `{"all":["a","b"]}`、`{"any":["a","b"]}`、`{"not":"a"}`。标识符以字母或数字开头，长度至多 96。引用必须存在，拒绝环、不可达节点、重复键、空分支及额外字段。单文件最多 4 MiB、4,096 个节点、4,096 条结论、16,384 条边、64 层、展开后 250,000 个根与叶的关联。没有可执行表达式。
+## Graph syntax
 
-每个共享叶在图内只求值一次，两侧都从快照测量。节点顺序由根和子引用的声明顺序确定。`proof_tree` 保留共享图，`witness` 给出各侧足以解释结果的分支。若有多个充分分支，采用声明顺序中的第一个，未做全局最小化。`unresolved` 独立列出所有缺口。每个完整根会引用全部叶，包括未用于简短解释的分支。没有完整证据的根不会进入任何一侧的引用集合。
+The top-level object has the form `{"format":"biomount.claim.v3","nodes":{…},"claims":[{"id":"review","root":"gate"}]}`. A node contains either a complete observation predicate or one operator such as `{"all":["a","b"]}`, `{"any":["a","b"]}` or `{"not":"a"}`. The graph contains no executable expressions.
 
-### 可用字段
+- Identifiers start with an ASCII letter or digit and can contain letters, digits, underscores, periods and hyphens. The maximum length is 96 characters.
+- Every reference must resolve. The evaluator rejects cycles, unreachable nodes, duplicate keys, repeated children, empty branches and extra fields.
+- A file can contain up to 4 MiB, 4,096 nodes, 4,096 claims, 16,384 edges and 64 levels. Expanding the claims can produce at most 250,000 root-to-leaf associations, counting each distinct leaf once per claim.
 
-- 沿用 [v2](claims.md) 的 ClinVar、分层 AF、RNA 差异和受限模板。未校准的 PP3、无病例对照的 PS4 及原 `gnomad.popmax` 保持未决。
-- `gnomad.an` 和 `gnomad.ac` 支持非负整数比较，额外保留 AF 和频率上下文回执。`gnomad.faf95_popmax` 只读 exome 或 genome 的原始 FAF95 列。缺少数值、亚群名称不同、过滤信息缺失或未通过过滤时未决。不能用总 AF 推算 FAF95。
-- `constraint.LOEUF`、`constraint.pLI`、`constraint.mis_z` 按原始字段比较。`gene.symbol`、`mane.select`、`vep.consequence` 使用文本等值或不等值，MANE 要求唯一 Select 行并比较带版本的 Ensembl 转录本。`vep.sift`、`vep.polyphen`、`vep.hgvsc`、`vep.hgvsp`、`vep.transcript_version` 额外要求 `transcript` 指定稳定 ENST。仅使用两侧比较恰好能定位的字段，缺少比较项时未决。
-- `literature.retraction` 需要十进制字符串 `pmid`、布尔目标、`paper/…/record.json` 或 `literature/…/network.json`。核实的是存档时的撤稿标记，不能据此推断论文支持某结论。
-- 九张表共用工作流的 `record, field, row, predicate`。按生物学键核对，检查行唯一性、完整检验族、适用的 BH 调整和上下文。差异表、GSEA、富集、敏感性、交互、交互 GSEA 以及空间表达、分区表达、配准使用各自的键。对不具备可比上下文的表保持未决。表结构或数学验算损坏会中止本次求值。
+The evaluator visits roots and children in declaration order. It evaluates each shared leaf once, measuring the field in both snapshots. Three parts of `claims.json` let you trace the result.
 
-以下为三个独立叶节点示范，复用时要提供相应实验、引擎和样本层。不得把置换检验的 `delta_log2_cpm` 表述为 DESeq2 的 `log2fc`。
+| Field | What to inspect |
+| --- | --- |
+| `proof_tree` | The shared graph, including the value of each node on both sides. |
+| `witness` | The leaves that explain each side's result. If several branches suffice, the evaluator takes the first in declaration order. It does not search for the smallest possible explanation. |
+| `unresolved` | Every evidence gap under the claim's root, including gaps outside the witness. |
+
+A complete claim cites all its leaves, including branches omitted from the short explanation. An incomplete claim receives no citations on either side.
+
+### Available fields
+
+- **Existing predicates.** The graph accepts the ClinVar, stratified allele frequency (AF), RNA differential expression and restricted template predicates from [v2 rules (Chinese)](claims.md). PP3 without calibrated predictions, PS4 without case-control evidence and the original `gnomad.popmax` remain unresolved.
+- **Allele counts and frequencies.** `gnomad.an` and `gnomad.ac` accept nonnegative integer thresholds and retain receipts for AF and its frequency context. `gnomad.faf95_popmax` reads the reported exome or genome FAF95. A missing value or population name, different populations across snapshots, or absent or failed filter checks leave the predicate unresolved. Overall AF cannot establish FAF95.
+- **Gene constraints.** `constraint.LOEUF`, `constraint.pLI` and `constraint.mis_z` compare the archived values.
+- **Gene and transcript annotations.** `gene.symbol`, `mane.select` and `vep.consequence` support exact text equality and inequality. MANE requires one Select row and compares the versioned Ensembl transcript. `vep.sift`, `vep.polyphen`, `vep.hgvsc`, `vep.hgvsp` and `vep.transcript_version` also require a stable, unversioned ENST identifier in `transcript`. The comparison must identify the field unambiguously on both sides. Missing matches remain unresolved.
+- **Retractions.** `literature.retraction` requires a decimal string in `pmid`, a Boolean target and a `paper/…/record.json` or `literature/…/network.json` record. It checks the retraction flag at archival time. That flag cannot establish whether the paper supports a claim.
+
+Nine workflow tables share the keys `record`, `field`, `row` and `predicate`. Each row must be unique under its biological key.
+
+| Table | Required row keys |
+| --- | --- |
+| `rna.differential`, `rna.sensitivity` | `cell_type`, `feature_id` |
+| `rna.gsea` | `cell_type`, `pathway` |
+| `rna.enrichment` | `cell_type`, `pathway`, `direction` |
+| `rna.interactions` | `comparison`, `feature_id` |
+| `rna.interaction_gsea` | `comparison`, `pathway` |
+| `spatial.expression` | `feature_id` |
+| `spatial.regional_expression` | `region_id`, `feature_id` |
+| `spatial.registration` | `barcode` |
+
+The evaluator checks the full family of tests, the Benjamini–Hochberg adjustment where applicable and the analysis context. Incomparable contexts leave the predicate unresolved. Invalid table structure or failed arithmetic checks stop the evaluation.
+
+The following JSON shows three independent leaves. Supply the matching study, analysis engine and stratum when reusing them. Keep the permutation statistic `delta_log2_cpm` distinct from the DESeq2 estimate `log2fc`.
 
 ~~~json
 {
@@ -53,11 +82,15 @@ bm report build "$work/result" --out "$work/graph.html" "${pair[@]}" --rules exa
 }
 ~~~
 
-## 与现有证据衔接
+## Connect the graph to existing evidence
 
-公开快照中的方向性项目断言沿同一个漂移项进入 `project_effects`。例如星级上升会削弱“支持低星”的方向性判断，但仍可能满足“小于 3 星”。记录方向与重算阈值各自保留，不根据方向猜测阈值。工作流可通过 `baseline.reads.json` 复用已完整引用的单字段断言。多字段时应明确选择依赖，不能把整图当成一个字段。
+For public snapshots, `project_effects` links directional project claims to the same drift item. A rise in review stars can weaken a claim favoring a low rating while still satisfying a threshold of fewer than three stars. The graph records the direction of change and evaluates the threshold separately.
 
-`claims.json` 绑定两侧快照、漂移和软件摘要，另绑定两份回执和 [依赖清单](claim-index.md)。私有图将根与节点改为序号，移除选择器细节和实际数值，依赖键为 `sha256:` 加记录路径 UTF-8 字节的 SHA-256。摘要和布尔结果仍可能泄露研究范围，请只在授权环境中保存。浏览器仅接受公开图。机器确认包括能被证据反驳的条件，`human_endorsed` 始终为假。
+Workflows can reuse a fully cited single-field claim through `baseline.reads.json`. For a claim spanning multiple fields, select the dependency explicitly. A whole graph cannot stand in for one field.
+
+`claims.json` binds the two snapshots, drift ID, rules and software digests, the two read sets and the [dependency manifest](claim-index.md). Private graphs replace claim and node names with ordinals, omit detailed selectors and actual values, and use `sha256:` followed by the SHA-256 digest of the UTF-8 record path for each dependency key. Digests and Boolean results may still reveal the scope of a study. Keep them in an authorized environment. The browser accepts only public graphs.
+
+A claim can be `machine_grounded` even when the evidence disproves it. `human_endorsed` is always false.
 
 ## Supported consumers
 

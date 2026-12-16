@@ -426,7 +426,7 @@ def plan(workspace, spec, reads=None):
     value = {"format": PLAN, "workspace_id": workspace.id, "drift_id": workspace.manifest["drift_id"],
              "contains_sample_data": comparison.report["contains_sample_data"],
              "rules": comparison.report["rules"], "dependencies_sha256": digest(json_bytes(spec)),
-             "planner_sha256": execution.implementation().software_sha256,
+             "planner_sha256": execution.watch_kernel().rules_sha256,
              "citations_sha256": digest(json_bytes(citations)) if citations else None, "steps": steps,
              "execution_groups": execution_groups(steps)}
     return {**value, "plan_id": digest(json_bytes(value))}
@@ -476,7 +476,7 @@ def expected_results(workspace, value, targets):
     if (value.get("format") != PLAN or value.get("workspace_id") != workspace.id
             or value.get("contains_sample_data") is not workspace.manifest["contains_sample_data"]
             or value.get("drift_id") != workspace.manifest["drift_id"]
-            or value.get("planner_sha256") != execution.implementation().software_sha256
+            or value.get("planner_sha256") != execution.watch_kernel().rules_sha256
             or digest(json_bytes({k: v for k, v in value.items() if k != "plan_id"})) != ident):
         raise ValueError("plan does not match this workspace or implementation")
     steps, required = value["steps"], set()

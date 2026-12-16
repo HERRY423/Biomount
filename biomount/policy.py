@@ -131,6 +131,10 @@ def permits(req):
             or req.input_class not in CLASSES):
         return False
     row = rules().get(req.source.casefold())
+    if req.source.casefold() == "biomount observatory":
+        # Also applies at every redirect before the next HTTP request.
+        if not row or parts.scheme != "https" or parts.netloc != parts.hostname or parts.fragment:
+            return False
     if policy.mode == "open":
         if not row:
             return True  # Open mounts also support extension and bulk-download adapters.

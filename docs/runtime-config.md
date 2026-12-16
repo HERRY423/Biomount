@@ -21,6 +21,10 @@ with TemporaryDirectory() as folder:
         print(result["structuredContent"]["symbol"])
 ~~~
 
+## Import scope
+
+Use the documented `biomount` imports in the example. The `bm` CLI keeps experiments under `bm exp`, but the Python package still includes the `experimental` directory on its module search path for compatibility with older imports. A caller can import these modules directly. The demo does not load them. Deployment policies that forbid experimental code must account for the files shipped in the wheel.
+
 ## Settings and policy
 
 - Imports defer reading the configuration environment, gene panel and HTTP worker settings. The first unscoped access to `CONFIG` loads the process default once. `RuntimeConfig.from_env()` reads a fresh snapshot each time. Pass a mapping to replace the environment as the source of settings, for example `RuntimeConfig.from_env({"BIOMOUNT_MODE": "offline"})`.

@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::cache::{Cache, FetchTime};
@@ -120,7 +121,7 @@ pub struct PreparedRead {
 
 impl PreparedRead {
     pub fn paged(&self) -> bool {
-        self.file.paged
+        self.file.paged.is_some()
     }
 }
 
@@ -152,7 +153,7 @@ pub struct ToolOutput {
 }
 
 struct OpenFile {
-    paged: bool,
+    paged: Option<usize>,
     ino: u64,
     bytes: Arc<[u8]>,
     modified: SystemTime,
@@ -247,6 +248,18 @@ impl Handles {
 struct Backend {
     client: mcp::Client,
     cache: Cache,
+    peer_domain: Option<String>,
+}
+
+impl Backend {
+    // Keep core URIs compatible with the snapshot reader. A peer advertising
+    // the same URI or tool name must not generate a core observation.
+    fn observed_key<'a>(&self, name: &'a str) -> Cow<'a, str> {
+        match &self.peer_domain {
+            None => Cow::Borrowed(name),
+            Some(domain) => Cow::Owned(format!("\0peer\0{domain}\0{name}")),
+        }
+    }
 }
 
 /// A frozen MCP namespace with live clients, cached resource reads and open handles.
@@ -255,8 +268,10 @@ pub struct Vfs {
     dynamic: dynamic::Dynamic,
     observer: Option<observed::Observed>,
     reports: Arc<Semaphore>,
-    paged: Option<paged::Paged>,
+    paged: Vec<(String, paged::Paged)>,
     backends: Vec<Backend>,
+    core: Option<usize>,
+    named: bool,
     handles: Mutex<Handles>,
     attr_budget: usize,
     open_budget: Option<OpenBudget>,
@@ -299,10 +314,23 @@ impl Vfs {
             Some(v) if v == "1" => Some(observed::Observed::default()),
             _ => anyhow::bail!("MCPFS_OBSERVE must be 0 or 1"),
         };
+        let core = Server::core_index(&servers);
+        let templates = dynamic::Dynamic::select(core)?;
+        let named = servers.first().is_some_and(|s| s.name().is_some());
+        let domains = servers
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                s.name()
+                    .filter(|_| core != Some(i))
+                    .map(|name| format!("{:x}", Sha256::digest(name)))
+            })
+            .collect::<Vec<_>>();
         // Consume the local broker before any stdio process is spawned.
         let paged = paged::Paged::connect()?;
         let node_limit = catalog.nodes;
-        let extra = 3 * usize::from(observer.is_some()) + 2 * usize::from(paged.is_some());
+        let extra =
+            3 * usize::from(observer.is_some()) + paged.len() + usize::from(!paged.is_empty());
         catalog.nodes = catalog
             .nodes
             .checked_sub(extra)
@@ -311,9 +339,11 @@ impl Vfs {
         let backends: Vec<_> = sessions
             .0
             .iter()
-            .map(|service| Backend {
+            .zip(domains)
+            .map(|(service, peer_domain)| Backend {
                 client: service.peer().clone(),
                 cache: service.service().clone(),
+                peer_domain,
             })
             .collect();
         let setup = async {
@@ -334,36 +364,36 @@ impl Vfs {
                     ],
                 )?;
             }
-            if let Some(p) = &paged {
-                let attrs = [
-                    (MIME, "application/vnd.apache.parquet"),
-                    (SHA256, p.sha256.as_str()),
-                    ("user.bio.privacy_class", "private"),
-                    ("user.bio.projection_id", &p.projection_id),
+            if !paged.is_empty() {
+                let files = paged.iter().enumerate().map(|(index, (name, p))| {
+                    let attrs = [
+                        (MIME, p.mime()),
+                        (SHA256, p.sha256.as_str()),
+                        ("user.bio.privacy_class", "private"),
+                        ("user.bio.projection_id", &p.projection_id),
+                        (
+                            "user.bio.io_mode",
+                            if p.immutable { "fs-verity" } else { "direct" },
+                        ),
+                        ("user.bio.merkle_root", &p.merkle_root),
+                        ("user.bio.release", &p.release),
+                        ("user.bio.assembly", &p.assembly),
+                    ]
+                    .into_iter()
+                    .map(|(key, v)| (key, v.as_bytes().to_vec()))
+                    .collect();
                     (
-                        "user.bio.io_mode",
-                        if p.immutable { "fs-verity" } else { "direct" },
-                    ),
-                    ("user.bio.merkle_root", &p.merkle_root),
-                    ("user.bio.release", &p.release),
-                    ("user.bio.assembly", &p.assembly),
-                ]
-                .into_iter()
-                .map(|(key, v)| (key, v.as_bytes().to_vec()))
-                .collect();
-                tree.add_local(
-                    "local",
-                    [(
-                        "records.parquet",
+                        name.as_str(),
                         Entry {
-                            kind: Kind::Paged,
+                            kind: Kind::Paged(index),
                             attrs,
                             size: p.len(),
                         },
-                    )],
-                )?;
+                    )
+                });
+                tree.add_local("local", files)?;
             }
-            dynamic::Dynamic::connect(&tree, &backends, node_limit).await
+            dynamic::Dynamic::connect(&tree, &backends, templates, node_limit).await
         }
         .await;
         let dynamic = match setup {
@@ -380,6 +410,8 @@ impl Vfs {
             reports: Arc::new(Semaphore::new(8)),
             paged,
             backends,
+            core,
+            named,
             handles: Mutex::default(),
             attr_budget: catalog.bytes,
             open_budget,
@@ -441,7 +473,7 @@ impl Vfs {
             Kind::Directory => (0o500, 0, self.mounted),
             Kind::Tool(tool) => (0o500, tool.script.len() as u64, self.mounted),
             Kind::Search(script) => (0o500, script.len() as u64, self.mounted),
-            Kind::Paged => (0o400, node.entry.size, self.mounted),
+            Kind::Paged(_) => (0o400, node.entry.size, self.mounted),
             Kind::Readset(stream) => {
                 let pinned = fh.and_then(|id| {
                     self.handles
@@ -616,7 +648,7 @@ impl Vfs {
             Kind::Tool(tool) => (tool.script.clone(), None),
             Kind::Search(script) => (script.clone(), None),
             Kind::Readset(stream) => (self.observer.as_ref().unwrap().export(*stream), None),
-            Kind::Paged => (Arc::from([]), None),
+            Kind::Paged(_) => (Arc::from([]), None),
             Kind::Resource(resource) => {
                 let data = self.fetch(ino, &node, resource).await?;
                 (
@@ -650,19 +682,18 @@ impl Vfs {
             })
             .transpose()?;
         let fh = self.next.fetch_add(1, Ordering::Relaxed);
-        let paged = matches!(node.entry.kind, Kind::Paged);
+        let paged = match node.entry.kind {
+            Kind::Paged(index) => Some(index),
+            _ => None,
+        };
         let immutable = matches!(node.entry.kind, Kind::Search(_) | Kind::Tool(_))
-            || (paged && self.paged.as_ref().is_some_and(|p| p.immutable));
+            || paged.is_some_and(|i| self.paged[i].1.immutable);
         let mut handles = self.handles.lock().unwrap();
         if self.dynamic.retired(ino) {
             return Err(FsError::NotFound);
         }
-        if paged && let Some(log) = &self.observer {
-            log.paged(
-                fh,
-                &self.paged.as_ref().unwrap().projection_id,
-                node.entry.size,
-            );
+        if let (Some(i), Some(log)) = (paged, &self.observer) {
+            log.paged(fh, &self.paged[i].1.projection_id, node.entry.size);
         }
         let modified = if let Some((mime, digest, fetched, bio, uri)) = metadata {
             let time = handles.observe(
@@ -678,7 +709,8 @@ impl Vfs {
                 self.attr_budget,
             )?;
             if let Some(log) = &self.observer {
-                log.open(fh, uri, &digest, bytes.len() as u64);
+                let key = self.backends[node.server].observed_key(uri);
+                log.open(fh, &key, &digest, bytes.len() as u64);
             }
             time
         } else {
@@ -734,8 +766,8 @@ impl Vfs {
             offset,
             size,
         } = read;
-        if file.paged {
-            let page = self.paged.as_ref().unwrap().read(offset, size)?;
+        if let Some(i) = file.paged {
+            let page = self.paged[i].1.read(offset, size)?;
             if let Some(log) = &self.observer {
                 log.read(fh, offset, page.len());
             }
@@ -828,6 +860,25 @@ impl Vfs {
         Ok(names)
     }
 
+    pub fn named_mount(&self) -> bool {
+        self.named
+    }
+
+    /// Bypass the merged namespace even for unambiguous peer tools.
+    pub fn control_tool(&self, name: &str) -> Option<u64> {
+        let core = self.core?;
+        let root = self.tree.node(ROOT)?;
+        let server = if self.named {
+            self.tree.node(root.child("core")?)?
+        } else {
+            root
+        };
+        let tools = self.tree.node(server.child("tools")?)?;
+        let ino = tools.child(name)?;
+        let node = self.tree.node(ino)?;
+        (node.server == core && matches!(node.entry.kind, Kind::Tool(_))).then_some(ino)
+    }
+
     pub fn validate_tool(&self, ino: u64, fh: u64) -> Result<(), FsError> {
         if !matches!(
             self.tree.node(ino).map(|node| &node.entry.kind),
@@ -869,7 +920,7 @@ impl Vfs {
             status: ToolStatus::Error,
         });
         if let Some((log, digest)) = input {
-            log.tool(fh, &tool.name, digest, &output);
+            log.tool(fh, &backend.observed_key(&tool.name), digest, &output);
         }
         Ok(output)
     }
@@ -950,7 +1001,7 @@ pub fn capabilities(binary: &str) {
             "binary": binary, "protocol": 1,
             "upstream": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
             "features": ["catalog_limits", "deadlines", "initialize_first", "read_only_cache",
-                         "observation", "dynamic", "verified_backing", "control", "verified_lru", "fs_verity_cache", "typed_templates", "audit_stream", "control_bearer", "control_backpressure"]
+                         "observation", "dynamic", "verified_backing", "control", "verified_lru", "fs_verity_cache", "typed_templates", "audit_stream", "control_bearer", "control_backpressure", "named_core", "multi_backing"]
         })
     );
 }

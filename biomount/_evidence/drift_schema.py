@@ -67,13 +67,14 @@ def threshold(value):
 
 
 def settings(spec):
+    from .projects import GENE_KEY
     options = {k: spec[k] for k in PROJECT_FIELDS if k in spec}
     for field, labels in (("frequency_thresholds", {"BA1", "BS1", "PM2"}), ("constraint_thresholds", {"LOEUF"})):
         table = options.get(field, {})
         if not isinstance(table, dict):
             raise ValueError(f"{field} must be an object")
         for gene, rules in table.items():
-            if gene != "default" and not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]*", gene):
+            if gene != "default" and not re.fullmatch(GENE_KEY, gene):
                 raise ValueError(f"invalid gene in {field}")
             if not isinstance(rules, dict) or rules.keys() - labels:
                 raise ValueError(f"invalid rules in {field}")

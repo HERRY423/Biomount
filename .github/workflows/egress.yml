@@ -18,7 +18,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/biomount-token-check" --no-audit --ignore-scripts --no-fund js-tiktoken@1.0.21
           BIOMOUNT_MODE=offline python - <<'PY' > "$RUNNER_TEMP/biomount-tools.jsonl"
           import json
+          from types import SimpleNamespace
           from biomount import server
+          from biomount.report import ReportCompiler
           params = {}
           while True:
               page = server.handle("tools/list", params, [None])
@@ -26,6 +28,10 @@ jobs:
               if "nextCursor" not in page:
                   break
               params = {"cursor":page["nextCursor"]}
+          view = SimpleNamespace(report_compiler=ReportCompiler, watch_summary={})
+          page = server.handle("tools/list", {}, [None], snapshot=view)
+          assert len(page["tools"]) == 6 and "nextCursor" not in page
+          print(json.dumps({"jsonrpc":"2.0","id":1,"result":page}, ensure_ascii=False, separators=(",", ":")))
           PY
           cd "$RUNNER_TEMP/biomount-token-check"
           node <<'JS'
@@ -33,10 +39,12 @@ jobs:
           const { getEncoding } = require("js-tiktoken");
           const enc = getEncoding("o200k_base");
           const schemas = fs.readFileSync(process.env.RUNNER_TEMP + "/biomount-tools.jsonl", "utf8").trimEnd();
-          for (const schema of schemas.split("\n")) {
+          const pages = schemas.split("\n");
+          for (const [i, schema] of pages.entries()) {
             const count = enc.encode(schema).length;
-            console.log(Buffer.byteLength(schema) + " discovery bytes, " + count + " tokens");
-            if (Buffer.byteLength(schema) >= 22000 || count >= 5000) process.exit(1);
+            const limit = i === pages.length - 1 ? 2000 : 5000;
+            console.log(Buffer.byteLength(schema) + " discovery bytes, " + count + " tokens, budget " + limit);
+            if (Buffer.byteLength(schema) >= 22000 || count >= limit) process.exit(1);
           }
           JS
       - name: Run all adapters and mount policy tests without a network interface

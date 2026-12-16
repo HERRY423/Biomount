@@ -12,13 +12,14 @@ import sys
 import tempfile
 import time
 
-from . import __version__, action_oci, advisory_store, attest, claim_signing, claims, drift, execution, policy
-from .config import CONFIG
-from .projects import json_bytes
-from .readset import ReadSet
-from .recheck import _atomic, _safe_output
-from .snapshots import Snapshot, digest, safe_path
-from .storage import atomic_json, locked
+from .. import __version__, advisory_store, attest, claim_signing, claims, drift, execution, policy
+from . import action_oci
+from ..config import CONFIG
+from ..projects import json_bytes
+from ..readset import ReadSet
+from ..recheck import _atomic, _safe_output
+from ..snapshots import Snapshot, digest, safe_path
+from ..storage import atomic_json, locked
 
 FORMAT = "biomount.claim-action.v1"
 RECEIPT = "biomount.claim-action-receipt.v1"
@@ -151,7 +152,7 @@ def _check_results(snaps, spec, action, files):
     report = json.loads(raw)
     rows = report["claims"]
     if spec["format"] != claims.FORMAT:
-        from . import claim_v3
+        from .. import claim_v3
         if (report["rules_sha256"] != action["rules"]["sha256"] or report["snapshots"] != action["inputs"]
                 or report["software_sha256"] != action["software_sha256"]
                 or report["semantics"] != execution.CLAIM_SEMANTICS):

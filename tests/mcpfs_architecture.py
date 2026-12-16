@@ -27,7 +27,8 @@ def install(directory):
 def child():
     # Backing metadata and mount instrumentation must stay in the host VFS.
     assert not any(key in os.environ for key in (
-        "MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_OBSERVE", "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"))
+        "MCPFS_BACKING_SOCKET", "MCPFS_BACKING_EXPECT", "MCPFS_BACKING_FILES", "MCPFS_OBSERVE",
+        "MCPFS_DYNAMIC", "MCPFS_CTL_SOCK"))
     from biomount.__main__ import main
     return main(["--mode", "offline", "serve", "--dynamic"])
 

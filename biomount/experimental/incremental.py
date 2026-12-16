@@ -7,10 +7,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import advisory_store, claim_fields, claim_v3, claims, drift, execution, policy
-from .projects import json_bytes
-from .recheck import _atomic, _safe_output
-from .snapshots import Snapshot, digest
+from .. import advisory_store, claim_fields, claim_v3, claims, drift, execution, policy
+from ..projects import json_bytes
+from ..recheck import _atomic, _safe_output
+from ..snapshots import Snapshot, digest
 
 FORMAT = "biomount.incremental.v1"
 CATEGORIES = tuple(sorted({*claims.CLASSES.values(), "conflicting"}))

@@ -87,3 +87,8 @@ clinical annotation unknown even when the allele has a verified VRS identifier.
   to VCF REF/ALT. This is expected.
 * Multi-allelic sites: split them before annotation.
 * PENDING answers are normal for VEP/gnomAD on first query; re-run (`scripts/bioretry`).
+
+For a report-enabled comparison, call `list_claims` and `report_template`
+before `verify_report`. Preserve the selected assembly, frequency stratum
+and transcript labels. Include every declared premise. If evidence is
+missing, preserve the gap and avoid substituting a zero frequency.

@@ -1,10 +1,10 @@
-# 在 mcpfs 中核对实际读取范围
+# Check which bytes mcpfs returned
 
-在 `biomount mount` 加上 `--observe`，或启动仓内 VFS 时设置 `MCPFS_OBSERVE=1`。默认关闭。开启后，挂载根目录的 `.session/readset.json` 展示当前 VFS 实例看到了哪些资源读取与工具调用。它适合查找需要正式登记的证据，不能自动证明某个人读懂了文件、使用了某个字段或认可了结论。
+Pass `--observe` to `biomount mount`, or set `MCPFS_OBSERVE=1` when starting the in-tree VFS directly. Observation is off by default. The mount’s `.session/readset.json` lists resource reads and tool calls seen by that VFS instance. Use it to find evidence worth registering. The journal alone cannot show what anyone understood, whether a field informed a result or who endorsed a conclusion.
 
-## 在单用户 Linux 挂载中试用
+## Try a single-user Linux mount
 
-先用 `scripts/install_mcpfs.sh` 构建仓内运行时。下面的操作需要可用的 FUSE 挂载权限。示例使用公开的说明文档，不需要项目资料。每次开启使用独立目录。
+Build the in-tree runtime with `bash scripts/install_mcpfs.sh`. Run in a fresh Bash session with FUSE mount permissions. The example reads public documentation and needs no project data. Use a separate directory each time.
 
 ~~~bash
 set -eu
@@ -30,37 +30,41 @@ for key in sorted(os.listxattr(doc)):
 PY
 ~~~
 
-同一文件描述符先读前缀再读完，通常先显示 `observed_partial`，随后显示 `byte_complete`。每次重新打开观察文件取得一份新快照。同时最多保留 8 份观察快照，另受适配器的打开数和快照总字节上限约束。打开观察文件本身不产生新的资源观察。内核预读、缓冲和客户端行为会影响 VFS 看到的请求，不宜用 `head` 输出的字符数预测实际覆盖范围。
+Reading a prefix and then the rest on one descriptor will typically show `observed_partial` followed by `byte_complete`. Each journal open returns a fresh snapshot. At most eight can be held simultaneously, subject to the adapter’s open and total byte limits. Reading the journal generates no new resource observation. Kernel read-ahead, buffering and client behavior all affect which requests reach the VFS. The length printed by `head` cannot tell you the coverage.
 
-## 元数据不混入文件正文
+## Inspect metadata separately from file contents
 
-- 小资源打开后，`user.bio.sha256` 对应实际取得的内容字节。上游通过 `_meta.biomount` 提供适用字段时，还可读取 `user.bio.release`、`user.bio.assembly`、`user.bio.vrs_id`、`user.bio.privacy_class`。服务方声明仍需独立核验，隐私标签本身不执行访问控制。
-- `/local/records.parquet` 在挂载根下提供 `user.bio.projection_id` 和 `user.bio.merkle_root`。投影可能包含多个等位基因，整个文件没有单个 `user.bio.vrs_id`。
-- 属性缺失时保留未知。路径上的属性可能随刷新而变，核查某次打开的具体版本时以该句柄的内容摘要为准。
+- After opening a small resource, `user.bio.sha256` covers the bytes actually fetched. If the server supplies them through `_meta.biomount`, additional attributes include `user.bio.release`, `user.bio.assembly`, `user.bio.vrs_id` and `user.bio.privacy_class`. Verify provider statements independently. A privacy label alone cannot enforce access control.
+- `local/records.parquet` under the mount root exposes `user.bio.projection_id` and `user.bio.merkle_root`. Projections can cover multiple alleles and have no single file-wide `user.bio.vrs_id`.
+- Treat missing attributes as unknown. Path attributes may change on refresh. For a particular open, use the content digest associated with that handle.
 
-## 如何阅读记录
+## Read the journal
 
-`biomount.observed.v1` 的范围为 `vfs_calls_only`。每个小资源的 `fh` 标识一次打开，`sha256` 对应该次打开固定的内容，`uri_sha256` 是资源 URI 的 UTF-8 摘要。多次打开各自核算，同一 URI 的两个句柄不能拼成一次完整读取。每段 `ranges` 是左闭右开的字节区间，表示 VFS 成功选出的字节，已合并重叠、相邻及重复读取。
+`biomount.observed.v1` uses scope `vfs_calls_only`. For a small resource, `fh` identifies one open and `sha256` covers the content pinned at that open. The core server’s `uri_sha256` hashes the UTF-8 resource URI. Named peers use `SHA256("\0peer\0" + hex(SHA256(server_name)) + "\0" + identifier)` for URIs and tool names. Each `\0` is a zero byte. The name and identifier use UTF-8 and the hexadecimal digest uses lowercase. A matching name from a peer cannot stand in for core snapshot evidence.
 
-| 记录 | 可得出的结论 |
+Each open has independent coverage. Two handles for the same URI cannot combine into a complete read. Entries in `ranges` are half-open byte intervals selected successfully by the VFS, with overlapping, adjacent and repeated reads merged.
+
+| Observation | Meaning |
 | --- | --- |
-| `open`，`scope=vfs_bytes` | 已打开，尚未计入任何非空返回。空文件和仅在文件末尾读取也保留这个状态 |
-| `observed_partial` | 同一句柄有一部分字节范围未覆盖。重复读同一段不会增加覆盖量 |
-| `byte_complete` | 该句柄的非空返回并集覆盖从 0 到文件长度的全部字节。无法据此确认上层应用收到全部字节、科学家阅读或图表引用 |
-| `coverage_overflow` | 该句柄超过跟踪限额，或出现越界、标识冲突等不一致。后续读取不能恢复为完整 |
+| `open`, `scope=vfs_bytes` | No nonempty read has been recorded. An empty file or a read at EOF stays in this state. |
+| `observed_partial` | Some of the file remains uncovered on this handle. Repeating a range adds no coverage. |
+| `byte_complete` | The union of nonempty returns on this handle covers every byte. This cannot confirm delivery to an application, human review or citation in a figure. |
+| `coverage_overflow` | A tracking limit or inconsistency such as an out-of-bounds range or conflicting identifier prevented reliable tracking. Later reads cannot restore completeness. |
 | `scope=paged_bytes` | Successful VFS byte ranges and a projection ID. This cannot identify a row, record or citation. Legacy `open_only` exports carry no ranges. |
 
-`released` 与覆盖状态分开。释放后保留原有观察，关闭 VFS 时内存中的记录消失。观察范围是整个实例，共享挂载时不可按用户、PID、任务或客户机划分记录。分开研究时请分开进程和挂载。
+`released` is independent of coverage. Closing a handle retains its observations until the VFS shuts down. The journal covers the entire instance. It cannot separate users, PIDs, tasks or guests on a shared mount. Use separate processes and mounts for separate studies.
 
-工具记录在 `tools` 中。通过 `Vfs::invoke` 得到结果后，保存句柄、工具名称摘要、参数摘要、输出摘要及 `json`、`text` 或 `error` 状态。参数摘要对应 Rust 的紧凑 JSON 参数对象，输出摘要对应 VFS 的原始结果字节，文本结果包含 JSON 字符串编码。终端的缩进、解码和换行可能改变最终显示。输入校验前被拒、未返回结果的调用和其他进程绕过该 VFS 的访问不在此范围。
+`tools` stores the handle, tool name digest, argument digest, output digest and `json`, `text` or `error` status for results returned by `Vfs::invoke`. The argument digest covers Rust’s compact JSON object. The output digest covers the raw VFS result bytes, including JSON string encoding for text. Terminal formatting, decoding and line endings may change the display. The journal excludes requests rejected before validation, calls with no returned result and access bypassing this VFS.
 
-## 限额和引用边界
+## Limits, privacy and citation
 
-单个实例最多保存前 8,192 次资源打开和前 4,096 次工具返回。每个小文件句柄最多同时跟踪 32 段互不相邻的区间。超过限额或遇到无法可靠归属的并发读取时，`truncated` 会设为 `true`。另有 `dropped_resources` 和 `dropped_tools` 分别统计未收录的打开和调用结果。即使计数为 0，也要先检查 `truncated`。检查失败时请缩小工作范围并在新实例中重试。
+An instance retains the first 8,192 resource opens and 4,096 tool results. Each handle has 32 reserved disjoint ranges and can borrow from 16,384 shared slots per mount, up to 4,096 ranges per handle. Reads that bridge gaps release surplus slots. Closed handles retain their ranges and slots. Reading one byte in a block counts only that byte.
 
-记录不写入原始 URI、工具名、参数或正文。可枚举的标识、低熵输入、摘要组合与访问大小仍可暴露研究兴趣。仅向同一受信任范围开放，共享给不受信任的使用者时保持关闭。若需留存，请将快照写到挂载点外的受控目录，并核对记录是否发生截断。保存的 JSON 没有签名或防回滚保证。
+Exceeding limits or losing reliable attribution during concurrent reads sets `truncated` to `true`. `dropped_resources` counts omitted opens and `dropped_tools` counts omitted results. Check `truncated` even if both counts are zero. If coverage is incomplete, reduce the scope and repeat in a fresh instance.
 
-正式引用需要在指定的冻结快照上用 [`evidence read` 和 `evidence cite`](evidence-workspace.md#核对原值与登记引用) 选择并绑定相应字段。软件可以重放已登记条件，科学结论仍需独立判断。
+The journal omits raw URIs, tool names, arguments and contents. Guessable identifiers, low-entropy inputs, combinations of digests and access sizes can still reveal research interests. Restrict access to trusted users and disable observation on untrusted shared mounts. To retain a snapshot, save it outside the mount under controlled access and check for truncation. The JSON has no signature or rollback protection.
+
+For a formal citation, [read and bind a field on a frozen snapshot](../README.md#2-bind-a-claim-to-a-delivered-field) with `evidence read` and `evidence cite`. See the [workspace reference (Chinese)](evidence-workspace.md#%E6%A0%B8%E5%AF%B9%E5%8E%9F%E5%80%BC%E4%B8%8E%E7%99%BB%E8%AE%B0%E5%BC%95%E7%94%A8). Software can replay registered conditions. Scientific interpretation still requires independent review.
 
 ## Incremental export
 
