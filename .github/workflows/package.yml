@@ -241,7 +241,9 @@ jobs:
     needs: [build, installed-wheel]
     if: github.event_name == 'workflow_dispatch' && inputs.generate_provenance && github.ref_type == 'tag' && github.ref_protected
     permissions:
-      contents: read
+      # GitHub validates the generator's declared upload job even when disabled.
+      # Only that skipped job requests write access. The signer uses contents: read.
+      contents: write
       actions: read
       id-token: write
     # The upstream verifier authenticates the reusable workflow by its release tag.
