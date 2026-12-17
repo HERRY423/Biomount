@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from contextvars import ContextVar
 import json
 import math
 import operator
@@ -141,6 +142,51 @@ def read_rules(raw):
     return _validated(spec)
 
 
+# Keep the operator's study pins through the CLI's independent evidence readers.
+# A subsequent open must agree with the verified lock before it can emit a result.
+study_pins = ContextVar("study_pins", default=None)
+
+
+def public_snapshot(snapshot, *, legacy=False):
+    # Early public fixtures predate the execution block. Only old replay paths
+    # may use their project settings alone. Export and study locks require both.
+    mode = snapshot.manifest.get("execution", {"mode": "offline"} if legacy else {})
+    project = json.loads(snapshot.read("project.json")[1])
+    return (not snapshot.contains_sample_data and isinstance(mode, dict)
+            and mode.get("mode") in ("open", "offline")
+            and project.get("privacy", "open") in ("open", "offline"))
+
+
+class OversizedRules(ValueError):
+    """The rule file exceeded the shared byte limit before parsing."""
+
+
+def load_rules(path, baseline, *, legacy=False):
+    """Compile text or import JSON to a graph. Preserve flat JSON for historical readers only."""
+    from . import claim_v3
+
+    path = Path(path)
+    with path.open("rb") as stream:
+        raw = stream.read(claim_v3.MAX_BYTES + 1)
+    return decode_source(raw, path.suffix, baseline, legacy=legacy)
+
+
+def decode_source(raw, suffix, baseline, *, legacy=False):
+    from . import claim_v3
+    if len(raw) > claim_v3.MAX_BYTES:
+        raise OversizedRules("oversized rules")
+    pins = study_pins.get()
+    if pins and (suffix != ".claim" or digest(raw) != pins["source_sha256"]):
+        raise ValueError("rule source changed after locking")
+    if suffix == ".claim":
+        from . import claim_dsl
+        return claim_dsl.compile_rules(raw.decode("utf-8-sig"), baseline)
+    spec = read_rules(raw)
+    if not legacy and spec["format"] == FORMAT:
+        return claim_v3._migrate(spec)
+    return spec
+
+
 def predicates(spec):
     """Ordered dependencies for presentation and invalidation only, never for inferring truth."""
     from . import claim_v3
@@ -253,9 +299,7 @@ def receipt_keys(result):
 
 class _Comparison:
     def __init__(self, snaps, report):
-        self.private = report["contains_sample_data"] or any(
-            json.loads(s.read("project.json")[1]).get("privacy") == "private" for s in snaps.values()
-        )
+        self.private = report["contains_sample_data"] or not all(public_snapshot(s, legacy=True) for s in snaps.values())
         self.reads = {side: _Reads(snap, self.private) for side, snap in snaps.items()}
         self.baseline = snaps["baseline"]
         self.records = {}
@@ -456,7 +500,7 @@ def options(parser):
     source.add_argument("--baseline", type=Path, help="verified baseline snapshot")
     source.add_argument("--workspace", type=Path, help="replay a frozen comparison or impact event workspace")
     parser.add_argument("--current", type=Path, help="current snapshot, required with --baseline")
-    parser.add_argument("--rules", type=Path, required=True, help="local biomount.claim.v2 or biomount.claim.v3 JSON")
+    parser.add_argument("--rules", type=Path, required=True, help="UTF-8 .claim source or previously compiled JSON")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--out", type=Path, help="new private directory for proofs and read sets")
     target.add_argument("--verify", type=Path, help="replay and compare all files of a previous evaluation")
@@ -488,16 +532,11 @@ def publish(files, out, verify):
             folder.rename(dest)
 
 
-def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, require_v3=False):
+def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, require_v3=False, graph=True):
     if bool(current) != bool(baseline):
         raise ValueError("use --baseline with --current, or --workspace alone")
     with policy.mount("offline"):
         from . import claim_v3
-        if require_v3 and rules.stat().st_size > claim_v3.MAX_BYTES:
-            raise ValueError("claim graph exceeds 4 MiB")
-        spec = read_rules(rules.read_bytes())
-        if require_v3 and spec["format"] != claim_v3.FORMAT:
-            raise ValueError("expected a claim graph")
         if workspace:
             view = Workspace(workspace)
             report = view.verify(replay=True)
@@ -505,6 +544,9 @@ def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, re
         else:
             snaps = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
             report = drift.compare(**snaps)
+        spec = load_rules(rules, snaps["baseline"].root, legacy=require_v3 or not graph)
+        if require_v3 and spec["format"] != claim_v3.FORMAT:
+            raise ValueError("expected a claim graph")
         result, files = evaluate(snaps, report, spec)
         if expect is not None and result["evaluation_id"] != expect:
             raise ValueError("claim evaluation differs from expected digest")
@@ -514,7 +556,23 @@ def run(*, baseline, current, workspace, rules, out, verify, expect, fail_on, re
     return int(any(counts[k] for k in STATUSES[1:]) if fail_on == "any" else bool(counts.get(fail_on)))
 
 
-def command(argv):
-    parser = argparse.ArgumentParser(prog="biomount audit claims", allow_abbrev=False, description=__doc__)
+def command(argv, *, prog="biomount audit claims"):
+    from .claim_operations import HELP
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Test a rule against frozen evidence and save the proof.
+
+  bm claim --workspace DIR --rules review.claim --out proof
+  bm claim --workspace DIR --rules review.claim --verify proof
+
+Save a line like this in review.claim to check a review threshold.
+  claim below_two: clinvar.review_stars(VCV000598618, gene=BRAF) < 2.""",
+        epilog=HELP,
+    )
+    # The short claim route imports old JSON as a graph. Historical callers
+    # keep the original flat proof layout for pinned replays and registrations.
+    parser.add_argument("--graph", action="store_true", help=argparse.SUPPRESS)
     options(parser)
     return run(**vars(parser.parse_args(argv)))

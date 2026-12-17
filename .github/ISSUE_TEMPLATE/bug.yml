@@ -1,0 +1,27 @@
+name: Reproducible defect
+description: Show a mismatch using public or synthetic evidence.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. For sensitive reports use the [private contact process](https://github.com/HERRY423/Biomount/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Biomount version or commit, OS and Python version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal command and public fixture
+      description: Remove local paths, credentials, identifiers of people and private study data.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+      description: Include the affected field and evidence gap if applicable.
+    validations:
+      required: true

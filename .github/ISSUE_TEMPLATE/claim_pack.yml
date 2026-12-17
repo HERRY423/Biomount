@@ -1,0 +1,31 @@
+name: Claim Pack proposal
+description: Propose one reviewable rule against public historical evidence.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use public material only. Review the [pack contribution guide](https://github.com/HERRY423/Biomount/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: rule
+    attributes:
+      label: Research statement, source field and condition
+    validations:
+      required: true
+  - type: textarea
+    id: history
+    attributes:
+      label: Two public snapshot IDs, provenance and license
+    validations:
+      required: true
+  - type: textarea
+    id: cases
+    attributes:
+      label: Expected decisions, missing evidence and test plan
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: Proposed maintainer with their consent
+    validations:
+      required: true

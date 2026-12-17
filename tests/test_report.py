@@ -151,7 +151,8 @@ def test_workspace_service_is_opt_in_read_only(frozen, tmp_path, monkeypatch):
     assert set(tools) == {"verify_report", "list_claims", "report_template", "evaluate_claims", "draft_claim"}
     with pytest.raises(server.RpcError):
         rpc("tools/call", name="watch_check")
-    assert all(t["annotations"] == {"readOnlyHint": True, "openWorldHint": False} and
+    assert all(t["annotations"] == {"readOnlyHint": True, "openWorldHint": False,
+                                    "destructiveHint": False, "idempotentHint": t["name"] != "draft_claim"} and
                not t["inputSchema"]["additionalProperties"] and t["name"] in greeting["instructions"]
                for t in tools.values())
     tool = tools["verify_report"]
@@ -192,9 +193,18 @@ def test_incomplete_rule_cannot_publish_its_valid_field(frozen, tmp_path):
     path.write_text("claim partial: clinvar.review_stars(VCV000018088, gene=APP) >= 2, "
                     "PP3(record=gene/APP/record.json).")
     engine = report.ReportCompiler(path, baseline=frozen, current=frozen)
+    with pytest.raises(report.Refusal, match="incomplete_citation"):
+        engine.render(engine.anchored_table())
+    with pytest.raises(report.Refusal, match="invalid_anchor"):
+        engine.render("{{bio:partial:1.current}}", anchored=False)
+
+    # Replaying the old slot renderer also requires a complete citation.
+    legacy = tmp_path / "partial.json"
+    legacy.write_text(json.dumps({"format": claims.FORMAT, "claims": [engine.rules["partial"]]}))
+    old = report.ReportCompiler(legacy, baseline=frozen, current=frozen)
     for part in ("1.current", "status"):
         with pytest.raises(report.Refusal, match="incomplete_citation"):
-            engine.render("{{bio:partial:" + part + "}}", anchored=False)
+            old.render("{{bio:partial:" + part + "}}", anchored=False)
 
 
 def test_progress_matches_token_zero_and_stops():

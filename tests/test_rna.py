@@ -89,7 +89,8 @@ def test_contracts_pin_and_project_selection(inputs):
     subset = Project.parse({**PROJECT.spec(), "transcriptomes": ["bulk-demo"]})
     for name, schema in tools.items():
         assert ready[name][0] == ("PARTIAL" if name.startswith("scrna_") else "LOCAL")
-        assert schema["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
+        assert schema["annotations"] == {"readOnlyHint": True, "openWorldHint": False,
+                                         "destructiveHint": False, "idempotentHint": True}
         check = validator(schema["outputSchema"])
         opts = [{"view": "compact"}, {}] + ([{"format": "tsv"}] if name != "rna_qc" else [])
         for kwargs in opts:

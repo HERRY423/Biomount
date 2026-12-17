@@ -1,10 +1,10 @@
 # Write a claim you can replay
 
-`bm claim compile` turns a local UTF-8 text file into [v2 rules (Chinese)](claims.md) or a [v3 claim graph](claims-v3.md). The evaluator compares values from frozen evidence. The language cannot download data, execute arbitrary code, infer a disease or assign a clinical classification.
+Write conditions in a UTF-8 `.claim` file. Give that file to `bm claim` or `bm report verify`. Both compile it into the same [v3 evidence graph](claims-v3.md). The graph binds each condition to the values that decided it in two frozen snapshots.
 
 ## Start with a counterexample
 
-Install the current project and run these Bash commands from the repository root. The example uses archived public revisions and works offline. You can replace `bm` with `python -m biomount.brief_cli`.
+Install the current project and run these Bash commands from the repository root. The example uses archived public revisions and works offline. You can replace `bm` with `python -m biomount`. If you use the 0.3.0 wheel, [compile to JSON first](#existing-json-rules).
 
 ~~~bash
 work=$(mktemp -d)
@@ -15,24 +15,36 @@ claim below_two:
   clinvar.classification(VCV000598618, gene=BRAF) in {Uncertain_significance},
   clinvar.review_stars(VCV000598618, gene=BRAF) < 2.
 RULES
-bm claim compile --input "$work/review.claim" --out "$work/rules.json"
 bm claim --baseline "$work"/case/frozen/[0-9a-f]* \
   --current "$work"/case/drift/snapshots/[0-9a-f]* \
-  --rules "$work/rules.json" --out "$work/proof"
-cat "$work/proof/review.tsv"
+  --rules "$work/review.claim" --out "$work/proof"
+python -m json.tool "$work/proof/claims.json"
 ~~~
 
-Look for `now_false` in `review.tsv`. The classification remains a variant of uncertain significance (`VUS`). The review rating rises from one star to two. The first condition still holds, but the second fails, so their conjunction changes from true to false. This counterexample disproves the stated condition. A higher review rating alone says nothing about a change in disease risk.
+Look for `now_false` in the summary. The classification remains a variant of uncertain significance (`VUS`). The review rating rises from one star to two. The first condition still holds, but the second fails, so their conjunction changes from true to false. Revisit the review threshold wherever the study used it. Interpreting disease risk requires separate evidence.
 
 Open `claims.json` in the proof directory to trace the result.
 
-1. Find the conjunction in `claims[0].proof_tree`. The second child's `result` is `counterexample`.
-2. Follow the RFC 6901 JSON Pointer in its `ref` field, `/claims/0/premises/1`, to the failed premise.
-3. Use `baseline.receipt` and `current.receipt` to find the record, field location and digest of the delivered content in `baseline.reads.json` and `current.reads.json`.
+1. Use `claims[0].root` as a key in `proof_tree`. The conjunction's `logical` values are true at baseline and false at follow-up.
+2. Look up the node named in `claims[0].witness.current[0]`. Its `selector.field` is `clinvar.review_status`. Its `baseline.actual` is 1 and its `current.actual` is 2.
+3. Use the node's `baseline.receipt` and `current.receipt` to find the record, field location and digest of the delivered content in `baseline.reads.json` and `current.reads.json`. The separate `dependencies.json` lists records for every branch, including those outside the witness.
 
 A missing observation, an identity mismatch or an incomparable measurement leaves a node `unresolved`. The claim then receives the status `undetermined` and no complete citation.
 
-You can also use these compiled rules with `bm exp incremental` and `biomount impact register --rules`. Keep the source text, compiled JSON, both snapshots and the proof directory. To replay the result, run `bm claim` with the same inputs, `--verify` and an independently saved evaluation ID passed to `--expect`. The compiler only creates new files. Protect the text and compiled rules because both may contain raw study identifiers even when a later report is redacted.
+To replay the result, repeat the `bm claim` command with `--verify "$work/proof"` in place of `--out "$work/proof"`. Add `--expect` with an independently saved evaluation ID. See [the report walkthrough](quickstart.md#test-two-conditions-on-the-same-record) to share both measurements and their sources with a reviewer.
+
+## Existing JSON rules
+
+For claim evaluation, reports, the SDK and snapshot or project checks, the current checkout accepts rule files up to **4 MiB**. A lowercase `.claim` suffix selects UTF-8 text with or without a byte order mark. All other suffixes select compiled JSON.
+
+The current CLI, Python SDK and MCP verification workspace import [legacy v2 conditions (Chinese)](zh/claims.md) into the same v3 graph used for text. Both routes share repeated conditions, preserve their first occurrence and keep the original claim order. A graph that exceeds the [graph limits](claims-v3.md#graph-syntax) fails validation. Use `compile` for text or `migrate` to save the converted JSON for an older rule file.
+
+~~~bash
+bm claim compile --input "$work/review.claim" --out "$work/rules.json"
+bm claim migrate "$work/case/rules.json" --out "$work/panel.json"
+~~~
+
+For the single rule above, `--rules "$work/rules.json"` yields the same evaluation ID as the source file. The historical panel in `panel.json` contains different conditions. Check any numbered template slots after migration because repeated conditions can share a single slot. Keep the source text, compiled JSON, both snapshots and the proof directory. Protect the text and compiled rules because both may contain study identifiers even when a later report is redacted.
 
 ## Syntax and identifiers
 
@@ -79,11 +91,11 @@ claim alpha_demo:
 
 Each read binds the `differential.tsv` file, selected row and column, and digest of the test family. Use the `selector` in the read set to trace the selection. Evaluation reads archived results without starting R. A missing model estimate stays missing even if a difference in transformed means is available.
 
-For projects containing sample data, the evaluator hashes row keys and hides the original values and labels. After updating the Rust binary, you can compare the [incremental preview (Chinese)](incremental.md) with a full Python evaluation.
+For projects containing sample data, the evaluator hashes row keys and hides the original values and labels. After updating the Rust binary, you can compare the [incremental preview (Chinese)](zh/incremental.md) with a full Python evaluation.
 
 ## v3 graphs and tables
 
-Nested conditions, v3 fields, table columns and `transform=abs` automatically select v3. Flat rules using the original predicates keep the v2 format unless you pass `--v3`. The following example uses the archived public APP data. A strict report requires verifiable evidence for every premise, even when one branch of `any` is already true.
+Simple and nested conditions use one graph. Older scripts may still pass `--v3` to `bm claim compile`. The following example uses the archived public APP data. A strict report requires verifiable evidence for every premise, even when one branch of `any` is already true.
 
 ~~~text
 claim review: any(mane.select(gene=APP) == ENST00000346798.8,

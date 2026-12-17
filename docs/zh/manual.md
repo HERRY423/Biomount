@@ -1,48 +1,58 @@
 # Biomount · 离线核对生物证据与研究结论
 <!-- mcp-name: io.github.HERRY423/biomount -->
 
-[离线入门](#用公共变更公告检查私有研究) · [研究规则复核](../../docs/claims.md) · [从更新追到结论和图表](../../docs/research-updates.md) · [跨机构签名与离线验签](#跨机构签名与离线验签) · [English](../../README.md)
+[离线入门](#用公共变更公告检查私有研究) · [研究规则复核](claims.md) · [从更新追到结论和图表](research-updates.md) · [跨机构签名与离线验签](#跨机构签名与离线验签) · [English](../../README.md)
 
-数据库更新后，团队需要知道**哪些研究条件还成立、哪张表要重算、哪里缺证据**。Biomount 在本地对照两版记录，按事先登记的条件和依赖生成复核清单，供同事离线重放。
+**数据库更新后，论文里哪句话需要改？** Biomount 在本地比较两版记录，列出仍然成立、已失效和缺少证据的条件。同事可以拿着同一份规则和快照，离线复算报告。
 
-在仓库根目录用 Python 3.9 或更高版本运行随包历史演示。无需联网、凭据或挂载。
+### 五分钟核对一条结论
 
-~~~bash
-python -m biomount watch --demo --text
+从当前源码目录安装（`python -m pip install .`），在新建的公开练习目录内锁定两个版本，给引用加上收据，复算并交给同事。已发布的 0.3.0 早于这套命令。
+
+~~~sh
+bm init study
+cd study
+bm lock
+bm cite --locked biomount.lock --key .review-key > draft.txt
+bm verify --grounded --locked biomount.lock --key .review-key draft.txt
+bm claim --locked biomount.lock --out proof
+bm watch --locked biomount.lock
+bm trace --locked biomount.lock
+bm publish --locked biomount.lock --out crate
+bm publish --locked biomount.lock --verify crate
 ~~~
 
-预期看到 **3 个字段匹配、4 个字段未覆盖**。其中一条 ClinVar 记录从一星升到二星，分类未变。另一条记录在公告范围之外。演示材料不代表当前签名公告，不能用于临床判断。
+练习中 `VCV000598618` 的审核星级从 1 升为 2，所以“低于两星”失效，“至少一星”仍成立。把草稿中的星级改为 4 再核对，工具会指出没有匹配的收据。只把两份公开快照、规则、锁文件及 `crate` 交给同事，并通过独立渠道传递摘要。密钥 `.review-key` 由可信主机保管，不能给写作模型或打包分享。这里的发布只写本地文件。缺证据时应报告无法确定，临床使用需另行评估。
 
-返修或交接研究结果时，可以[用同一张表核对两个条件](../../docs/positioning-pilot.md)。先定位受影响的表，再判定哪条条件失效，最后在空登记库中复验。另见[产品定位与现有工具对照](../../docs/blue-ocean.md)。
+### 离线示例
 
-| 目标 | 安装后的入口 |
+在当前源码仓库根目录用 Python 3.9 或更高版本运行历史演示。它使用随包公开记录，无需联网或安装。
+
+~~~bash
+python -m biomount watch --demo --text --html review.html
+~~~
+
+打开 `review.html`，可以看到 **3 个字段匹配、4 个字段未覆盖**。ClinVar 记录 `VCV000598618` 的审核星级从一星升到二星，分类保持不变。原来写的“低于两星”需要更正，“至少一星”依然成立。另一条记录的四个字段超出本次覆盖范围，需要另查原始记录。演示采用未签名的历史数据，临床判断需要独立复核。
+
+| 研究任务 | 安装当前源码后的入口 |
 | --- | --- |
-| 检查已有可信公告与本地 VCF 或文稿 | [`bm watch`](#用公共变更公告检查私有研究) |
-| 复核具体条件、定位第一条反例 | [`bm claim`](../../docs/claims.md) |
-| 核验快照、生成固定对照表或逐字段报告 | [`bm report verify`](../../docs/grounded-reports.md) |
-| 提供只读证据或为指定工作区开放报告工具 | [`bm serve`](../../docs/grounded-reports.md) |
-| 检查 Linux 隔离运行条件与只读快照后端 | [`bm exp sandbox`](../../docs/mcpfs-sandbox.md) |
-| 管理版本、公告、列式查询或可选挂载 | [`bm data` 与 `bm exp`](../../docs/round4-infrastructure.md) |
+| 把本地 VCF 或文稿与可信公告对照 | [`bm watch`](#用公共变更公告检查私有研究) |
+| 写一份 `.claim` 规则，检查两版证据 | [`bm claim` 演练（英文）](../quickstart.md#test-two-conditions-on-the-same-record) |
+| 生成可复算报告、导出单文件审阅页 | [`bm report`（英文）](../report-compiler-v2.md) |
 
-[本轮技术审阅](../../docs/strategy-review.md)记录核查结论、已修复的问题和未通过验证的目标。另见 [Python 配置隔离](../../docs/runtime-config.md)、[按块校验查询](../../docs/columnar.md)、[mcpfs 超时](../../docs/mcpfs-deadlines.md)和[真实数据回测](../../docs/fragility-backtest.md)。
+团队可用 [`bm serve`（英文）](../mcp-agent.md) 接入 MCP 客户端，通过 [`bm data`（英文）](../observatory-publishing.md) 管理证据版本。旧项目可继续使用原有 [JSON 研究规则](claims.md)。其他模块见[可选工具（英文）](../optional-tools.md)，历次技术评审和验证记录已移至[归档目录](../internal/README.md)。
 
 ## 四项产品能力的离线演练
 
-运行 `python examples/pillars/demo.py --work review-run`，打开 `review-run/graph.html` 查看同一条记录为何产生四种复核结果。`fields.html` 可逐项核对 50 对公开历史记录，`watch.html` 显示公告命中与覆盖缺口。[验收与适用范围](../../docs/product-pillars.md)列出了实测结果、合成对照和未验证项目。
+运行 `python examples/pillars/demo.py --work review-run`，打开 `review-run/graph.html` 查看同一条记录为何产生四种复核结果。`fields.html` 可逐项核对 50 对公开历史记录，`watch.html` 显示公告命中与覆盖缺口。[验收与适用范围](../internal/product-pillars.md)列出了实测结果、合成对照和未验证项目。
 
-- [严格报告编译](../../docs/report-compiler-v2.md)与[单文件审阅](../../docs/report-browser.md)
-- [三值断言](../../docs/claims-v3.md)、[持久化索引](../../docs/claim-index.md)与[论文和 Notebook 草稿](../../docs/capture.md)
-- [领域索引](../../docs/domain-evidence.md)与[单细胞、空间数据投影](../../docs/omics.md)
+- [严格报告编译](../report-compiler-v2.md)与[单文件审阅](../report-browser.md)
+- [三值断言](../claims-v3.md)、[持久化索引](../claim-index.md)与[论文和 Notebook 草稿](capture.md)
+- [领域索引](domain-evidence.md)与[单细胞、空间数据投影](omics.md)
 
 ## 进阶用法
 
-[G1–G6 离线演练与验收](../../docs/round4-generations.md)从文本规则开始，复用签名计算、比较历史视图、排列复核顺序，最后核验图表徽章与本地贡献草稿。演练将公开修订、合成对照和待人工确认的结果分开报告。
-
-[G1 独立核对与 G3 真实历史](../../docs/round4-validation.md)记录 100 份精确版本 XML 的程序对照、两组独立盲评材料，以及 143 份月表和 22 份早期 RCV 归档的覆盖范围。
-
-[基础设施使用与验收](../../docs/round4-infrastructure.md)介绍周度观测、签名核验、增量求值、列式查询和多渠道发行。数据管理从 `bm data` 进入，实验功能由 `bm exp` 显式启用。
-
-[mcpfs 五项升级与实测](../../docs/mcpfs-architecture.md)覆盖无挂载常驻工具调用、按需查询、读取范围记录、本机 Parquet 分块核验和 KVM 运行条件。Linux 上可用 `biomount mount ~/bio --dynamic --observe` 离线按标识查找文件。普通读取只供追查，正式引用仍须固定快照并登记字段。
+[mcpfs 五项升级与实测](../mcpfs-architecture.md)覆盖无挂载常驻工具调用、按需查询、读取范围记录、本机 Parquet 分块核验和 KVM 运行条件。Linux 上可用 `biomount mount ~/bio --dynamic --observe` 离线按标识查找文件。普通读取只供追查，正式引用仍须固定快照并登记字段。
 
 需要用现有命令行工具浏览证据时，Biomount 也提供 MCP 服务，可用 [openai/mcpfs](https://github.com/openai/mcpfs) 挂载。
 
@@ -50,7 +60,7 @@ python -m biomount watch --demo --text
 - 精选基因档案变成普通文件，例如 `cat ~/bio/resources/bio/gene/TP53/summary.md`；
 - 分析 SOP 变成经 SHA-256 校验的 skill，例如 `cat ~/bio/skills/variant-annotation/SKILL.md`。
 
-shell、Nextflow/Snakemake、R/Python 脚本、HPC 作业和只有 shell 的 AI agent（如 Codex）都可以直接用同一套命令，不需要再写 API 客户端，也不用管理 token。
+可在 shell、Nextflow、Snakemake、R、Python 或 HPC 作业中复用这些命令。下方列出完整工具目录。
 
 ```text
 ~/bio/
@@ -146,7 +156,7 @@ python -m biomount --mode offline data verify vep
 python -m biomount --mode offline call variant_annotate --variant 11-5227002-T-A
 ~~~
 
-登记时会启动引擎，检查人类组装并记录 cache、FASTA 和索引的 SHA-256 指纹。镜像固定到本地 image ID 或 SIF 摘要，容器以只读方式挂载输入。登记后的 cache 和 FASTA 应按不可变发布物管理。MCP 服务复用同一 worker，超过调用预算时返回 `BIOMOUNT_PENDING`，以相同参数重试即可取得后台结果。一次性 CLI 调用等到本批处理结束。坐标输入、版本化 SPDI 和主染色体基因组 HGVS 单碱基替换可进入 worker。查询超出已登记的 VEP 转录本缓存区间时，保留已经验证的等位基因身份，并返回 `local_miss`。本地 gnomAD 切片能唯一定位的 rsID 也可注释，多义 rsID 会报告 `ambiguous_rsid`。缺少本地映射的 rsID 和转录本 HGVS 在受限模式查找已选快照，缺失时返回 `local_miss`。注释的 `provenance.data_versions.local_vep` 包含引擎、cache、参数、插件和输入指纹。
+登记时会启动引擎，检查人类组装并记录 cache、FASTA 和索引的 SHA-256 指纹。镜像固定到本地 image ID 或 SIF 摘要，容器以只读方式挂载输入。登记后的 cache 和 FASTA 应按不可变发布物管理。MCP 服务复用同一 worker。同步调用若返回 `BIOMOUNT_PENDING`，用相同参数重试可复用后台结果。一次性 CLI 调用等到本批处理结束。坐标输入、版本化 SPDI 和主染色体基因组 HGVS 单碱基替换可进入 worker。查询超出已登记的 VEP 转录本缓存区间时，保留已经验证的等位基因身份，并返回 `local_miss`。本地 gnomAD 切片能唯一定位的 rsID 也可注释，多义 rsID 会报告 `ambiguous_rsid`。缺少本地映射的 rsID 和转录本 HGVS 在受限模式查找已选快照，缺失时返回 `local_miss`。注释的 `provenance.data_versions.local_vep` 包含引擎、cache、参数、插件和输入指纹。
 
 `--runtime auto` 在省略镜像时使用原生 Perl。对本地 OCI 镜像，按 Docker、Podman 的顺序查找已安装的 ID。对本地 `.sif`，查找 Apptainer 或 Singularity，并固定文件的 SHA-256。也可显式指定运行时：
 
@@ -348,7 +358,7 @@ head "$root/review/queue.tsv" | cut -f1-8
 awk -F '\t' 'NR==1 || $2=="lost"' "$root/review/coverage.tsv" | cut -f1-8
 ```
 
-浏览不会自动产生引用。`biomount evidence read` 和 `cite` 可以用 `--workspace "$root" --side baseline --item N` 选取队列中的具体字段，并把读集保存在工作区外。`workflow plan` 按依赖输出 `reuse`、`rerun` 或 `review`。详见[研究者复核指南](../../docs/evidence-workspace.md)。
+浏览不会自动产生引用。`biomount evidence read` 和 `cite` 可以用 `--workspace "$root" --side baseline --item N` 选取队列中的具体字段，并把读集保存在工作区外。`workflow plan` 按依赖输出 `reuse`、`rerun` 或 `review`。详见[研究者复核指南](evidence-workspace.md)。
 
 [空间转录组工具与可运行示例](../../examples/spatial-expression/README.md)支持经典人类 10x Visium。导入位置表与缩放参数，可选区域标注和原始表达计数（Matrix Market 或 10x HDF5）。每个切片目录提供交互地图、逐点质控、基因和区域表达汇总。导入时绑定物理切片、参考包、处理管线和全分辨率像素坐标系。已用公开 HumanPilot 151673 切片复核 4,992 个阵列点和 3,639 个组织内点。Nextflow 与 Snakemake 示例覆盖组织点数变化、点数不变但掩膜成员互换、参考系更换、重新编码和恢复执行。[运行空间组学复核与两个工作流](../../examples/spatial-workflow/README.md)
 
@@ -362,7 +372,7 @@ awk -F '\t' 'NR==1 || $2=="lost"' "$root/review/coverage.tsv" | cut -f1-8
 
 ### 数据库更新影响追踪
 
-[从通路发布追到图 2A](../../docs/research-updates.md) 会离线演练六次切换。先查看 `review/by-claim/` 和 `review/by-output/`，再查具体成员、原始 p 与校正 q 的变化。Reactome、GO 注释和 Ensembl 映射可按发布固定或跟踪。采用候选通路、替换图表和登记新基线分别处理。示例保留旧图、新图、行级证据和工作流回执，可移交到没有原登记库的机器离线核对。
+[从通路发布追到图 2A](research-updates.md) 会离线演练六次切换。先查看 `review/by-claim/` 和 `review/by-output/`，再查具体成员、原始 p 与校正 q 的变化。Reactome、GO 注释和 Ensembl 映射可按发布固定或跟踪。采用候选通路、替换图表和登记新基线分别处理。示例保留旧图、新图、行级证据和工作流回执，可移交到没有原登记库的机器离线核对。
 
 ~~~bash
 work=$(mktemp -d)
@@ -371,7 +381,7 @@ cat "$work/release/handoff/README.md"
 python -m biomount --mode offline impact verify --bundle "$work/release/handoff"
 ~~~
 
-每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](../../docs/impact.md)。
+每次本地登记库的活动版本切换都留下带哈希的事件。用 `biomount impact register` 将项目或已有快照、结论引用和产物依赖绑定到起始版本。之后导入新数据或切换版本时，已登记项目自动生成可挂载的报告。`impact trace` 可以从结论或产物反查证据与步骤。`impact sync` 按顺序补齐尚未处理的版本。请参阅[运行更新、复核和回滚示例](impact.md)。
 
 ### 跨机构签名与离线验签
 
@@ -396,7 +406,7 @@ python examples/public-drift/demo.py --work "$work/case"
 cat "$work/case/recipient/review/README.md"
 ~~~
 
-[公共监测和离线审计指南](../../docs/advisories.md) 介绍每周固定面板、人工审阅与签名、同一 VCV 跨切片核对、草稿及注释 VCF 的标识检查。示例使用历史数据和模拟的私有项目。
+[公共监测和离线审计指南](advisories.md) 介绍每周固定面板、人工审阅与签名、同一 VCV 跨切片核对、草稿及注释 VCF 的标识检查。示例使用历史数据和模拟的私有项目。
 
 ## 从联邦探索到每周离线复查
 
@@ -424,9 +434,11 @@ biomount recheck frozen/$BASELINE --against current --use clinvar=2026-12-02 --u
 biomount recheck --store frozen --against current --out weekly --only-material --fail-on identity,contradicted,coverage_lost
 ~~~
 
-读取 `drift/DRIFT.md` 可查看实质变化，`drift/drift.json` 保留全部结果。项目可声明频率和 LOEUF 阈值、调整规则，并把证据方向关联到明确的结论。使用方法、ClinVar 历史数据导入和退出码见[证据漂移复核](../../docs/recheck.md)。
+读取 `drift/DRIFT.md` 可查看实质变化，`drift/drift.json` 保留全部结果。项目可声明频率和 LOEUF 阈值、调整规则，并把证据方向关联到明确的结论。使用方法、ClinVar 历史数据导入和退出码见[证据漂移复核](recheck.md)。
 
 ## 工具一览
+
+当前源码的 `bm serve` 默认提供 14 个核心工具。需要文献网络、转录组或空间查询时，显式使用 `--full-catalog` 或指定 `--project FILE`。下表覆盖完整目录。
 
 | 工具 | 数据源 | 用途 |
 | --- | --- | --- |
@@ -454,7 +466,7 @@ biomount recheck --store frozen --against current --out weekly --only-material -
 | `rna_differential` | 本地供体比较 | 查 DESeq2、edgeR 或置换结果，可选择逐方法、留一供体、稳健性和交互表 |
 | `pathway_enrichment` | 手工或派生的基因集 | `--method ora` 查看方向性重叠，`gsea` 查看排名富集，`interaction-gsea` 比较条件效应在细胞类型间的差异 |
 
-原生 MCP 的 `tools/list` 需按 `nextCursor` 翻页，选定空间切片或 RNA 研究的项目优先返回表达分析工具。mcpfs 会自动读取两页。冻结快照和双版本工作区继续只提供只读文件。
+原生 MCP 的 `tools/list` 返回 `nextCursor` 时继续翻页。选定空间切片或 RNA 研究的项目优先返回表达分析工具。冻结快照只提供只读资源，配置报告规则的双版本工作区还提供声明复核工具。
 
 查询结果的 `provenance` 记录后端、获取时间、缓存命中和原始响应的 SHA-256。公共标识请求可包含已登记的公开参数。参考区间、个体数据和自由文本请求只记录目标来源和负载 HMAC。列表类工具支持 `--format tsv`。对 TSV 或 FASTA 查询加 `--with_provenance`，可把原样文本和溯源一起导出为 JSON。
 
@@ -531,7 +543,7 @@ ls ~/mcp/wide/tools
 
 受限模式覆盖整个挂载点。项目隐私级别、`sample_derived`、环境和命令行中最严格的模式生效，快照按离线处理。默认拒绝添加未受治理的同伴，包括远程 HTTP 服务。使用 `--govern-peers` 或在本地 stdio 声明中设置 `managed = true` 时，代理要求主机实际支持 `unshare -Urn`，以清理后的环境启动可信本地程序。代理放行协议发现、同伴枚举的固定资源读取和已列出的无参工具。带自由参数的工具、模板 URI 和客户端回调会被拦截。允许与拒绝的请求决定进入同一份 HMAC 台账。网络命名空间隔离 IP，本地程序仍拥有运行账户的文件权限。
 
-若要在受限挂载中查询公开标识，参见[BioMCP 受控查询](../../docs/verified-handoff.md#managed-biomcp)。`--biomcp-public` 仅适用于显式启用治理的 `--with-biomcp` 和允许公开标识的活动项目。可按项目内的已核实基因符号执行 `get`、`search`，按项目内的标准 UniProt 编号执行 `get`。离线模式、样本衍生的基因或蛋白列表、自由文本和任意命令不会获得此权限。
+若要在受限挂载中查询公开标识，参见[BioMCP 受控查询](../verified-handoff.md#managed-biomcp)。`--biomcp-public` 仅适用于显式启用治理的 `--with-biomcp` 和允许公开标识的活动项目。可按项目内的已核实基因符号执行 `get`、`search`，按项目内的标准 UniProt 编号执行 `get`。离线模式、样本衍生的基因或蛋白列表、自由文本和任意命令不会获得此权限。
 
 只有显式指定 `--unsafe-unmanaged-peers` 才允许受限挂载使用未治理的服务。此时同伴调用越过策略和审计，HTTP 同伴可以外发数据。离线模式仍会在主机支持时隔离这些 stdio 进程的 IP 网络，启动诊断显示每个例外的实际状态。
 
@@ -565,9 +577,11 @@ mcpfs-virtiofs --guest-helper /usr/local/bin/mcpfs --uid 1000 --gid 1000 \
 
 ## mcpfs 请求时限与重试
 
-固定版 mcpfs 默认给工具和资源读取各 5 秒。用本仓库脚本重新构建后，可分别设置[空闲期限与总时限](../../docs/mcpfs-deadlines.md)。只有请求令牌匹配的进度消息才会延长空闲期限，响应仍受总时限约束。
+以下说明适用于同步挂载客户端。使用支持异步任务和进度通知的 MCP 客户端时，请参考[协议接入指南（英文）](../mcp-agent.md)。
 
-1. **截止时间**：每次 MCP 调用默认给上游查询 4 秒（`BIOMOUNT_DEADLINE`），给挂载客户端留出返回响应的时间。
+当前源码的挂载命令在未配置两个 MCP 超时时采用 5 秒空闲期限和 30 秒总时限。只有请求令牌匹配的进度通知才会延长空闲期限。直接启动底层驱动时，默认总时限为 5 秒。详见[空闲期限与总时限（英文）](../mcpfs-deadlines.md)。
+
+1. **截止时间**：上游查询预算 `BIOMOUNT_DEADLINE` 默认 4 秒。单服务挂载在上述默认配置下将未指定的上游等待时间调整至 25 秒，给排队和回传留出余量。
 2. **后台补完**：如果上游请求还没结束，工具返回 `BIOMOUNT_PENDING` 和非零退出码，但请求会在后台继续执行，结果写入磁盘缓存（SQLite，默认保存 7 天）。
 3. **重试命中**：用相同参数重试可以复用已经完成的上游查询。多阶段查询可能仍需等待后续请求。`scripts/bioretry` 会自动完成重试，资源文件读取（`cat` 返回 EIO）也适用。
 4. **请求合并**：相同的并发请求只发送一次。同一次调用里的多个上游请求并行发出。
@@ -599,7 +613,7 @@ BIOMOUNT_CLINVAR_INDEX="$PWD/clinvar-counts.sqlite" python -m biomount warm --pr
 | `BIOMOUNT_GENES` / `BIOMOUNT_GENES_FILE` | 40 个基因 | 投影到 `resources/bio/gene/` 下的基因 panel |
 | `BIOMOUNT_DEADLINE` | 4.0 | 上游等待预算（秒），应给挂载客户端留足响应时间 |
 | `MCPFS_REQUEST_IDLE_MS` | 5000 | 补丁版资源和工具 RPC 的空闲期限（毫秒） |
-| `MCPFS_REQUEST_MAX_MS` | 等于空闲期限 | 补丁版响应总时限（毫秒），最大 120000 |
+| `MCPFS_REQUEST_MAX_MS` | 底层驱动默认等于空闲期限，挂载命令见[请求时限](#mcpfs-请求时限与重试) | 响应总时限（毫秒），最大 120000 |
 | `BIOMOUNT_CACHE_DIR` | `~/.cache/biomount` | 缓存目录 |
 | `BIOMOUNT_CACHE_TTL_DAYS` | 7 | 缓存有效期（天） |
 | `NCBI_API_KEY`、`BIOMOUNT_EMAIL` | 空 | 设置 NCBI key 后，限速从 3 次/秒提高到 10 次/秒 |
@@ -625,7 +639,7 @@ scripts/run_probe.sh            # 端到端测试：经过 mcpfs 自身的 VFS c
 
 ## 已知问题和限制
 
-- **mcpfs 的 bug**：如果 server 声明了 Skills 扩展但没有 `directoryRead` 字段，mcpfs 会 panic（`vfs/src/mcp.rs` 中写了 `settings["directoryRead"]`）。biomount 显式返回 `{"directoryRead": false}` 来规避，升级条件与检查方法见 [mcpfs 兼容记录](../../docs/upstream-workarounds.md)。
+- **mcpfs 的 bug**：如果 server 声明了 Skills 扩展但没有 `directoryRead` 字段，mcpfs 会 panic（`vfs/src/mcp.rs` 中写了 `settings["directoryRead"]`）。biomount 显式返回 `{"directoryRead": false}` 来规避，升级条件与检查方法见 [mcpfs 兼容记录](../upstream-workarounds.md)。
 - **变异注释状态**：对 VCF 风格输入，先核对所选参考组装的 REF，再提交给 VEP。`annotation_status` 为 `ref_mismatch` 或 `ref_unavailable` 时只返回状态行，`no_annotation` 表示 VEP 未返回该输入的注释。批量结果保留这些状态行和成功注释。多 ALT 记录按 ALT 分行；同位点证据须有匹配的坐标和 REF/ALT。多 ALT 记录中无法归属的 ClinVar 标签会被省略，互相冲突的频率会标在 `frequency_conflicts` 中。
 - **NCBI 凭据**：API key 和联系邮箱由 HTTP 传输层注入。各上游只公开登记的查询参数。响应回显私有请求值时会停止归档，旧缓存首次打开时会迁移。
 - **其他限制**：

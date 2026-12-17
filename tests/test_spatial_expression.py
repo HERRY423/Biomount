@@ -74,7 +74,8 @@ def test_visium_queries_contracts_and_boundaries(inputs, capsys):
     assert {t["name"] for t in page["tools"] if t["name"].startswith("spatial_")} == {"spatial_" + k for k in params}
     for name, args in params.items():
         schema = server.TOOLS["spatial_" + name].schema()
-        assert schema["annotations"] == {"openWorldHint": False, "readOnlyHint": True}
+        assert schema["annotations"] == {"readOnlyHint": True, "openWorldHint": False,
+                                         "destructiveHint": False, "idempotentHint": True}
         check = validator(schema["outputSchema"])
         for view in ("compact", "full"):
             result = call(name, view=view, with_provenance=True, **args)

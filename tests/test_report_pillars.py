@@ -309,7 +309,11 @@ def test_gene_beyond_sample_panel_requires_an_exact_bound_subject():
 def test_discovery_pages_are_bounded_but_verification_scope_is_fixed(app, tmp_path):
     rule = app.rules[suite.KEY]["all"][0]
     path = tmp_path / "many.json"
-    path.write_bytes(json_bytes({"format": app.spec["format"], "claims": [{"id": "all", "all": [rule] * 50}]}))
+    # Distinct authored nodes preserve all 50 slots even though the selectors match.
+    nodes = {f"term{i}": rule for i in range(50)}
+    nodes["group"] = {"all": list(nodes)}
+    path.write_bytes(json_bytes({"format": app.spec["format"], "nodes": nodes,
+                                 "claims": [{"id": "all", "root": "group"}]}))
     base = app.snapshots["baseline"].root
     engine = report.ReportCompiler(path, baseline=base, current=base)
     first = engine.call({}, name="list_claims")["structuredContent"]

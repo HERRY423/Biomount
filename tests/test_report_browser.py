@@ -227,7 +227,8 @@ def test_complete_report_scope_and_changed_bindings(tmp_path, sample, nested):
     assert build(folder, tmp_path / "auto.html", *args) == 0
     assert build(folder, tmp_path / "offline.html") == 0
     html = (tmp_path / "offline.html").read_text()
-    assert "Complete declared scope" in html and ("Operator · all" in html) == nested
+    assert "Complete declared scope" in html and "Operator · all" in html
+    assert "dependencies.json" in files and "review.tsv" not in files
     for mutate in (lambda x: x["coverage"].clear(), lambda x: x["bindings"].pop(),
                    lambda x: x["bindings"][0].update(rendered="invented"),
                    lambda x: x["bindings"][1]["evidence"]["current"].clear(),

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Biomount">
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="#113f3b"/>
+  <path d="M18 26v-5a14 14 0 0 1 28 0v5" fill="none" stroke="#d7eee6" stroke-width="5"/>
+  <rect x="11" y="25" width="42" height="30" rx="8" fill="#d7eee6"/>
+  <path d="M22 40l7 7 14-15" stroke="#156452" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" fill="none"/>
+</svg>

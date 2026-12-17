@@ -56,7 +56,7 @@ biomount workflow verify-run --workspace "$view" --run "$result/receipt" --progr
 cat "$result/receipt/steps.tsv"
 ~~~
 
-接入 Nextflow 时改用对应的结果目录、引擎与版本，并将 `--program` 指向 `main.nf`。若步骤还生成了图表，在依赖中声明 `outputs`，并显式提供 `--artifacts-root` 和 `--artifact 步骤名=相对文件名`。参见[带新图的回执与移交包](../../docs/research-updates.md#回收产物并离线移交)。每个回执绑定实际计划和父步骤结果，程序摘要与调用者报告的退出状态仍需对照独立运行日志。
+接入 Nextflow 时改用对应的结果目录、引擎与版本，并将 `--program` 指向 `main.nf`。若步骤还生成了图表，在依赖中声明 `outputs`，并显式提供 `--artifacts-root` 和 `--artifact 步骤名=相对文件名`。参见[带新图的回执与移交包](../../docs/zh/research-updates.md#回收产物并离线移交)。每个回执绑定实际计划和父步骤结果，程序摘要与调用者报告的退出状态仍需对照独立运行日志。
 
 ## 导入自己的空间参考
 
@@ -103,7 +103,7 @@ diff "$root/snapshots/baseline/spatial/section-151673/record.json" \
      "$root/snapshots/current/spatial/section-151673/record.json"
 ```
 
-`workspace.json` 绑定两个快照、比较规则对应的漂移 ID 和各视图的摘要。`review/by-entity/index.tsv` 可按物理切片身份查到两版上下文。`review/coverage.tsv` 区分两侧均缺失、新丢失、新增覆盖和其他不可比项。坐标系冲突导致的不可比与缺少原数据分别展示。原来的 `diff/` 索引继续可用。已发布目录保持不可变，下一对快照使用新目录。`workspace verify --expect ID` 可核对预期标识，`--replay` 用本机规则复算。原生 MCP 使用 `biomount serve --workspace review` 和 `bio://workspace/<id>/review/README.md`。详见[研究者复核指南](../../docs/evidence-workspace.md)。
+`workspace.json` 绑定两个快照、比较规则对应的漂移 ID 和各视图的摘要。`review/by-entity/index.tsv` 可按物理切片身份查到两版上下文。`review/coverage.tsv` 区分两侧均缺失、新丢失、新增覆盖和其他不可比项。坐标系冲突导致的不可比与缺少原数据分别展示。原来的 `diff/` 索引继续可用。已发布目录保持不可变，下一对快照使用新目录。`workspace verify --expect ID` 可核对预期标识，`--replay` 用本机规则复算。原生 MCP 使用 `biomount serve --workspace review` 和 `bio://workspace/<id>/review/README.md`。详见[研究者复核指南](../../docs/zh/evidence-workspace.md)。
 
 ```bash
 record=spatial/section-151673/record.json
@@ -118,7 +118,7 @@ biomount evidence verify-reads --snapshot "$BASELINE" --read-set reads.json
 
 ## 接入分析步骤
 
-`dependencies.json` 用 `record`、`entity` 或 `claim` 选择证据，用 `field` 匹配 `diff/drift.json` 中的 `evidence`。可选 `stratum` 用于限制 gnomAD 分层，`material_only: true` 按项目规则筛选数值变化，仍核对频率质控与判定规则。详见[证据选择和频率依赖](../../docs/recheck.md#工作流如何选择证据)。`after` 声明上游步骤，可直接接入现有分析 DAG。规则缺失、身份歧义、区域词表或坐标系不相容时，`review` 会沿下游传播。每次规划都会重放比较并验证基线引用。
+`dependencies.json` 用 `record`、`entity` 或 `claim` 选择证据，用 `field` 匹配 `diff/drift.json` 中的 `evidence`。可选 `stratum` 用于限制 gnomAD 分层，`material_only: true` 按项目规则筛选数值变化，仍核对频率质控与判定规则。详见[证据选择和频率依赖](../../docs/zh/recheck.md#工作流如何选择证据)。`after` 声明上游步骤，可直接接入现有分析 DAG。规则缺失、身份歧义、区域词表或坐标系不相容时，`review` 会沿下游传播。每次规划都会重放比较并验证基线引用。
 
 示例提取当前证据值并保存来源。Snakemake 为受影响的步骤创建独立作业。Nextflow 将互不依赖的组并行提交，在组内按拓扑顺序执行。接入实验室的比对、分割或差异分析时，使用计划中的 `rerun` 步骤选择已有规则或 process，并将对应工作区与计划作为输入。
 

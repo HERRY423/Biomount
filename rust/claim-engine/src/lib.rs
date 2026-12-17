@@ -239,3 +239,54 @@ mod tests {
         assert!(e.agrees_with_full_scan());
     }
 }
+
+/// Scalar kernel for the browser profile. No allocations or host callbacks.
+/// Operations 0..5 compare review stars. 6..8 use 0=false, 1=true, 2=unknown.
+/// Status 9 maps a pair to false/holds/undetermined/baseline_false.
+/// Unknown or invalid inputs never count as a passing comparison.
+#[no_mangle]
+pub extern "C" fn bm_decide(op: u32, a: u32, b: u32) -> u32 {
+    match op {
+        0..=5 if a <= 4 && b <= 4 => {
+            let value = Value::Int(b.into());
+            let test = match op {
+                0 => Test::Equal(value),
+                1 => Test::NotEqual(value),
+                2 => Test::Less(value),
+                3 => Test::AtMost(value),
+                4 => Test::Greater(value),
+                _ => Test::AtLeast(value),
+            };
+            test.matches(Value::Int(a.into())).into()
+        }
+        6..=9 if a <= 2 && b <= 2 => match op {
+            6 if a == 0 || b == 0 => 0,
+            6 if a == 1 && b == 1 => 1,
+            7 if a == 1 || b == 1 => 1,
+            7 if a == 0 && b == 0 => 0,
+            8 if a != 2 => 1 - a,
+            9 if a == 0 && b != 2 => 3,
+            9 if a == 1 => b,
+            _ => 2,
+        },
+        _ => 255,
+    }
+}
+
+#[cfg(test)]
+mod browser {
+    use super::bm_decide;
+
+    #[test]
+    fn comparison_and_missing_evidence() {
+        assert_eq!(bm_decide(2, 1, 2), 1);
+        assert_eq!(bm_decide(2, 2, 2), 0);
+        assert_eq!(bm_decide(6, 0, 2), 0);
+        assert_eq!(bm_decide(7, 1, 2), 1);
+        assert_eq!(bm_decide(8, 2, 0), 2);
+        assert_eq!(bm_decide(9, 0, 2), 2);
+        assert_eq!(bm_decide(9, 1, 0), 0);
+        assert_eq!(bm_decide(9, 0, 1), 3);
+        assert_eq!(bm_decide(0, 5, 5), 255);
+    }
+}

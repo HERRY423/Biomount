@@ -15,7 +15,7 @@ python examples/claim-review/form.py --panel "$panel" --form "$panel/second.tsv"
 
 ## 复核者填写与恢复
 
-组织者可一次生成两份独立 ZIP。顺序按角色、面板 ID 和案例 ID 的 SHA-256 排序。两份材料的题目相同，顺序不同，不包含另一位的表格或机器判定。文件清单另附摘要。复核者先读包内的 `START.md`，再打开 `review.html`，完成后按[严格计分说明](../../docs/review-signing.md)分别签名。
+组织者可一次生成两份独立 ZIP。顺序按角色、面板 ID 和案例 ID 的 SHA-256 排序。两份材料的题目相同，顺序不同，不包含另一位的表格或机器判定。文件清单另附摘要。复核者先读包内的 `START.md`，再打开 `review.html`，完成后按[严格计分说明](../../docs/zh/review-signing.md)分别签名。
 
 ~~~bash
 python examples/claim-review/packets.py --panel "$HISTORICAL/blind" --xml "$HISTORICAL/capture/raw" --out "$work/original"

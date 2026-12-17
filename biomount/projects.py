@@ -102,11 +102,13 @@ class Project:
             if not isinstance(values, list):
                 raise ValueError(f"{kind} must be an array")
             selections.append(tuple(sorted({_identifier(kind, raw, assembly) for raw in values})))
-        from .local.literature import network_name
         literature = spec.get("literature", [])
         if not isinstance(literature, list):
             raise ValueError("literature must be an array of network names")
-        literature = tuple(sorted({network_name(value) for value in literature}))
+        if literature:
+            from .local.literature import network_name
+            literature = sorted({network_name(value) for value in literature})
+        literature = tuple(literature)
         from .local.pubmed import pmid
         papers = spec.get("papers", [])
         if not isinstance(papers, list):
@@ -192,8 +194,8 @@ class Project:
             yield "transcriptome", ident, {base + "record.json": JSON, **{base + p: mime for p, mime in views.items()}}
         for ident in self.papers:
             yield "paper", ident, {f"paper/{ident}/record.json": JSON}
-        from .local.literature import MIME
         for name in self.literature:
+            from .local import LITERATURE_MIME as MIME
             base = f"literature/{name}/"
             yield "literature", name, {base + "network.json": JSON, base + "references.bib": MIME["bibtex"],
                                        base + "references.ris": MIME["ris"]}

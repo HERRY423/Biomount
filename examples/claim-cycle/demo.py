@@ -70,10 +70,17 @@ class Demo:
                              f'{stars["op"]} {stars["value"]}.\n')
         compiled = self.root / "compiled.json"
         self.cli("compile", "--input", source, "--out", compiled)
-        require(read(compiled) == rows, "text rules changed predicate semantics")
+        migrated = root / "migrated.json"
+        self.run("-m", "biomount", "claim", "migrate", root / "rules.json", "--out", migrated)
+        require(read(compiled) == read(migrated), "text rules changed predicate semantics")
         args = ["--baseline", a, "--current", b, "--rules", compiled]
-        assessed = self.cli(*args, "--verify", root / "evaluation", "--expect", summary["evaluation_id"])
-        blind = self.cli("adjudicate", "prepare", *args, "--out", self.root / "blind")
+        assessed = self.cli(*args, "--out", root / "graph")
+        self.cli(*args[:-1], root / "rules.json", "--verify", root / "graph", "--expect", assessed["evaluation_id"])
+        def decisions(folder):
+            return [(r["id"], r["status"]) for r in read(folder / "claims.json")["claims"]]
+        require(decisions(root / "graph") == decisions(root / "evaluation"), "historical decisions changed")
+        # Preserve the original blinded form's flat panel and digest.
+        blind = self.cli("adjudicate", "prepare", *args[:-1], root / "rules.json", "--out", self.root / "blind")
         require(blind["cases"] == 50 and not blind["scored"], "expected an unscored blinded panel")
         # Read provider labels directly from the fixed archive, independently of the proof objects.
         archive = ROOT / "benchmarks/results/recheck-vcv-pairs.json"

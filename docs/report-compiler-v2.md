@@ -1,12 +1,8 @@
 # Complete, replayable evidence reports
 
-The CLI and Python compiler require strict coverage by default. Use the
-strict compiler to publish measured fields from two frozen public
-snapshots. Supply a trusted rule set. An agent cannot choose a subset of it.
-Both flat rules and nested [claim graphs](claims-v3.md) use the existing
-`biomount.report.v2` envelope. The evaluator preserves shared leaves, operator
-order, witnesses and gaps. A false result is reportable. An unresolved premise
-in the declared scope blocks compilation.
+Give a reviewer both measurements for every condition, along with the records used to check them. Start with [two rules in one text file](quickstart.md#test-two-conditions-on-the-same-record) or use an existing rule set. A false condition is useful evidence and appears in the report. When a premise lacks evidence, compilation stops and identifies the gap.
+
+The CLI, Python and MCP use strict coverage by default. Both flat rules and nested [claim graphs](claims-v3.md) use the existing `biomount.report.v2` envelope. The evaluator preserves shared leaves, operator order, witnesses and gaps. The operator chooses the rules for a [verification workspace](mcp-agent.md).
 
 [Paired review results](../benchmarks/results/paired-review.json) separate model
 judgments from compilation. See [the error counts](../benchmarks/README.md#measured-draft-review)
@@ -18,8 +14,8 @@ for false rejections, invented values, polarity errors and omissions.
 work=$(mktemp -d)
 python examples/public-drift/claims.py --work "$work/case"
 inputs=(--baseline "$work"/case/frozen/[0-9a-f]* --current "$work"/case/drift/snapshots/[0-9a-f]* --rules "$work/case/rules.json")
-python -m biomount verify report "${inputs[@]}" --anchored --out "$work/all"
-python -m biomount verify report "${inputs[@]}" --anchored --verify "$work/all"
+python -m biomount report verify "${inputs[@]}" --anchored --out "$work/all"
+python -m biomount report verify "${inputs[@]}" --anchored --verify "$work/all"
 head -n 4 "$work/all/report.txt"
 ~~~
 
@@ -87,9 +83,9 @@ ID with the unsigned strict report.
 
 ~~~bash
 printf '%s\n' 'Figure 1 illustrates the review process. Clinical impact was not assessed.' > "$work/notes.md"
-python -m biomount.brief_cli report verify "${inputs[@]}" --memo "$work/notes.md" --out "$work/memo"
-python -m biomount.brief_cli report verify "${inputs[@]}" --memo "$work/notes.md" --verify "$work/memo"
-python -m biomount.brief_cli report build "$work/memo" "${inputs[@]}" --out "$work/review.html"
+python -m biomount report verify "${inputs[@]}" --memo "$work/notes.md" --out "$work/memo"
+python -m biomount report verify "${inputs[@]}" --memo "$work/notes.md" --verify "$work/memo"
+python -m biomount report build "$work/memo" "${inputs[@]}" --out "$work/review.html"
 ~~~
 
 In Python, pass `narrative=notes` to `ReportCompiler.render` alongside the

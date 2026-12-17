@@ -76,15 +76,29 @@ def migrate(raw):
     """Preserve v2 conjunction semantics and share equivalent typed leaves."""
     if len(raw) > MAX_BYTES:
         raise ValueError("claim rules exceed 4 MiB")
+    return _migrate(claims.parse(raw))
+
+
+def _intern(nodes, node):
+    """Use the same typed keys for migrated JSON and source expressions."""
+    if "field" in node:
+        key = "leaf-" + execution.digest(node)
+    elif "all" in node:
+        key = "all-" + execution.digest(node["all"])
+    else:
+        key = "node-" + execution.digest(node)
+    nodes[key] = node
+    if len(nodes) > MAX_NODES:
+        raise ValueError("excessive graph size")
+    return key
+
+
+def _migrate(spec):
+    """Lower an already validated flat document into the shared graph."""
     nodes, roots = {}, []
-    for claim in claims.parse(raw)["claims"]:
-        children = {}
-        for term in claim["all"]:
-            key = "leaf-" + execution.digest(term)
-            nodes[key] = term
-            children[key] = None
-        root = "all-" + execution.digest(list(children))
-        nodes[root] = {"all": list(children)}
+    for claim in spec["claims"]:
+        children = dict.fromkeys(_intern(nodes, term) for term in claim["all"])
+        root = _intern(nodes, {"all": list(children)})
         roots.append({"id": claim["id"], "root": root})
     return parse(json_bytes({"format": FORMAT, "nodes": nodes, "claims": roots}))
 
@@ -145,6 +159,10 @@ def _receipts(observation):
 
 def evaluate(snaps, report, spec):
     """Evaluate each node once. Emit one shared proof graph and root-specific receipts."""
+    pins = claims.study_pins.get()
+    if pins and (any(snaps[side].id != pins[side] for side in SIDES)
+                 or execution.digest(spec) != pins["graph_sha256"]):
+        raise ValueError("evidence or graph changed after locking")
     plan = _plan(spec)
     comparison = claim_fields.Comparison(snaps, report)
     private = comparison.private
@@ -333,7 +351,7 @@ def verify(doc, files):
 def command(argv):
     if argv[:1] == ["migrate"]:
         from .capture import _publish
-        parser = argparse.ArgumentParser(prog="bm claim v3 migrate", allow_abbrev=False)
+        parser = argparse.ArgumentParser(prog="bm claim migrate", allow_abbrev=False)
         parser.add_argument("source", type=Path)
         parser.add_argument("--out", type=Path, required=True)
         args = parser.parse_args(argv[1:])
@@ -343,6 +361,6 @@ def command(argv):
         print(json.dumps({"format": FORMAT, "rules_sha256": execution.digest(spec)}))
         return 0
     parser = argparse.ArgumentParser(prog="bm claim v3", allow_abbrev=False, description=__doc__,
-                                     epilog="Use bm claim v3 migrate INPUT --out FILE to convert v2 rules.")
+                                     epilog="Use bm claim migrate INPUT --out FILE to convert v2 rules.")
     claims.options(parser)
     return claims.run(**vars(parser.parse_args(argv)), require_v3=True)

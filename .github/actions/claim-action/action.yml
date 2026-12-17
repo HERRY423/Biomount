@@ -1,0 +1,62 @@
+name: Biomount paper claims
+description: Recompute public research claims and render an offline SVG and receipts
+inputs:
+  baseline:
+    description: Frozen baseline directory
+    required: true
+  current:
+    description: Frozen current directory
+    required: true
+  rules:
+    description: Claim source or graph
+    required: true
+  expect:
+    description: Independently pinned evaluation ID
+    required: false
+  template:
+    description: Optional trusted Markdown or Quarto source
+    required: false
+  out:
+    description: New local output directory
+    default: paper-review
+  fail-on:
+    description: Use any, false or none
+    default: any
+outputs:
+  evaluation_id:
+    description: Recomputed evaluation digest
+    value: ${{ steps.check.outputs.evaluation_id }}
+  still_holds:
+    description: Still true
+    value: ${{ steps.check.outputs.still_holds }}
+  now_false:
+    description: Newly false
+    value: ${{ steps.check.outputs.now_false }}
+  undetermined:
+    description: Insufficient evidence
+    value: ${{ steps.check.outputs.undetermined }}
+  baseline_false:
+    description: Failed at baseline
+    value: ${{ steps.check.outputs.baseline_false }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        BASELINE: ${{ inputs.baseline }}
+        CURRENT: ${{ inputs.current }}
+        RULES: ${{ inputs.rules }}
+        EXPECT: ${{ inputs.expect }}
+        TEMPLATE: ${{ inputs.template }}
+        OUT: ${{ inputs.out }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        BIOMOUNT_MODE: offline
+      run: |
+        set -euo pipefail
+        extra=()
+        if [[ -n "$EXPECT" ]]; then extra+=("--expect=$EXPECT"); fi
+        if [[ -n "$TEMPLATE" ]]; then extra+=("--template=$TEMPLATE"); fi
+        python -I -S "$GITHUB_ACTION_PATH/../../../scripts/living_paper.py" --action \
+          "--baseline=$BASELINE" "--current=$CURRENT" "--rules=$RULES" \
+          "--out=$OUT" "--fail-on=$FAIL_ON" "${extra[@]}"

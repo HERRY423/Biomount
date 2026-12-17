@@ -1,0 +1,19 @@
+{
+  "name": "clinvar/review-stars",
+  "version": "1.0.0",
+  "maintainers": ["HERRY423"],
+  "fields": ["clinvar.review_status"],
+  "graph": {
+    "format": "biomount.claim.v3",
+    "nodes": {
+      "low": {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.review_status", "op": "<", "value": 2},
+      "reviewed": {"record": "gene/BRAF/record.json", "variation_id": 598618, "field": "clinvar.review_status", "op": ">=", "value": 1}
+    },
+    "claims": [
+      {"id": "below-two", "root": "low"},
+      {"id": "at-least-one", "root": "reviewed"}
+    ]
+  },
+  "snapshots": ["111d88e3f1c3bd39667d006b95c7d6212f55a1f9e1f5b030212256614d595d93", "241761e64ca58c3bcf1fdc3033cc6298ce8bdd86a7a71dfa6b706105b857807a"],
+  "expected": {"below-two": "now_false", "at-least-one": "still_holds"}
+}

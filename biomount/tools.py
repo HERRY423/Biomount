@@ -14,7 +14,7 @@ from typing import Callable
 
 from .config import CONFIG
 from . import local_knowledge, policy
-from .local import literature, selected
+from .local import LITERATURE_MIME, LITERATURE_VIEWS, selected
 from .sources import UNIPROT_ACC
 from . import tool_views, variants
 from .reference import Sequence, chromosome
@@ -52,6 +52,8 @@ class Tool:
     local_only: bool = False
 
     def schema(self) -> dict:
+        access = policy.current()
+        network = access.mode == "open" or (access.mode == "private" and access.public_ids)
         return {
             "name": self.name,
             **({"title": self.title} if self.title else {}),
@@ -68,8 +70,7 @@ class Tool:
                 "additionalProperties": False,
             },
             "outputSchema": tool_views.output_schema(self.name, self.properties.get("format") == FORMAT),
-            "annotations": {"readOnlyHint": True, "openWorldHint": not self.local_only and (
-                policy.current().mode == "open" or (policy.current().mode == "private" and policy.current().public_ids))},
+            "annotations": tool_views.read_only_hints(open_world=network and not self.local_only),
         }
 
 
@@ -197,9 +198,9 @@ def gene_record(gene: str, build: str | None = None) -> dict:
 
 @tool(
     "gene_lookup",
-    "Human gene identifiers, genomic location, MANE transcripts and summary.",
+    "Human gene IDs, location and MANE transcripts.",
     {
-        "gene": {"type": "string", "description": "Gene symbol (TP53), Ensembl gene ID (ENSG...), Entrez ID (7157) or HGNC:ID."},
+        "gene": {"type": "string", "description": "Symbol, Ensembl, Entrez or HGNC ID."},
         "build": BUILD,
     },
     ["gene"],
@@ -216,8 +217,8 @@ GENE_SEARCH_COLS = ["symbol", "name", "entrez_id", "ensembl_gene_id", "type", "c
     "gene_search",
     "Find human genes by symbol, alias, name or keyword.",
     {
-        "query": {"type": "string", "description": "Search text, e.g. 'mismatch repair' or 'CD274'."},
-        "size": {"type": "integer", "description": "Maximum hits (1-100, default 10)."},
+        "query": {"type": "string"},
+        "size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
         "format": FORMAT,
     },
     ["query"],
@@ -233,8 +234,8 @@ def gene_search(args):
 
 @tool(
     "protein_lookup",
-    "Reviewed UniProt protein identity, function, domains and cross-references.",
-    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}},
+    "Reviewed UniProt identity, function and domains.",
+    {"protein": {"type": "string", "description": "UniProt ID or symbol."}},
     ["protein"],
     "Protein lookup",
 )
@@ -246,7 +247,7 @@ def protein_lookup(args):
 @tool(
     "protein_sequence",
     "UniProt FASTA by accession, isoform or human gene symbol.",
-    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}},
+    {"protein": {"type": "string", "description": "UniProt ID or symbol."}},
     ["protein"],
     "Protein sequence",
 )
@@ -266,11 +267,11 @@ REGION = re.compile(
     "region_sequence",
     "Human reference FASTA, 1-based inclusive, up to 1 Mb.",
     {
-        "region": {"type": "string", "description": "chrom:start-end, e.g. chr17:7674200-7674240."},
+        "region": {"type": "string", "description": "chrom:start-end"},
         "build": BUILD,
-        "strand": {"type": "integer", "enum": [1, -1], "description": "1 (forward, default) or -1 (reverse complement)."},
-        "expand": {"type": "integer", "description": "Flanking bases added on both sides (default 0)."},
-        "soft_mask": {"type": "boolean", "description": "Lower-case repeat-masked bases (default false)."},
+        "strand": {"type": "integer", "enum": [1, -1], "default": 1},
+        "expand": {"type": "integer", "description": "Bases per flank."},
+        "soft_mask": {"type": "boolean", "description": "Lowercase repeats."},
     },
     ["region"],
     "Genomic region sequence",
@@ -294,8 +295,8 @@ VEP_COLUMNS = [
 ]
 
 
-@tool("variant_normalize", "Reference-verified human small alleles as contextual SPDI and GA4GH VRS 2.0.",
-      {"variant": {"type": "string", "description": "One or more comma-separated alleles."}, "build": BUILD}, ["variant"])
+@tool("variant_normalize", "Normalize human alleles to SPDI and VRS 2.0.",
+      {"variant": {"type": "string", "description": "Comma-separated alleles."}, "build": BUILD}, ["variant"])
 def variant_normalize(args):
     from .variant_queries import variant_normalize as run
     return run(args)
@@ -309,11 +310,11 @@ def _identity_fields(result):
 
 @tool(
     "variant_annotate",
-    "Human Ensembl VEP consequences, HGVS and population evidence. Accepts up to 200 rsIDs, HGVS or chrom-pos-ref-alt alleles. Check annotation_status per allele.",
+    "Ensembl VEP consequences and frequencies. Check annotation_status per allele.",
     {
-        "variant": {"type": "string", "description": "One or more variants, comma-separated."},
+        "variant": {"type": "string", "description": "Up to 200 comma-separated rsIDs, HGVS or chrom-pos-ref-alt alleles."},
         "build": BUILD,
-        "all_transcripts": {"type": "boolean", "description": "Keep all overlapping transcripts."},
+        "all_transcripts": {"type": "boolean", "description": "Keep all transcripts."},
         "format": FORMAT,
     },
     ["variant"],
@@ -332,10 +333,10 @@ PUBMED_COLS = ["pmid", "title", "journal", "year", "first_author", "last_author"
 
 @tool(
     "clinvar_search",
-    "Search ClinVar with Entrez syntax for classifications, conditions and review status.",
+    "ClinVar classifications, conditions and review status.",
     {
-        "query": {"type": "string", "description": "rsID, HGVS, or Entrez ClinVar query."},
-        "max": {"type": "integer", "description": "Maximum records (1-200, default 20)."},
+        "query": {"type": "string", "description": "Entrez, rsID or HGVS."},
+        "max": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
         "format": FORMAT,
     },
     ["query"],
@@ -351,11 +352,11 @@ GNOMAD = "https://gnomad.broadinstitute.org/api"
 
 @tool(
     "gnomad_variant",
-    "gnomAD exome and genome allele counts, frequencies, coverage and filters.",
+    "gnomAD counts, frequencies and coverage.",
     {
         "variant": {"type": "string", "description": "chrom-pos-ref-alt or rsID."},
         "build": BUILD,
-        "dataset": {"type": "string", "description": "Dataset alone selects its native assembly."},
+        "dataset": {"type": "string", "description": "Selects native assembly."},
     },
     ["variant"],
     "gnomAD variant frequency",
@@ -367,8 +368,8 @@ def gnomad_variant(args):
 
 @tool(
     "gnomad_constraint",
-    "gnomAD gene constraint including pLI, LOEUF and missense Z.",
-    {"gene": {"type": "string", "description": "Human gene symbol, e.g. TP53."}, "build": BUILD},
+    "gnomAD pLI, LOEUF and missense Z.",
+    {"gene": {"type": "string", "description": "Human gene symbol."}, "build": BUILD},
     ["gene"],
     "gnomAD gene constraint",
 )
@@ -382,10 +383,10 @@ def gnomad_constraint(args):
 
 @tool(
     "structure_search",
-    "Experimental PDB structures by resolution and the AlphaFold model.",
+    "PDB structures and AlphaFold model.",
     {
-        "protein": {"type": "string", "description": "UniProt accession or gene symbol."},
-        "max": {"type": "integer", "description": "Maximum PDB entries (1-50, default 10)."},
+        "protein": {"type": "string", "description": "UniProt ID or symbol."},
+        "max": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
         "format": FORMAT,
     },
     ["protein"],
@@ -401,8 +402,8 @@ def structure_search(args):
 
 @tool(
     "pathways",
-    "Reactome pathways for a human protein, with stable IDs.",
-    {"protein": {"type": "string", "description": "UniProt accession or gene symbol."}, "format": FORMAT},
+    "Human Reactome pathways.",
+    {"protein": {"type": "string", "description": "UniProt ID or symbol."}, "format": FORMAT},
     ["protein"],
     "Reactome pathways",
 )
@@ -419,12 +420,12 @@ PUBCHEM_PROPS = ("MolecularFormula,MolecularWeight,SMILES,ConnectivitySMILES,InC
 
 @tool(
     "compound_lookup",
-    "PubChem identity and molecular properties by name, CID, InChIKey or SMILES.",
+    "PubChem properties. Supply one identifier.",
     {
-        "name": {"type": "string", "description": "Compound or drug name."},
-        "cid": {"type": "integer", "description": "PubChem CID."},
-        "inchikey": {"type": "string", "description": "Standard InChIKey."},
-        "smiles": {"type": "string", "description": "SMILES string."},
+        "name": {"type": "string"},
+        "cid": {"type": "integer"},
+        "inchikey": {"type": "string"},
+        "smiles": {"type": "string"},
     },
     [],
     "Compound lookup",
@@ -441,9 +442,9 @@ def compound_lookup(args):
     "pubmed_search",
     "PubMed articles, authors and DOI using Entrez query syntax.",
     {
-        "query": {"type": "string", "description": "PubMed query."},
-        "max": {"type": "integer", "description": "Maximum records (1-200, default 10)."},
-        "sort": {"type": "string", "enum": ["relevance", "pub_date"], "description": "Sort order (default relevance)."},
+        "query": {"type": "string"},
+        "max": {"type": "integer", "minimum": 1, "maximum": 200, "default": 10},
+        "sort": {"type": "string", "enum": ["relevance", "pub_date"], "default": "relevance"},
         "format": FORMAT,
     },
     ["query"],
@@ -454,28 +455,28 @@ def pubmed_search(args):
     return run(args)
 
 
-NETWORK = {"type": "string", "description": "Installed Inciteful network."}
+NETWORK = {"type": "string"}
 PAPER_ID = {"type": "string", "description": "OpenAlex ID, DOI, PMID or PMCID."}
 
 
-@tool("literature_network", "Captured Inciteful rankings with method, filters and coverage.",
-      {"network": NETWORK, "analysis": {"type": "string", "enum": list(literature.VIEWS),
-       "description": "Default important (local PageRank). similar is the fast graph; network_similar uses the depth-2 graph."},
-       "limit": {"type": "integer", "description": "Returned rows (1–100, default 10)."}},
+@tool("literature_network", "Local Inciteful rankings and coverage.",
+      {"network": NETWORK, "analysis": {"type": "string", "enum": list(LITERATURE_VIEWS),
+       "description": "important uses PageRank. network_similar uses depth 2."},
+       "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10}},
       ["network"], "Inciteful network rankings", local_only=True)
 def literature_network(args):
     from .literature_queries import literature_network as run
     return run(args)
 
 
-@tool("literature_paper", "Captured paper identifiers, version, retraction and citation count.",
+@tool("literature_paper", "Local paper IDs, retraction and citations.",
       {"network": NETWORK, "paper": PAPER_ID}, ["network", "paper"], "Inciteful paper", local_only=True)
 def literature_paper(args):
     from .literature_queries import literature_paper as run
     return run(args)
 
 
-@tool("literature_path", "Captured citation paths with directed citing and cited edges.",
+@tool("literature_path", "Local directed citation paths.",
       {"network": NETWORK, "from_paper": PAPER_ID, "to_paper": PAPER_ID},
       ["network", "from_paper", "to_paper"], "Inciteful citation paths", local_only=True)
 def literature_path(args):
@@ -484,8 +485,8 @@ def literature_path(args):
 
 
 @tool("literature_export", "Captured BibTeX or RIS entries in input order.",
-      {"network": NETWORK, "papers": {"type": "string", "description": "One paper ID or a newline-separated list of IDs."},
-       "format": {"type": "string", "enum": list(literature.MIME)}}, ["network", "papers"], "Export citations", local_only=True)
+      {"network": NETWORK, "papers": {"type": "string", "description": "One paper ID per line."},
+       "format": {"type": "string", "enum": list(LITERATURE_MIME)}}, ["network", "papers"], "Export citations", local_only=True)
 def literature_export(args):
     from .literature_queries import literature_export as run
     return run(args)

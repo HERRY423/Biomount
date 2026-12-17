@@ -77,6 +77,14 @@ jobs:
           cargo test --locked --offline
           cargo build --locked --offline --release
           target/release/biomount-claim-engine --benchmark
+      - name: Check the static guides and the public receipt viewer
+        run: |
+          python -m pip install 'mkdocs-material==9.8.2'
+          python -m mkdocs build --strict -d "$RUNNER_TEMP/site"
+          rustup target add wasm32-unknown-unknown
+          rustc --edition 2021 --target wasm32-unknown-unknown --crate-type cdylib -O -C panic=abort -C strip=symbols -o "$RUNNER_TEMP/decision.wasm" rust/claim-engine/src/lib.rs
+          rustc --edition 2021 --crate-type cdylib -O -o "$RUNNER_TEMP/decision.so" rust/claim-engine/src/lib.rs
+          python scripts/build_reviewer.py --wasm "$RUNNER_TEMP/decision.wasm" --native "$RUNNER_TEMP/decision.so" --engine rust/claim-engine/target/release/biomount-claim-engine --output "$RUNNER_TEMP/reviewer.html"
       - name: Compare sparse updates and rollback with full Python replay
         run: |
           case_dir="$RUNNER_TEMP/claim-replay"

@@ -1,91 +1,125 @@
-"""Five public routes. Experimental tools require an explicit opt-in."""
+"""One public command map for both entry points. Experiments require explicit opt-in."""
 
 import argparse
 
 from . import __main__ as cli, claim_operations, policy
 
 ROUTES = {
-    "watch": ("audit", "advisories"),
-    "claim": ("impact", "evaluate"),
-    "report": ("report",),
-    "serve": ("serve",),
-    "data": ("data",),
+    "init": ("init",), "lock": ("lock",), "cite": ("cite",),
+    "claim": ("impact", "evaluate", "--graph"), "verify": ("verify",),
+    "watch": ("audit", "advisories"), "trace": ("impact", "trace"), "publish": ("publish",),
 }
-_DATA = {"verify-snapshot": "verify", "freeze": "freeze", "advisory": "advisory",
+SUPPORT = {"report": ("report",), "serve": ("serve",), "data": ("data",), "pack": ("pack",)}
+COMMANDS = {**ROUTES, **SUPPORT, "x": (), "exp": ()}
+LOCAL = {"init", "lock", "cite", "publish", "pack"}
+
+
+def is_locked(command, args):
+    return command in {"cite", "claim", "verify", "watch", "trace", "publish"} and any(
+        arg.partition("=")[0] == "--locked" for arg in args)
+
+
+_DATA = {"workspace": "workspace", "verify-snapshot": "verify", "freeze": "freeze", "advisory": "advisory",
          "observatory": "observatory", "columnar": "columnar", "check": "check",
          "index-reference": "index-reference", "index-clinvar": "index-clinvar"}
 _EXPERIMENTS = ("domain", "omics", "backing", "sandbox", "mount")
 
 
-def _route(parser, command, tail):
+def parser():
+    root = argparse.ArgumentParser(
+        prog="bm",
+        usage="bm [--mode MODE] COMMAND [OPTIONS]",
+        allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Check which research claims still hold when evidence changes.
+
+  bm watch --demo --text             Try a historical ClinVar update
+
+  init     Run bm init study to prepare two snapshots and review.claim
+  lock     Pin the evidence and rules in biomount.lock
+  cite     Attach verifiable tokens to report text
+  claim    Evaluate conditions and save receipts
+  verify   Replay proofs, check --grounded text or verify a snapshot
+  watch    Find claims affected by an update
+  trace    Follow dependencies to affected outputs
+  publish  Export a local claim receipt and RO-Crate
+  serve    Start MCP or a local --daemon
+  pack     Check and install a reviewed rule pack
+  x        Explore optional tools""",
+        epilog="Use bm COMMAND --help or add --locked biomount.lock.",
+    )
+    root.add_argument("--mode", choices=policy.MODES, action="append")
+    root.add_argument("--private", action="store_true", help=argparse.SUPPRESS)
+    root.add_argument("command", nargs="?", help=argparse.SUPPRESS)
+    root.add_argument("args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    return root
+
+
+def route(command, tail):
+    """Translate public routes into existing handlers without changing arguments."""
     first = tail[0] if tail else None
-    if command == "exp":
-        choices = (*claim_operations.EXPERIMENTAL, *_EXPERIMENTS)
+    if is_locked(command, tail):
+        return [command, *tail]
+    if command in ("exp", "x"):
+        if first in ("report", "data"):
+            return route(first, tail[1:])
+        choices = ("report", "data", *claim_operations.EXPERIMENTAL, *_EXPERIMENTS)
         if first in (None, "-h", "--help"):
             print("Experimental only. These tools have no stability guarantee.\n"
-                  "Usage: bm exp {" + ",".join(choices) + "} [OPTIONS]")
+                  "Usage: bm x {" + ",".join(choices) + "} [OPTIONS]")
             return None
         if first in claim_operations.EXPERIMENTAL:
             return ["impact", *tail]
         if first in _EXPERIMENTS:
             return tail
-        parser.error("unknown experiment. Run bm exp --help")
-    if command not in ROUTES:
-        parser.error("choose one of " + ", ".join(ROUTES))
+        parser().error("unknown experiment. Run bm x --help")
+    if command not in COMMANDS:
+        parser().error("choose one of " + ", ".join(ROUTES))
+    if command == "verify" and first == "report" and not tail[1:]:
+        parser().error("see bm report verify --help")
     if command == "claim":
+        if first == "migrate":
+            return ["impact", "v3", *tail]
         if first in claim_operations.EXPERIMENTAL:
-            parser.error(f"this operation requires bm exp {first}")
+            parser().error(f"this operation requires bm exp {first}")
         if first in claim_operations.OPERATIONS:
             return ["impact", *tail]
     if command == "report":
         if first in (None, "-h", "--help"):
-            print("bm report verify   Compile anchored evidence or replay a report with --verify\n"
+            print("bm report verify   Check a report against .claim rules or replay it with --verify\n"
                   "bm report build    Build an offline HTML viewer, optionally with a signature")
             return None
-        if first == "verify":
-            if not tail[1:]:
-                parser.error("see bm report verify --help")
-            return ["report", *tail]
+        if first == "verify" and not tail[1:]:
+            parser().error("see bm report verify --help")
     if command == "data":
         if first in _DATA:
             return [_DATA[first], *tail[1:]]
-        if first in ("-h", "--help"):
-            print("Additional data commands: " + ", ".join(_DATA))
-    return [*ROUTES[command], *tail]
+        if first in (None, "-h", "--help"):
+            print("Prepare evidence for bm watch and bm claim.\n\n"
+                  "  bm data feed sync         Install a signed Observatory release\n"
+                  "  bm data advisory list     List installed advisory streams\n"
+                  "  bm data check             Check available data and upstreams\n"
+                  "  bm data freeze            Capture a snapshot for comparison\n"
+                  "  bm data workspace build   Pair two snapshots for an MCP review\n"
+                  "  bm data verify-snapshot   Check a snapshot against its manifest\n\n"
+                  "Use bm data COMMAND --help for options.")
+            return None
+    return [*COMMANDS[command], *tail]
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bm",
-        allow_abbrev=False,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Try the offline ClinVar example with no setup or private data.
-
-  bm watch --demo --text
-  bm watch --demo --html review.html
-
-  watch    Check a local file against trusted changes
-  claim    Compile or evaluate claims and inspect dependencies
-  report   Verify a report or build an offline proof browser
-  serve    Serve MCP over stdio
-  data     Manage local datasets, snapshots and advisories""",
-        epilog="Use bm COMMAND --help for options. Put --mode before COMMAND.",
-    )
-    parser.add_argument("--mode", choices=policy.MODES, action="append")
-    parser.add_argument("--private", action="store_true", help="legacy local-only mode")
-    parser.add_argument("command", nargs="?", metavar="{" + ",".join(ROUTES) + "}")
-    parser.add_argument("args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
+    root = parser()
+    args = root.parse_args(argv)
     if not args.command:
-        parser.print_help()
+        root.print_help()
         return 0
-    route = _route(parser, args.command, args.args)
-    if route is None:
+    translated = route(args.command, args.args)
+    if translated is None:
         return 0
     prefix = ["--private"] if args.private else []
     if args.mode:
         prefix.extend(("--mode", max(args.mode, key=policy.MODES.index)))
-    return cli.main([*prefix, *route])
+    return cli.main([*prefix, *translated])
 
 
 if __name__ == "__main__":

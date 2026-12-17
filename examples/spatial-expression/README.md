@@ -106,7 +106,7 @@ python -m biomount call spatial_neighbors --section demo-section --coordinates r
 
 - **输入范围**　`biomount.spatialdata.v1` 支持可信、自包含的本地 Zarr 目录，单个经典 Visium 区域、一个 AnnData 表和一组半径一致的平面圆点。`spatialdata.table` 和 `shapes` 必须与表内链接一致。通过实例 ID 一对一对齐，条码取自观测索引。指定全分辨率原生坐标系的变换必须是恒等变换。若有 `obsm["spatial"]`，坐标必须与圆心一致。不会对图像执行配准，也不处理任意多边形、非线性形变或多切片拼接。
 - **测量范围**　`obs` 应有整数 `array_row`、`array_col` 和 `in_tissue`。`counts_layer` 与 `symbol_key` 必填。可通过 `feature_type_key` 区分 RNA、`region_key` 指定组织区域、`measured_key` 标明哪些点实测。省略测量列等同全部实测。未测量点不能有非零计数，实测为零的点保留零深度状态。
-- **证据和重算**　`registration.units` 允许 `pixel`、`micrometer` 或 `millimeter`。`coordinates.tsv` 将原生坐标和配准坐标并列。可按 `barcode` [引用单行](../../docs/research-updates.md#按行引用并预先声明规则)。只调整配准时可复用原生表达和拓扑分析，只变更区域成员时重算区域汇总。目标坐标系或单位不兼容时，相关依赖进入人工复核。按语义比较时，改变容器格式和行顺序可以保留一致的统计结果。
+- **证据和重算**　`registration.units` 允许 `pixel`、`micrometer` 或 `millimeter`。`coordinates.tsv` 将原生坐标和配准坐标并列。可按 `barcode` [引用单行](../../docs/zh/research-updates.md#按行引用并预先声明规则)。只调整配准时可复用原生表达和拓扑分析，只变更区域成员时重算区域汇总。目标坐标系或单位不兼容时，相关依赖进入人工复核。按语义比较时，改变容器格式和行顺序可以保留一致的统计结果。
 
 ## 统计口径与引用
 

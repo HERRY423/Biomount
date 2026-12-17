@@ -1,31 +1,77 @@
 """Citable rows in verified scientific tables, keyed by biological identity, never by offset."""
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
+from functools import lru_cache
+from importlib import import_module
 import csv
 import io
 import math
 import operator
 import re
 
-from . import execution, rna_analysis, rna_gsea, rna_interaction, rna_sensitivity, spatial_analysis as spatial
+from . import execution
 from .projects import json_bytes
-from .spatial_frames import COLUMNS as COORDINATES
 
 
-TABLES = {
-    "rna.differential": ("differential.tsv", rna_analysis.DIFF, ("cell_type", "feature_id")),
-    "rna.gsea": ("gsea.tsv", rna_gsea.FIELDS, ("cell_type", "pathway")),
-    "rna.enrichment": ("enrichment.tsv", rna_analysis.ORA, ("cell_type", "pathway", "direction")),
-    "rna.sensitivity": ("stability.tsv", rna_sensitivity.STABILITY, ("cell_type", "feature_id")),
-    "rna.interactions": ("interactions.tsv", rna_interaction.FIELDS, ("comparison", "feature_id")),
-    "rna.interaction_gsea": ("interaction-gsea.tsv", rna_interaction.PATHWAYS, ("comparison", "pathway")),
-    "spatial.expression": ("genes.tsv", [*spatial.GENE, *spatial.MORAN], ("feature_id",)),
-    "spatial.regional_expression": ("expression.tsv", ["region_id", *spatial.GENE], ("region_id", "feature_id")),
-    "spatial.registration": ("coordinates.tsv", COORDINATES, ("barcode",)),
+# Rule parsing needs field names but not the statistical implementations.
+# Only an actual keyed table selection resolves a producer's column definitions.
+_LAYOUTS = {
+    "rna.differential": ("differential.tsv", "rna_analysis.DIFF", ("cell_type", "feature_id")),
+    "rna.gsea": ("gsea.tsv", "rna_gsea.FIELDS", ("cell_type", "pathway")),
+    "rna.enrichment": ("enrichment.tsv", "rna_analysis.ORA", ("cell_type", "pathway", "direction")),
+    "rna.sensitivity": ("stability.tsv", "rna_sensitivity.STABILITY", ("cell_type", "feature_id")),
+    "rna.interactions": ("interactions.tsv", "rna_interaction.FIELDS", ("comparison", "feature_id")),
+    "rna.interaction_gsea": ("interaction-gsea.tsv", "rna_interaction.PATHWAYS", ("comparison", "pathway")),
+    "spatial.expression": ("genes.tsv", "spatial_analysis.GENE", ("feature_id",)),
+    "spatial.regional_expression": ("expression.tsv", "spatial_analysis.GENE", ("region_id", "feature_id")),
+    "spatial.registration": ("coordinates.tsv", "spatial_frames.COLUMNS", ("barcode",)),
 }
+
+
+class _Tables(Mapping):
+    def __iter__(self):
+        return iter(_LAYOUTS)
+
+    def __len__(self):
+        return len(_LAYOUTS)
+
+    def __contains__(self, field):
+        return field in _LAYOUTS
+
+    @staticmethod
+    @lru_cache(maxsize=len(_LAYOUTS))
+    def __getitem__(field):
+        table, source, keys = _LAYOUTS[field]
+        module, attribute = source.split(".")
+        producer = import_module("." + module, __package__)
+        fields = getattr(producer, attribute)
+        if field == "spatial.expression":
+            fields = [*fields, *producer.MORAN]
+        elif field == "spatial.regional_expression":
+            fields = ["region_id", *fields]
+        return table, fields, keys
+
+
+TABLES = _Tables()
 OPS = {"le": operator.le, "lt": operator.lt, "ge": operator.ge, "gt": operator.gt, "eq": operator.eq, "ne": operator.ne}
-SPATIAL_INT = {*spatial.STATS, "gene_umi", "detected", "n", "edges", "isolates"}
-SPATIAL_FLOAT = {"moran_i", "pooled_cp10k", "detection_fraction", *COORDINATES[1:]}
+
+
+@lru_cache(maxsize=1)
+def _spatial_types():
+    from .spatial_analysis import STATS
+    from .spatial_frames import COLUMNS
+    return ({*STATS, "gene_umi", "detected", "n", "edges", "isolates"},
+            {"moran_i", "pooled_cp10k", "detection_fraction", *COLUMNS[1:]})
+
+
+def __getattr__(name):
+    # Preserve direct access for callers inspecting the type sets.
+    if name == "SPATIAL_INT":
+        return _spatial_types()[0]
+    if name == "SPATIAL_FLOAT":
+        return _spatial_types()[1]
+    raise AttributeError(name)
 
 
 def selector(field, row, column=None, *, hashed=False):
@@ -45,7 +91,7 @@ def selector(field, row, column=None, *, hashed=False):
 
 def from_path(path, row, column):
     base, _, name = path.rpartition("/")
-    for field, (table, _, _) in TABLES.items():
+    for field, (table, _, _) in _LAYOUTS.items():
         if table == name and base.startswith("transcriptome/" if field.startswith("rna.") else "spatial/"):
             return base + "/record.json", selector(field, row, column)
     raise ValueError("select a supported frozen TSV path with --row")
@@ -57,7 +103,8 @@ def predicate(rule):
             or not isinstance(rule["op"], str) or rule["op"] not in OPS or not isinstance(rule["column"], str)):
         raise ValueError("expected a column, comparison op and value")
     col, target = rule["column"], rule["value"]
-    if col in INTEGER | NUMBER | SPATIAL_INT | SPATIAL_FLOAT:
+    integers, floats = _spatial_types()
+    if col in INTEGER | NUMBER | integers | floats:
         if type(target) not in (float, int) or not math.isfinite(target):
             raise ValueError("predicate requires a finite number")
         if col in ("p_value", "q_value") and not 0 <= target <= 1:
@@ -68,11 +115,12 @@ def predicate(rule):
 
 
 def _typed(raw, is_rna):
-    from .rna_tools import _typed as rna_row
     if is_rna:
+        from .rna_tools import _typed as rna_row
         row = rna_row(raw)
     else:
-        row = {k: None if not v else int(v) if k in SPATIAL_INT else float(v) if k in SPATIAL_FLOAT else v
+        integers, floats = _spatial_types()
+        row = {k: None if not v else int(v) if k in integers else float(v) if k in floats else v
                for k, v in raw.items()}
     if any(isinstance(v, float) and not math.isfinite(v) for v in row.values()):
         raise ValueError("non-finite value in evidence table")
@@ -114,7 +162,8 @@ def _axes(snapshot, path, record, field, keys):
     if field.startswith("spatial."):
         axes = {"feature_id": {r["id"] for r in record["expression"]["features"]}}
         if "region_id" in keys:
-            axes["region_id"] = keys_from("regions.tsv", ["region_id", *spatial.STATS, "median_umi", "median_detected_genes"])
+            from .spatial_analysis import STATS
+            axes["region_id"] = keys_from("regions.tsv", ["region_id", *STATS, "median_umi", "median_detected_genes"])
     else:
         axes = {keys[0]: record[field[4:]]["groups"].keys()}
         if "feature_id" in keys:

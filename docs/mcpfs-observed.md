@@ -64,7 +64,7 @@ Exceeding limits or losing reliable attribution during concurrent reads sets `tr
 
 The journal omits raw URIs, tool names, arguments and contents. Guessable identifiers, low-entropy inputs, combinations of digests and access sizes can still reveal research interests. Restrict access to trusted users and disable observation on untrusted shared mounts. To retain a snapshot, save it outside the mount under controlled access and check for truncation. The JSON has no signature or rollback protection.
 
-For a formal citation, [read and bind a field on a frozen snapshot](../README.md#2-bind-a-claim-to-a-delivered-field) with `evidence read` and `evidence cite`. See the [workspace reference (Chinese)](evidence-workspace.md#%E6%A0%B8%E5%AF%B9%E5%8E%9F%E5%80%BC%E4%B8%8E%E7%99%BB%E8%AE%B0%E5%BC%95%E7%94%A8). Software can replay registered conditions. Scientific interpretation still requires independent review.
+For a formal citation, [read and bind a field on a frozen snapshot](optional-tools.md#2-bind-a-claim-to-a-delivered-field) with `evidence read` and `evidence cite`. See the [workspace reference (Chinese)](zh/evidence-workspace.md#%E6%A0%B8%E5%AF%B9%E5%8E%9F%E5%80%BC%E4%B8%8E%E7%99%BB%E8%AE%B0%E5%BC%95%E7%94%A8). Software can replay registered conditions. Scientific interpretation still requires independent review.
 
 ## Incremental export
 

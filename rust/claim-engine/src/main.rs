@@ -106,10 +106,21 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let result = if args.is_empty() {
         run()
+    } else if args == ["--decisions"] {
+        // One byte per comparison. Used to compare native, WASM and Python.
+        for op in 0..=9 {
+            for a in 0..=4 {
+                for b in 0..=4 {
+                    let n = biomount_claim_engine::bm_decide(op, a, b);
+                    io::stdout().write_all(&[n as u8]).expect("write failed");
+                }
+            }
+        }
+        Ok(())
     } else if args == ["--benchmark"] {
         benchmark()
     } else {
-        Err("usage: biomount-claim-engine [--benchmark]")
+        Err("usage: biomount-claim-engine [--benchmark | --decisions]")
     };
     if let Err(error) = result {
         eprintln!("claim engine: {error}");

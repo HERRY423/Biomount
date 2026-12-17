@@ -1,9 +1,7 @@
-"""biomount: a biological-database MCP server designed to be mounted with openai/mcpfs.
+"""Trace changes in research evidence and replay claims against frozen snapshots.
 
-Mounted with mcpfs, every database query becomes a shell command
-(``/mnt/bio/tools/gene_lookup --gene TP53``), curated gene records become plain
-files (``cat /mnt/bio/resources/bio/gene/TP53/summary.md``) and analysis SOPs become
-hash-verified skills (``cat /mnt/bio/skills/variant-annotation/SKILL.md``).
+Use watch(), evaluate_claims() and build_report() from Python, or connect an
+MCP client to a fixed public comparison. Filesystem access is optional.
 """
 
 from pathlib import Path as _Path

@@ -14,7 +14,7 @@ from biomount import execution, policy, server, tools
 from biomount.config import RuntimeConfig, runtime
 
 
-def test_offline_catalog_matches_pre_split_pages():
+def test_offline_catalog_schema_and_order():
     with runtime(RuntimeConfig(mode="offline")), policy.mount("offline"):
         first = server.handle("tools/list", {}, [None])
         last = server.handle("tools/list", {"cursor": first["nextCursor"]}, [None])
@@ -24,7 +24,7 @@ def test_offline_catalog_matches_pre_split_pages():
         assert tools.TOOLS[name].fn is getattr(tools, name)
     # Include cursor, order, annotations and schema text in the wire contract.
     raw = json.dumps([first, last], ensure_ascii=False, separators=(",", ":")).encode()
-    assert hashlib.sha256(raw).hexdigest() == "d42c2914d81c6c1390c9114da7ef119419d8937ad935063f1804c69704ca92b5"
+    assert hashlib.sha256(raw).hexdigest() == "ed7958f0628dc2fde612552ce385b1e7d7ddec1ed5b547a19b922681c4496fdd"
 
 
 def test_catalog_discovery_and_first_query_in_fresh_process(tmp_path):

@@ -26,7 +26,7 @@ code hashes affect snapshot IDs. Review the result before changing either pin.
 """ % ARCHIVE_SHA256
 
 
-def build(work, out):
+def build(work, out, pair_only=False):
     raw = ARCHIVE.read_bytes()
     if sha256(raw).hexdigest() != ARCHIVE_SHA256:
         raise ValueError("unexpected public revision archive")
@@ -51,6 +51,15 @@ def build(work, out):
 
     old = capture("publisher-old", [pairs[598618]["a"]])
     new = capture("publisher-new", [pairs[598618]["b"]])
+    if pair_only:
+        with zipfile.ZipFile(out, "x") as archive:
+            archive.writestr(zipfile.ZipInfo("NOTICE.txt"), NOTICE.encode())
+            for side, source in (("baseline", old), ("current", new)):
+                for path in sorted(source.rglob("*")):
+                    if path.is_file():
+                        name = side + "/" + path.relative_to(source).as_posix()
+                        archive.writestr(zipfile.ZipInfo(name), path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+        return {"archive_sha256": sha256(out.read_bytes()).hexdigest(), "baseline": old.name, "current": new.name}
     local = capture("reader", [pairs[587514]["a"], pairs[598618]["a"]])
     published = work / "published"
     info = offline_cli(work, "advisory", "build", "--public", "--source", "clinvar", "--stream",
@@ -70,6 +79,7 @@ def build(work, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--pair-only", action="store_true", help="build the bm init snapshots")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(build(Path(folder), args.out), indent=2))
+        print(json.dumps(build(Path(folder), args.out, args.pair_only), indent=2))

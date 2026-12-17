@@ -82,7 +82,7 @@ def test_drafts_fail_closed_and_never_modify_fixed_rules(view):
     assert not proposed["machine_grounded"] and not proposed["human_endorsed"]
     assert proposed["original_sha256"] != proposed["proposed_sha256"]
     assert compiler.rules_sha256 == execution.digest(compiler.spec)
-    assert compiler.spec == json.loads(RULES.read_bytes())
+    assert compiler.spec == claim_v3.migrate(RULES.read_bytes())
 
 
 def make_feed(tmp_path):
@@ -154,7 +154,8 @@ def test_operator_scope_across_stdio_turns(view, tmp_path):
             assert names == {"list_claims", "report_template", "verify_report",
                              "evaluate_claims", "draft_claim", "watch_check"}
             assert all(name in init["instructions"] for name in names)
-            assert all(s["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
+            assert all(s["annotations"] == {"readOnlyHint": True, "openWorldHint": False,
+                                            "destructiveHint": False, "idempotentHint": s["name"] != "draft_claim"}
                        and not s["inputSchema"]["additionalProperties"] for s in schemas)
             skill, = request("skills/list")["result"]["skills"]
             doc, = request("resources/read", uri=skill["uri"])["result"]["contents"]

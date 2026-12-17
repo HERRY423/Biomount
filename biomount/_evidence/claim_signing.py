@@ -7,7 +7,7 @@ from . import attest
 from .projects import json_bytes
 from .snapshots import digest
 
-PURPOSES = {"cache", "badge", "badge-index", "contribution", "approval", "report", "observatory", "watch", "claim-v3"}
+PURPOSES = {"cache", "badge", "badge-index", "contribution", "approval", "report", "observatory", "watch", "claim-v3", "bcr"}
 
 
 def _subject(purpose, data, identity):

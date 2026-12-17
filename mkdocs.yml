@@ -1,0 +1,45 @@
+site_name: Biomount
+site_description: Check scientific claims against frozen records and follow changes to the affected figures.
+repo_url: https://github.com/HERRY423/Biomount
+theme:
+  name: material
+  logo: biomount.svg
+  favicon: biomount.svg
+  font: false
+  palette:
+    primary: teal
+    accent: deep orange
+  features: [navigation.sections, content.code.copy]
+hooks:
+  - scripts/site_links.py
+nav:
+  - Get started:
+      - Overview: README.md
+      - Three quick examples: stories.md
+      - Five-minute study: study.md
+      - Check your files: quickstart.md
+      - Scope and guarantees: scope.md
+  - Evidence:
+      - Claim language: claim-language.md
+      - Receipt tokens: grounded.md
+      - Signed feeds: public-feeds.md
+      - Claim receipts: bcr.md
+      - Offline viewer: browser-review.md
+      - Compatibility: compatibility.md
+  - Integrations:
+      - Agents: mcp-agent.md
+      - Pipelines: workflows.md
+      - Papers: living-paper.md
+      - Benchmarks: bioclaimbench.md
+      - Rule packs: claim-packs.md
+  - 中文手册: zh/manual.md
+exclude_docs: |
+  internal/
+not_in_nav: |
+  **/*
+plugins: [search]
+markdown_extensions:
+  - toc:
+      slugify: !!python/name:markdown.extensions.toc.slugify_unicode
+  - tables
+  - pymdownx.superfences

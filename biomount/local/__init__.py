@@ -34,6 +34,8 @@ PROVIDERS.update(dict.fromkeys(SITE_DATASETS, "gnomAD sites VCF"))
 GENE_SPANS = "gene-spans:GRCh38"
 PROVIDERS[GENE_SPANS] = "Ensembl REST"
 PROVIDERS["inciteful"] = "Inciteful"
+LITERATURE_VIEWS = ("similar", "network_similar", "important", "reviews", "recent", "references", "citations")
+LITERATURE_MIME = {"bibtex": "application/x-bibtex", "ris": "application/x-research-info-systems"}
 PROVIDERS["clinvar-variants"] = "NCBI ClinVar"
 PROVIDERS["pubmed-records"] = "NCBI PubMed"
 BULK_DATASETS = {"clinvar-variants", "pubmed-records"} | set(ADAPTERS) | REFERENCES | {GENE_SPANS}
@@ -488,8 +490,10 @@ def data_command(argv, project=None, *, open_requested=False):
     sync.add_argument("--max-age-days", type=int, default=14, help="maximum age of the latest observation (default 14 days)")
     sub.add_parser("list")
     sub.add_parser("list-networks", help="list the networks and rankings in the active Inciteful release")
-    from .inciteful_capture import capture_args, capture
-    capture_args(sub.add_parser("capture-inciteful", help="capture public paper networks from the Inciteful MCP server"))
+    network = sub.add_parser("capture-inciteful", help="capture public paper networks from the Inciteful MCP server")
+    if argv and argv[0] == "capture-inciteful":
+        from .inciteful_capture import capture_args
+        capture_args(network)
     for command, description in (("import-spatial", "local Visium sections"), ("import-rna", "bulk or single-cell RNA studies")):
         adapter = sub.add_parser(command, help=f"index {description} as a versioned release")
         adapter.add_argument("--input", type=Path, action="append", required=True)
@@ -553,6 +557,7 @@ def data_command(argv, project=None, *, open_requested=False):
                               since=opts.since, history_sha256=opts.history_sha256,
                               max_age_days=opts.max_age_days, open_requested=open_requested)
     elif opts.verb == "capture-inciteful":
+        from .inciteful_capture import capture
         result = capture(opts)
     elif opts.verb == "list-networks":
         from ..fetch import start_call

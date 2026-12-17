@@ -1,5 +1,7 @@
 # Set time limits for slow reads and tool calls
 
+For an [MCP client](mcp-agent.md), check for Task support in the negotiated capabilities and on the individual tool. This guide covers synchronous filesystem calls, including the idle timeout while a handle is open.
+
 The [original mcpfs implementation](https://github.com/openai/mcpfs/blob/48b359f59fb58b7d679594d42dadaa205fd2e62c/vfs/src/mcp.rs) allowed five seconds each for `resources/read` and `tools/call`. This applied to local reads, remote lookups and tool calls. Catalog discovery, subscriptions and connections have separate timeouts. Biomount’s independent upstream deadline defaults to four seconds. A request can return `BIOMOUNT_PENDING` at that point.
 
 The [current request implementation](../rust/mcpfs/vfs/src/mcp.rs) uses rmcp 3.6.0. Rebuild older binaries with `bash scripts/install_mcpfs.sh`. The installer and VFS probes use the runtime in this checkout. The installer rejects overrides of the pinned upstream revision.
@@ -29,7 +31,7 @@ MCPFS_REQUEST_IDLE_MS=5000 MCPFS_REQUEST_MAX_MS=30000 BIOMOUNT_DEADLINE=25 \
 
 The MCP variables apply to every server in the mount process. Use decimal integers satisfying `100 ≤ IDLE_MS ≤ MAX_MS ≤ 120000`. Invalid settings fail before connection. Setting only the idle limit gives a fixed deadline. A directly launched low-level driver without either variable waits up to five seconds.
 
-When the total exceeds the idle limit, rmcp matches `notifications/progress` by connection and request token. Biomount’s stdio server reports elapsed time about once per second while work is pending. Leave several seconds for scheduling. These messages indicate pending work only. They cannot establish upstream progress or evidence access. Missing or mismatched notifications never extend the idle limit.
+When the total exceeds the idle limit, rmcp matches `notifications/progress` by connection and request token. Biomount’s stdio server sends a heartbeat about once per second while work is pending. Leave several seconds for scheduling. These messages indicate pending work only. They cannot establish upstream progress or evidence access. Missing or mismatched notifications never extend the idle limit.
 
 On timeout, rmcp attempts cancellation. An outer timer bounds queuing, response and cancellation with at most 250 ms extra for cancellation. File open, other RPCs, scheduling and parsing can add time outside the RPC response budget. The remote operation may still complete. There is no automatic tool retry. A background cache fill can continue after `BIOMOUNT_PENDING`. Check the result before repeating an operation with side effects.
 

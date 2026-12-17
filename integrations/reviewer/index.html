@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Biomount · Review a claim receipt</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5ee;color:#173a36;font:17px/1.5 system-ui;margin:0}
+main{max-width:760px;margin:7vh auto;padding:0 24px}header{font-weight:700;letter-spacing:.09em;color:#126357}
+h1{font:normal clamp(2rem,6vw,3.5rem)/1.02 Georgia,serif;margin:28px 0 14px}
+section{background:#fff;padding:24px;border:1px solid #cedad4;border-radius:12px;margin:24px 0}
+label{display:block;font-weight:650}input{padding:12px;font:14px monospace;color:inherit;border:1px solid #afc6bc;border-radius:6px;width:100%;margin:8px 0 20px}
+#drop{border:2px dashed #7f9c91;padding:16px}button{cursor:pointer;background:#11594e;color:white;font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 20px}
+output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0 0;font:16px/1.6 monospace}
+small{color:#45645c}button:focus,input:focus{outline:3px solid #a97d22}
+</style>
+<main>
+<header>BIOMOUNT &nbsp; / &nbsp; OFFLINE REVIEW</header>
+<h1>Which claims still hold?</h1>
+<p>Check the statement digest and six files in a public receipt. Replay ClinVar review-star rules on the recorded values with WebAssembly.</p>
+<section>
+<label for="pin">1 &nbsp; Trusted SHA-256 of statement.json</label>
+<input id="pin" autocomplete="off" spellcheck="false" placeholder="Paste the digest from an independent source">
+<label for="drop">2 &nbsp; Select or drop all seven JSON files from the crate</label>
+<input id="drop" type="file" multiple accept=".json">
+<button id="run">Replay claims</button>
+<output id="result" aria-live="polite"></output>
+</section>
+<small>Files stay on this device. For signature checks, missing evidence, other fields or comparison with the original snapshots, use bm publish --verify.</small>
+</main>
+<script>
+/* REPLAY */
+const byId = id => document.getElementById(id);
+let rev = 0;
+for (const input of [byId("pin"),byId("drop")]) input.oninput = () => { ++rev; byId("result").textContent = ""; };
+byId("run").onclick = async () => {
+  const current = ++rev, result = byId("result");
+  result.textContent = "Checking…";
+  try {
+    const bytes = Uint8Array.from(atob("WASM_BYTES"), c => c.charCodeAt(0));
+    const {instance} = await WebAssembly.instantiate(bytes);
+    const rows = await replay(byId("drop").files, byId("pin").value.trim(), instance.exports.bm_decide);
+    if (current === rev) result.textContent = "Digest matched · " + rows.length + " rules replayed\n" +
+      rows.map(r => r.id + "   " + r.status).join("\n");
+  } catch (e) {
+    if (current === rev) result.textContent = "Review blocked. " + e.message;
+  }
+};
+</script>
+</html>

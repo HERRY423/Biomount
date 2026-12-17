@@ -21,7 +21,6 @@ TOKEN = re.compile(
 NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 CLINVAR = {"clinvar.classification": claims.CLASS, "clinvar.review_stars": "clinvar.review_status",
            "clinvar.review_status": "clinvar.review_status", "clinvar.submitters": "clinvar.submitters"}
-GRAPH_PREDICATES = (claim_fields.DIRECT | claim_fields.FREQUENCY_FIELDS | set(claim_fields.TABLES)) - {claims.RNA}
 TABLE_OPS = {symbol: name for name, symbol in claim_fields.OPS.items()}
 
 
@@ -37,16 +36,6 @@ def _tokens(text):
         line += token.count("\n")
         offset = match.end()
     yield None, line
-
-
-def _uses_graph(text):
-    previous = None
-    for token, _ in _tokens(text):
-        if (token == "(" and (previous in ("any", "all", "not") or previous in GRAPH_PREDICATES)
-                or token == "=" and previous in ("column", "transform")):
-            return True
-        previous = token
-    return False
 
 
 def _number(token):
@@ -237,7 +226,7 @@ class _Compiler:
         nodes, rows = {}, []
 
         def expression(depth=1):
-            if depth > claim_v3.MAX_DEPTH or len(nodes) >= claim_v3.MAX_NODES:
+            if depth > claim_v3.MAX_DEPTH:
                 raise ValueError("excessive graph depth or size")
             if self.token in ("all", "any", "not"):
                 op = self.take()
@@ -251,9 +240,7 @@ class _Compiler:
                 node = {op: children[0] if op == "not" else children}
             else:
                 node = self.condition()
-            key = "node-" + execution.digest(node)
-            nodes[key] = node
-            return key
+            return claim_v3._intern(nodes, node)
 
         while self.token is not None:
             self.take("claim")
@@ -264,33 +251,20 @@ class _Compiler:
                 roots.append(expression())
             self.take(".")
             root = roots[0]
-            if len(roots) > 1:
-                root = "all-" + execution.digest(roots)
-                nodes[root] = {"all": roots}
+            if len(roots) > 1 or "field" in nodes[root]:
+                root = claim_v3._intern(nodes, {"all": list(dict.fromkeys(roots))})
             rows.append({"id": name, "root": root})
         return claim_v3.parse(json_bytes({"format": claim_v3.FORMAT, "claims": rows, "nodes": nodes}))
 
-    def rules(self):
-        rows = []
-        while self.token is not None:
-            self.take("claim")
-            name = self.take()
-            self.take(":")
-            terms = [self.condition()]
-            while self.accept(","):
-                terms.append(self.condition())
-            self.take(".")
-            rows.append({"id": name, "all": terms})
-        return claims.parse(json_bytes({"format": claims.FORMAT, "claims": rows}))
 
-
-def compile_rules(text, baseline=None, *, v3=False):
-    if len(text.encode()) > 4 << 20:
+def compile_rules(text, baseline=None, *, v3=True):
+    """Compile all text directly to a graph. The former v3 option is redundant."""
+    from . import claim_v3
+    if len(text.encode()) > claim_v3.MAX_BYTES:
         raise ValueError("claim source exceeds 4 MiB")
     compiler = _Compiler(text, baseline)
     try:
-        graph = v3 or _uses_graph(text)
-        return compiler.graph() if graph else compiler.rules()
+        return compiler.graph()
     except (ValueError, OverflowError) as exc:
         raise ValueError(f"invalid claim language near line {compiler.line}: {exc}") from None
 
@@ -301,7 +275,7 @@ def command(argv):
     parser.add_argument("--out", type=Path, required=True, help="new private JSON rules file")
     parser.add_argument("--baseline", type=Path, help="resolve bare VCV and VRS identities against a verified snapshot")
     parser.add_argument("--expect-draft", help="reviewed SHA-256 of a draft to reselect and compile as a graph")
-    parser.add_argument("--v3", action="store_true", help="also emit a claim graph for flat conjunctions")
+    parser.add_argument("--v3", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     with policy.mount("offline"):
         out = args.out.resolve()
@@ -312,7 +286,12 @@ def command(argv):
             from .capture import compile_draft
             spec = compile_draft(args.input, args.baseline, args.expect_draft)
         else:
-            spec = compile_rules(args.input.read_text(encoding="utf-8-sig"), args.baseline, v3=args.v3)
+            from . import claim_v3
+            with args.input.open("rb") as stream:
+                raw = stream.read(claim_v3.MAX_BYTES + 1)
+            if len(raw) > claim_v3.MAX_BYTES:
+                raise claims.OversizedRules("claim source exceeds 4 MiB")
+            spec = compile_rules(raw.decode("utf-8-sig"), args.baseline)
         out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
             stage = Path(tmp) / "rules.json"

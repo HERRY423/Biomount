@@ -37,14 +37,16 @@ def verify(root, tmp):
         return args
 
     panel = root / "panel"
-    vcv = evaluate("historical", panel / "evaluation", panel / "frozen", panel / "drift/snapshots", root / "compiled.json")
+    vcv = evaluate("historical", panel / "graph", panel / "frozen", panel / "drift/snapshots", root / "compiled.json")
     snaps = root / "rna/snapshots"
     rna = evaluate("synthetic_rna", root / "rna-evaluation", snaps, snaps, root / "rna.json")
     for source, rules, out in ((root / "panel.claim", root / "compiled.json", tmp / "compiled.json"),
                                (HERE / "rna.claim", root / "rna.json", tmp / "rna.json")):
         cli("compile", "--input", source, "--out", out)
         require(read(out) == read(rules), "compiled rules differ")
-    blind = cli("adjudicate", "prepare", *vcv, "--out", tmp / "blind")
+    cli(*vcv[:-1], panel / "rules.json", "--verify", panel / "graph",
+        "--expect", summary["G1"]["historical"]["evaluation_id"])
+    blind = cli("adjudicate", "prepare", *vcv[:-1], panel / "rules.json", "--out", tmp / "blind")
     require(blind == summary["G1"]["historical"]["panel"] and
             sha(tmp / "blind/cases.json") == sha(root / "blind/cases.json"), "review panel differs")
     for name, args, prefix in (("vcv", vcv, []), ("rna", rna, []),

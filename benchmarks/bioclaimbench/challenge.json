@@ -1,0 +1,1167 @@
+{
+  "historical": [
+    {
+      "assembly": "GRCh38",
+      "id": "A103006",
+      "t0": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "P",
+        "revision": "2020-10-01",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "LP",
+        "revision": "2020-11-05",
+        "value": 1
+      },
+      "variation_id": 97114
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A108386",
+      "t0": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "P",
+        "revision": "2019-09-05",
+        "value": 3
+      },
+      "t1": {
+        "archive_sha256": "8f1f0825f25b6c70d6ded14b0cd7514b5d8f9226905dd90a4aa3bf3183da62d4",
+        "class": "P",
+        "revision": "2019-10-03",
+        "value": 3
+      },
+      "variation_id": 102650
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A108462",
+      "t0": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "P/LP",
+        "revision": "2019-04-04",
+        "value": 2
+      },
+      "t1": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "P",
+        "revision": "2019-05-03",
+        "value": 3
+      },
+      "variation_id": 102726
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A108575",
+      "t0": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "P",
+        "revision": "2019-04-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "P",
+        "revision": "2019-05-03",
+        "value": 3
+      },
+      "variation_id": 102839
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A164098",
+      "t0": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "B",
+        "revision": "2020-04-02",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "B",
+        "revision": "2020-05-07",
+        "value": 0
+      },
+      "variation_id": 154344
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A174358",
+      "t0": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "LB",
+        "revision": "2020-01-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "conflicting",
+        "revision": "2020-02-06",
+        "value": 1
+      },
+      "variation_id": 165196
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A175012",
+      "t0": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "VUS",
+        "revision": "2019-07-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "VUS",
+        "revision": "2019-08-01",
+        "value": 2
+      },
+      "variation_id": 178980
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A17521",
+      "t0": {
+        "archive_sha256": "772cce86becfcb24333fd18f66c24f04feb3da9086e89cefdea892723a5ec879",
+        "class": "P",
+        "revision": "2019-01-03",
+        "value": 2
+      },
+      "t1": {
+        "archive_sha256": "c47e4409848b863e359e8d85f880b74d2de8b417e57223038db74fee6f166a1a",
+        "class": "P/LP",
+        "revision": "2019-02-07",
+        "value": 2
+      },
+      "variation_id": 2482
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A189093",
+      "t0": {
+        "archive_sha256": "8f1f0825f25b6c70d6ded14b0cd7514b5d8f9226905dd90a4aa3bf3183da62d4",
+        "class": "LP",
+        "revision": "2019-10-03",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "e7b105ac65d5074715b522201af0c3b02df4eee7691c3965baee0108bb3af144",
+        "class": "LP",
+        "revision": "2019-11-08",
+        "value": 0
+      },
+      "variation_id": 191290
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A189776",
+      "t0": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "VUS",
+        "revision": "2020-06-04",
+        "value": 2
+      },
+      "t1": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "conflicting",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "variation_id": 191782
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A189895",
+      "t0": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "LB",
+        "revision": "2019-09-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "8f1f0825f25b6c70d6ded14b0cd7514b5d8f9226905dd90a4aa3bf3183da62d4",
+        "class": "conflicting",
+        "revision": "2019-10-03",
+        "value": 1
+      },
+      "variation_id": 192109
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A19060",
+      "t0": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "VUS",
+        "revision": "2019-05-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "conflicting",
+        "revision": "2019-06-06",
+        "value": 1
+      },
+      "variation_id": 4021
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A198098",
+      "t0": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "conflicting",
+        "revision": "2020-03-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "B/LB",
+        "revision": "2020-04-02",
+        "value": 2
+      },
+      "variation_id": 201929
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A19843",
+      "t0": {
+        "archive_sha256": "e7b105ac65d5074715b522201af0c3b02df4eee7691c3965baee0108bb3af144",
+        "class": "P",
+        "revision": "2019-11-08",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "18fc6d4acc91eb788e577c0443ad585f80799f2af12e0054246e32d38b008d87",
+        "class": "P",
+        "revision": "2019-12-05",
+        "value": 0
+      },
+      "variation_id": 4804
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A198496",
+      "t0": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "VUS",
+        "revision": "2020-11-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "c0a58a61189e56dc173b5c54a738f82ef8c0b28c3c32db98d40f152f181b72c3",
+        "class": "VUS",
+        "revision": "2020-12-03",
+        "value": 2
+      },
+      "variation_id": 201818
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A19896",
+      "t0": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "P",
+        "revision": "2019-06-06",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "P/LP",
+        "revision": "2019-07-04",
+        "value": 0
+      },
+      "variation_id": 4857
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A21546",
+      "t0": {
+        "archive_sha256": "c47e4409848b863e359e8d85f880b74d2de8b417e57223038db74fee6f166a1a",
+        "class": "VUS",
+        "revision": "2019-02-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "67d37ce411c3c0124cac3d35b0cccb601915baecfa92f7c6047a9dc5855a2c8a",
+        "class": "conflicting",
+        "revision": "2019-03-07",
+        "value": 1
+      },
+      "variation_id": 6507
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A231382",
+      "t0": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "B",
+        "revision": "2019-08-01",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "B/LB",
+        "revision": "2019-09-05",
+        "value": 2
+      },
+      "variation_id": 228055
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A24017",
+      "t0": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "P",
+        "revision": "2019-06-06",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "P",
+        "revision": "2019-07-04",
+        "value": 0
+      },
+      "variation_id": 8978
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A255493",
+      "t0": {
+        "archive_sha256": "18fc6d4acc91eb788e577c0443ad585f80799f2af12e0054246e32d38b008d87",
+        "class": "LB",
+        "revision": "2019-12-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "LB",
+        "revision": "2020-01-02",
+        "value": 2
+      },
+      "variation_id": 256622
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A260065",
+      "t0": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "P",
+        "revision": "2020-02-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "P",
+        "revision": "2020-03-05",
+        "value": 2
+      },
+      "variation_id": 265202
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A265898",
+      "t0": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "VUS",
+        "revision": "2019-05-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "VUS",
+        "revision": "2019-06-06",
+        "value": 1
+      },
+      "variation_id": 281661
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A273590",
+      "t0": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "conflicting",
+        "revision": "2020-05-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "conflicting",
+        "revision": "2020-06-04",
+        "value": 1
+      },
+      "variation_id": 289353
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A287403",
+      "t0": {
+        "archive_sha256": "18fc6d4acc91eb788e577c0443ad585f80799f2af12e0054246e32d38b008d87",
+        "class": "VUS",
+        "revision": "2019-12-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "VUS",
+        "revision": "2020-01-02",
+        "value": 1
+      },
+      "variation_id": 337247
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A295946",
+      "t0": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "B",
+        "revision": "2020-01-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "B",
+        "revision": "2020-02-06",
+        "value": 2
+      },
+      "variation_id": 349874
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A310544",
+      "t0": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "VUS",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": "VUS",
+        "revision": "2020-08-06",
+        "value": 1
+      },
+      "variation_id": 300208
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A315061",
+      "t0": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "VUS",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": null,
+        "revision": "2020-08-06",
+        "value": null
+      },
+      "variation_id": 299617
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A318195",
+      "t0": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": "LB",
+        "revision": "2020-08-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "ab0448f7af683a9741acc2fea0d7d4de22b8609e80abf66cbe1f0b7ec5930b7e",
+        "class": "B",
+        "revision": "2020-09-03",
+        "value": 1
+      },
+      "variation_id": 366459
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A319617",
+      "t0": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "VUS",
+        "revision": "2020-02-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "VUS",
+        "revision": "2020-03-05",
+        "value": 1
+      },
+      "variation_id": 303856
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A319994",
+      "t0": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "VUS",
+        "revision": "2019-08-01",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "VUS",
+        "revision": "2019-09-05",
+        "value": 2
+      },
+      "variation_id": 312411
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A329010",
+      "t0": {
+        "archive_sha256": "772cce86becfcb24333fd18f66c24f04feb3da9086e89cefdea892723a5ec879",
+        "class": "VUS",
+        "revision": "2019-01-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "c47e4409848b863e359e8d85f880b74d2de8b417e57223038db74fee6f166a1a",
+        "class": "VUS",
+        "revision": "2019-02-07",
+        "value": 1
+      },
+      "variation_id": 323900
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A329126",
+      "t0": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "VUS",
+        "revision": "2020-04-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "conflicting",
+        "revision": "2020-05-07",
+        "value": 1
+      },
+      "variation_id": 312984
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A333712",
+      "t0": {
+        "archive_sha256": "18fc6d4acc91eb788e577c0443ad585f80799f2af12e0054246e32d38b008d87",
+        "class": "VUS",
+        "revision": "2019-12-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "conflicting",
+        "revision": "2020-01-02",
+        "value": 1
+      },
+      "variation_id": 317885
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A337451",
+      "t0": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "VUS",
+        "revision": "2019-07-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "VUS",
+        "revision": "2019-08-01",
+        "value": 1
+      },
+      "variation_id": 322189
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A340384",
+      "t0": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "VUS",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": "VUS",
+        "revision": "2020-08-06",
+        "value": 2
+      },
+      "variation_id": 317683
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A349057",
+      "t0": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "LB",
+        "revision": "2020-05-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "VUS",
+        "revision": "2020-06-04",
+        "value": 1
+      },
+      "variation_id": 368688
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A357726",
+      "t0": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "LP",
+        "revision": "2020-03-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "LP",
+        "revision": "2020-04-02",
+        "value": 1
+      },
+      "variation_id": 370888
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A357865",
+      "t0": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "LP",
+        "revision": "2019-05-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "LP",
+        "revision": "2019-06-06",
+        "value": 2
+      },
+      "variation_id": 371411
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A359555",
+      "t0": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "P",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": "P/LP",
+        "revision": "2020-08-06",
+        "value": 2
+      },
+      "variation_id": 372344
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A360301",
+      "t0": {
+        "archive_sha256": "ab0448f7af683a9741acc2fea0d7d4de22b8609e80abf66cbe1f0b7ec5930b7e",
+        "class": "LP",
+        "revision": "2020-09-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "conflicting",
+        "revision": "2020-10-01",
+        "value": 1
+      },
+      "variation_id": 372508
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A362058",
+      "t0": {
+        "archive_sha256": "ab0448f7af683a9741acc2fea0d7d4de22b8609e80abf66cbe1f0b7ec5930b7e",
+        "class": "P",
+        "revision": "2020-09-03",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "P",
+        "revision": "2020-10-01",
+        "value": 0
+      },
+      "variation_id": 375287
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A38459",
+      "t0": {
+        "archive_sha256": "772cce86becfcb24333fd18f66c24f04feb3da9086e89cefdea892723a5ec879",
+        "class": "B/LB",
+        "revision": "2019-01-03",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "c47e4409848b863e359e8d85f880b74d2de8b417e57223038db74fee6f166a1a",
+        "class": "B/LB",
+        "revision": "2019-02-07",
+        "value": 2
+      },
+      "variation_id": 133223
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A390945",
+      "t0": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "LP",
+        "revision": "2019-09-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "8f1f0825f25b6c70d6ded14b0cd7514b5d8f9226905dd90a4aa3bf3183da62d4",
+        "class": "LP",
+        "revision": "2019-10-03",
+        "value": 2
+      },
+      "variation_id": 410384
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A403315",
+      "t0": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "VUS",
+        "revision": "2019-08-01",
+        "value": 2
+      },
+      "t1": {
+        "archive_sha256": "efe56ef2124f76e6f01dcfd1464012f911fe3eff18502a779e87a5f099967c0d",
+        "class": "VUS",
+        "revision": "2019-09-05",
+        "value": 2
+      },
+      "variation_id": 405504
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A425778",
+      "t0": {
+        "archive_sha256": "ab0448f7af683a9741acc2fea0d7d4de22b8609e80abf66cbe1f0b7ec5930b7e",
+        "class": "VUS",
+        "revision": "2020-09-03",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "VUS",
+        "revision": "2020-10-01",
+        "value": 2
+      },
+      "variation_id": 431878
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A426115",
+      "t0": {
+        "archive_sha256": "67d37ce411c3c0124cac3d35b0cccb601915baecfa92f7c6047a9dc5855a2c8a",
+        "class": "P/LP",
+        "revision": "2019-03-07",
+        "value": 2
+      },
+      "t1": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "P/LP",
+        "revision": "2019-04-04",
+        "value": 2
+      },
+      "variation_id": 431982
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A439314",
+      "t0": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "conflicting",
+        "revision": "2020-02-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "LB",
+        "revision": "2020-03-05",
+        "value": 2
+      },
+      "variation_id": 446042
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A490842",
+      "t0": {
+        "archive_sha256": "db9ec893e0673cab9307e0222993fa3ca73385def3df51fa827c68ed088731a6",
+        "class": "VUS",
+        "revision": "2019-06-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "VUS",
+        "revision": "2019-07-04",
+        "value": 2
+      },
+      "variation_id": 499418
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A505456",
+      "t0": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "B",
+        "revision": "2020-06-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "B",
+        "revision": "2020-07-02",
+        "value": 2
+      },
+      "variation_id": 517059
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A507994",
+      "t0": {
+        "archive_sha256": "eddd5649c59ffd90055321317f8d93b0e34449a9ab5bde32c40c0e5b16efe879",
+        "class": "LB",
+        "revision": "2020-01-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "aa9dbaed39761be1702e00cc5d726ff8e4fdbc88c8baf79ca4ce2665e5e7df19",
+        "class": "LB",
+        "revision": "2020-02-06",
+        "value": 1
+      },
+      "variation_id": 517006
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A511980",
+      "t0": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "VUS",
+        "revision": "2020-11-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "c0a58a61189e56dc173b5c54a738f82ef8c0b28c3c32db98d40f152f181b72c3",
+        "class": "LP",
+        "revision": "2020-12-03",
+        "value": 1
+      },
+      "variation_id": 521816
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A512839",
+      "t0": {
+        "archive_sha256": "c47e4409848b863e359e8d85f880b74d2de8b417e57223038db74fee6f166a1a",
+        "class": "B",
+        "revision": "2019-02-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "67d37ce411c3c0124cac3d35b0cccb601915baecfa92f7c6047a9dc5855a2c8a",
+        "class": "B",
+        "revision": "2019-03-07",
+        "value": 1
+      },
+      "variation_id": 522256
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A514117",
+      "t0": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "P",
+        "revision": "2019-04-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "cd152ba6077f7edf432e9a4e628e8e328c0b90860f838eff788daa47aa36e823",
+        "class": "P",
+        "revision": "2019-05-03",
+        "value": 1
+      },
+      "variation_id": 523547
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A516736",
+      "t0": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "LB",
+        "revision": "2020-11-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "c0a58a61189e56dc173b5c54a738f82ef8c0b28c3c32db98d40f152f181b72c3",
+        "class": "LB",
+        "revision": "2020-12-03",
+        "value": 1
+      },
+      "variation_id": 540147
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A523413",
+      "t0": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "LB",
+        "revision": "2020-10-01",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "LB",
+        "revision": "2020-11-05",
+        "value": 1
+      },
+      "variation_id": 539043
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A534065",
+      "t0": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "VUS",
+        "revision": "2020-06-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "8ec002dc475a00822033535a9007087329849a8813dad9295f0fb16171d9a31f",
+        "class": "VUS",
+        "revision": "2020-07-02",
+        "value": 1
+      },
+      "variation_id": 526038
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A545686",
+      "t0": {
+        "archive_sha256": "e7b105ac65d5074715b522201af0c3b02df4eee7691c3965baee0108bb3af144",
+        "class": "LP",
+        "revision": "2019-11-08",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "18fc6d4acc91eb788e577c0443ad585f80799f2af12e0054246e32d38b008d87",
+        "class": null,
+        "revision": "2019-12-05",
+        "value": null
+      },
+      "variation_id": 555493
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A568070",
+      "t0": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "VUS",
+        "revision": "2020-05-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "a06af5261084f9c05ce998dc254d2f858915a9f3b8a4f7bd01a15522215775c7",
+        "class": "VUS",
+        "revision": "2020-06-04",
+        "value": 2
+      },
+      "variation_id": 573512
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A569365",
+      "t0": {
+        "archive_sha256": "4c788e2261705717b0da2940f37d59819a51ed71a89bb582246eccb094cdc274",
+        "class": "LB",
+        "revision": "2020-08-06",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "ab0448f7af683a9741acc2fea0d7d4de22b8609e80abf66cbe1f0b7ec5930b7e",
+        "class": "LB",
+        "revision": "2020-09-03",
+        "value": 1
+      },
+      "variation_id": 574847
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A573026",
+      "t0": {
+        "archive_sha256": "67d37ce411c3c0124cac3d35b0cccb601915baecfa92f7c6047a9dc5855a2c8a",
+        "class": "VUS",
+        "revision": "2019-03-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "VUS",
+        "revision": "2019-04-04",
+        "value": 2
+      },
+      "variation_id": 569594
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A574558",
+      "t0": {
+        "archive_sha256": "251f2391651c62f09ed7e5290fe08dc011275a8ea50e97e16524af1b94a5b8f7",
+        "class": "VUS",
+        "revision": "2020-03-05",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "VUS",
+        "revision": "2020-04-02",
+        "value": 2
+      },
+      "variation_id": 581233
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A57626",
+      "t0": {
+        "archive_sha256": "761916e7d963ca841f2bafd50ff876be6e28f62531ea84a9d1cb47f99e0c0732",
+        "class": "conflicting",
+        "revision": "2019-07-04",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "e02e819e8126221f0a5d6f611b9995abc164fb0938d6de659d8eac15fe3c4d3b",
+        "class": "B",
+        "revision": "2019-08-01",
+        "value": 3
+      },
+      "variation_id": 48464
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A580755",
+      "t0": {
+        "archive_sha256": "51b8002e3923f712771bd827537d11afd134c292ad363e97f30c92ad82e4401e",
+        "class": "VUS",
+        "revision": "2020-10-01",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "26e38e6aeb603abab615cc9994d022dc63beca9df3eba57ff59b97661cc627a7",
+        "class": "VUS",
+        "revision": "2020-11-05",
+        "value": 2
+      },
+      "variation_id": 589444
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A584124",
+      "t0": {
+        "archive_sha256": "b43e4a884e17a32fd5363b66c96e3ceeb5c0e9c89c81af9f6d4d5c367cbc9c2a",
+        "class": "VUS",
+        "revision": "2020-04-02",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "1b560254c6610dc8e58db03535c217d6be31fb895b5beb88455a725f7ccad437",
+        "class": "VUS",
+        "revision": "2020-05-07",
+        "value": 2
+      },
+      "variation_id": 593060
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A70689",
+      "t0": {
+        "archive_sha256": "67d37ce411c3c0124cac3d35b0cccb601915baecfa92f7c6047a9dc5855a2c8a",
+        "class": "LP",
+        "revision": "2019-03-07",
+        "value": 1
+      },
+      "t1": {
+        "archive_sha256": "e1e6426c48773da5e67578257ae5f6795f92180186ed1bf1c44ec1301284c697",
+        "class": "P/LP",
+        "revision": "2019-04-04",
+        "value": 2
+      },
+      "variation_id": 56050
+    },
+    {
+      "assembly": "GRCh38",
+      "id": "A75286",
+      "t0": {
+        "archive_sha256": "8f1f0825f25b6c70d6ded14b0cd7514b5d8f9226905dd90a4aa3bf3183da62d4",
+        "class": "P",
+        "revision": "2019-10-03",
+        "value": 0
+      },
+      "t1": {
+        "archive_sha256": "e7b105ac65d5074715b522201af0c3b02df4eee7691c3965baee0108bb3af144",
+        "class": "VUS",
+        "revision": "2019-11-08",
+        "value": 1
+      },
+      "variation_id": 60726
+    }
+  ],
+  "synthetic": [
+    {
+      "id": "synthetic/Alpha/differential/f01",
+      "t0": {
+        "revision": "baseline",
+        "table_sha256": "2a43999b94520a8e4a59d89da292c58022e108fd16590d34cb8866863d6ac65b",
+        "value": 0.011904761904761904
+      },
+      "t1": {
+        "revision": "current",
+        "table_sha256": "2a43999b94520a8e4a59d89da292c58022e108fd16590d34cb8866863d6ac65b",
+        "value": 0.011904761904761904
+      }
+    },
+    {
+      "id": "synthetic/Alpha/enrichment/module-one/up",
+      "t0": {
+        "revision": "baseline",
+        "table_sha256": "bc9b47806e2d4ea1da1757499558e11f9bde08552b9414d18bdb2ee03328ddca",
+        "value": 0.006060606060606061
+      },
+      "t1": {
+        "revision": "current",
+        "table_sha256": "d5a1bd10013056185aefb25912accd81215b9392015c430d9ea7af9ce030b172",
+        "value": 0.2
+      }
+    },
+    {
+      "id": "synthetic/Alpha/enrichment/module-two/down",
+      "t0": {
+        "revision": "baseline",
+        "table_sha256": "bc9b47806e2d4ea1da1757499558e11f9bde08552b9414d18bdb2ee03328ddca",
+        "value": 0.006060606060606061
+      },
+      "t1": {
+        "revision": "current",
+        "table_sha256": "d5a1bd10013056185aefb25912accd81215b9392015c430d9ea7af9ce030b172",
+        "value": 0.012121212121212121
+      }
+    }
+  ]
+}

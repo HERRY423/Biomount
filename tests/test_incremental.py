@@ -103,7 +103,10 @@ def test_signed_model_effect_and_missing_evidence(binary):
 claim down: rna.differential(study=study, gene=f01, engine=edgeR).log2fc < -1.
 claim missing: PS4(record=gene/HBB/record.json).
 """)
-    _, rules = incremental._compile(spec)
+    # The legacy Rust preview accepts flat conjunctions only.
+    assert not any("not" in node or "any" in node for node in spec["nodes"].values())
+    flat = {"format": claims.FORMAT, "claims": [{"id": k, "all": terms} for k, terms in claims.predicates(spec).items()]}
+    _, rules = incremental._compile(flat)
     initial, batches = incremental._native(binary, rules, ["r-1.5", "?"], [{0: "r-1"}, {0: "?"}])
     assert initial == "1?" and batches == [{0: "0"}, {0: "?"}]
 

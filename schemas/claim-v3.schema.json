@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biomount.dev/schemas/claim-v3.schema.json",
+  "title": "Biomount claim graph 3.0.0",
+  "description": "Structural validation of a compiled graph. Use biomount.claim_v3.parse on the original bytes for duplicate keys, size and depth limits, reference integrity, unique claim IDs, cycles, reachability, and field-specific semantics. Evidence and truth require evaluation against verified snapshots.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "nodes", "claims"],
+  "properties": {
+    "format": {"const": "biomount.claim.v3"},
+    "nodes": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 4096,
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/node"}
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "root"],
+        "properties": {"id": {"$ref": "#/$defs/id"}, "root": {"$ref": "#/$defs/id"}}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}(?![\\s\\S])"},
+    "children": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "node": {
+      "type": "object",
+      "oneOf": [
+        {
+          "minProperties": 1, "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "all": {"$ref": "#/$defs/children"},
+            "any": {"$ref": "#/$defs/children"},
+            "not": {"$ref": "#/$defs/id"}
+          }
+        },
+        {"$ref": "#/$defs/gap"},
+        {"$ref": "#/$defs/comparison"},
+        {"$ref": "#/$defs/table"}
+      ]
+    },
+    "text": {"type": "string", "minLength": 1},
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "record"],
+      "properties": {
+        "field": {"enum": ["criterion.PP3", "criterion.PS4"]},
+        "record": {"$ref": "#/$defs/text"}
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "required": ["field", "record", "op", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "clinvar.classification", "clinvar.review_status", "clinvar.submitters",
+            "gnomad.af", "gnomad.popmax", "gnomad.an", "gnomad.ac", "gnomad.faf95_popmax",
+            "gene.symbol", "mane.select", "constraint.LOEUF", "constraint.pLI", "constraint.mis_z",
+            "literature.retraction", "vep.consequence", "vep.hgvsc", "vep.hgvsp", "vep.polyphen",
+            "vep.sift", "vep.transcript_version",
+            "rna.differential.q", "rna.differential.log2fc", "rna.differential.delta_log2_cpm"
+          ]
+        },
+        "record": {"$ref": "#/$defs/text"},
+        "op": {"enum": ["==", "!=", ">", ">=", "<", "<=", "in"]},
+        "value": {},
+        "variation_id": {"type": "integer", "minimum": 1},
+        "vrs_id": {"type": "string", "pattern": "^ga4gh:VA\\.[A-Za-z0-9_-]{32}$"},
+        "stratum": {"enum": ["exome", "genome", "joint"]},
+        "template": {"enum": ["PM2", "BA1", "BS1"]},
+        "min_an": {"type": "integer", "minimum": 1},
+        "dataset": {"type": "string", "pattern": "^gnomad_[a-z0-9_]+$"},
+        "transcript": {"type": "string", "pattern": "^ENST[0-9]{11}$"},
+        "pmid": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"},
+        "engine": {"enum": ["permutation", "DESeq2", "edgeR"]},
+        "feature_id": {"$ref": "#/$defs/text"},
+        "cell_type": {"$ref": "#/$defs/text"},
+        "transform": {"const": "abs"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"op": {"const": "in"}}},
+          "then": {"properties": {"value": {"type": "array", "minItems": 1, "items": {"type": ["number", "string"]}}}},
+          "else": {"properties": {"value": {"type": ["number", "string", "boolean"]}}}
+        },
+        {
+          "if": {"properties": {"field": {"pattern": "^clinvar\\."}}},
+          "then": {"required": ["variation_id"]}
+        },
+        {
+          "if": {"properties": {"field": {"enum": ["gnomad.af", "gnomad.ac", "gnomad.an", "gnomad.faf95_popmax"]}}},
+          "then": {"required": ["stratum"]}
+        },
+        {
+          "if": {"required": ["template"]},
+          "then": {"required": ["dataset", "min_an"], "properties": {"field": {"const": "gnomad.af"}}}
+        },
+        {
+          "if": {"properties": {"field": {"const": "literature.retraction"}}},
+          "then": {"required": ["pmid"], "properties": {"value": {"type": "boolean"}, "op": {"enum": ["==", "!="]}}}
+        },
+        {
+          "if": {"properties": {"field": {"enum": ["vep.hgvsc", "vep.hgvsp", "vep.polyphen", "vep.sift", "vep.transcript_version"]}}},
+          "then": {"required": ["transcript"]}
+        },
+        {
+          "if": {"properties": {"field": {"pattern": "^rna\\."}}},
+          "then": {"required": ["engine", "feature_id", "cell_type"]}
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record", "field", "row", "predicate"],
+      "properties": {
+        "record": {"$ref": "#/$defs/text"},
+        "field": {
+          "enum": [
+            "rna.differential", "rna.gsea", "rna.enrichment", "rna.sensitivity", "rna.interactions",
+            "rna.interaction_gsea", "spatial.expression", "spatial.regional_expression", "spatial.registration"
+          ]
+        },
+        "row": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"enum": ["region_id", "barcode", "cell_type", "feature_id", "direction", "comparison", "pathway"]},
+          "additionalProperties": {"type": "string"}
+        },
+        "predicate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["column", "op", "value"],
+          "properties": {
+            "column": {"$ref": "#/$defs/text"},
+            "op": {"enum": ["lt", "gt", "ge", "le", "eq", "ne"]},
+            "value": {"type": ["string", "number"]}
+          }
+        }
+      }
+    }
+  }
+}

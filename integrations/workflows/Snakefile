@@ -1,0 +1,14 @@
+rule biomount_verify:
+    input:
+        baseline=config["baseline"],
+        current=config["current"],
+        rules=config["rules"],
+    output:
+        review=directory("review"),
+        summary="summary.json",
+    shell:
+        """
+        umask 077
+        bm claim --baseline {input.baseline:q} --current {input.current:q} --rules {input.rules:q} --out {output.review:q}/proof
+        bm claim --baseline {input.baseline:q} --current {input.current:q} --rules {input.rules:q} --verify {output.review:q}/proof > {output.summary:q}
+        """

@@ -1,4 +1,4 @@
-"""Minimal, dependency-free MCP server over stdio (newline-delimited JSON-RPC 2.0).
+"""MCP stdio server and shared read-only dispatch (newline-delimited JSON-RPC 2.0).
 
 Implements what mcpfs consumes: initialize, tools/list, tools/call, resources/list,
 resources/read, resources/templates/list, the MCP Skills extension (skills/list)
@@ -35,12 +35,12 @@ from .tools import TOOLS, Text, ToolInputError
 SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 SKILLS_EXT = "io.modelcontextprotocol/skills"
 VERIFICATION_SKILL = "skill://evidence-verification/SKILL.md"
+SLOW_TOOLS = frozenset({"variant_annotate", "gnomad_variant", "gnomad_constraint", "clinvar_search", "pubmed_search"})
+GENERAL_TOOLS = frozenset(name for name, tool in TOOLS.items() if not tool.local_only)
 INSTRUCTIONS = (
-    "Biological database mount: genes (MyGene/Ensembl), proteins (UniProt), variants (VEP, ClinVar, gnomAD), "
-    "structures (PDB, AlphaFold), pathways (Reactome), compounds (PubChem), literature, Visium, bulk and single-cell RNA studies. "
-    "Follow nextCursor in tools/list to see all tools. "
-    "For JSON, view=compact previews up to three rows. with_provenance includes evidence metadata in compact or text results. "
-    "If a tool answers BIOMOUNT_PENDING, retry with identical arguments after retry_after_s seconds."
+    "Trace research claims to source records. Start with gene_lookup or clinvar_search. "
+    "Use view=compact for a preview and with_provenance for sources. "
+    "Follow nextCursor when present. For a synchronous BIOMOUNT_PENDING result, retry after retry_after_s seconds."
 )
 
 
@@ -274,7 +274,7 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
                 # mcpfs indexes settings["directoryRead"] directly and panics if the key is absent.
                 "extensions": {SKILLS_EXT: {"directoryRead": False}},
             },
-            "serverInfo": {"name": "biomount", "title": "Biological databases", "version": __version__},
+            "serverInfo": {"name": "biomount", "title": "Biomount evidence review", "version": __version__},
             "instructions": instructions,
         }
     if method == "ping":
@@ -298,6 +298,8 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
                           if ("study" in t.properties or "section" in t.properties) == expression_page],
                 **({"nextCursor": following} if cursor is None else {})}
     if method == "tools/call":
+        if not snapshot and (not isinstance(params.get("name"), str) or not isinstance(params.get("arguments", {}), dict)):
+            raise RpcError(-32602, "expected a tool name and argument object")
         if compiler:
             from .verification_tools import call, schemas
             name = params.get("name")
@@ -383,6 +385,22 @@ def _handle(method, params, client_version, snapshot, project, subscriptions, dy
 # ------------------------------------------------------------------ transport
 
 
+def task_listing(page):
+    """Decorate fresh data tool schemas only for a negotiated task session."""
+    for tool in page["tools"]:
+        if tool["name"] in GENERAL_TOOLS:
+            tool["execution"] = {"taskSupport": "optional"}
+            # Avoid repeating the display name when it is just the tool id.
+            if tool.get("title", "").lower().replace(" ", "_") == tool["name"]:
+                del tool["title"]
+    return page
+
+
+def valid_progress_token(token):
+    return ((type(token) is int and abs(token) < 2**53)
+            or (isinstance(token, str) and 0 < len(token) <= 256 and token.isprintable()))
+
+
 class _Progress:
     """One timer per stdio session. Elapsed ticks never extend the server deadline."""
 
@@ -399,9 +417,7 @@ class _Progress:
         params = req.get("params")
         meta = params.get("_meta") if isinstance(params, dict) else None
         token = meta.get("progressToken") if isinstance(meta, dict) else None
-        if req.get("method") not in ("resources/read", "tools/call") or not (
-                (type(token) is int and abs(token) < 2**53) or
-                (isinstance(token, str) and 0 < len(token) <= 256 and token.isprintable())):
+        if req.get("method") not in ("resources/read", "tools/call") or not valid_progress_token(token):
             yield
             return
         key = object()
@@ -458,7 +474,7 @@ class _Progress:
             self.thread.join()
 
 
-def serve_stdio(*, snapshot=None, project=None, live=False, dynamic=False) -> None:
+def serve_stdio(*, snapshot=None, project=None, live=False, dynamic=False, full_catalog=False) -> None:
     from . import advisory_store
     from .local import catalog, pin_sources
     from contextlib import nullcontext
@@ -471,10 +487,12 @@ def serve_stdio(*, snapshot=None, project=None, live=False, dynamic=False) -> No
         sources = catalog.pin(follow_updates=True) if live else pin_sources(("GRCh37", "GRCh38"))
     feeds = nullcontext() if snapshot or project or live or dynamic else advisory_store.pin()
     with policy.mount(project=project), sources, feeds:
-        _serve(snapshot, project, dynamic)
+        _serve(snapshot, project, dynamic, full_catalog=full_catalog)
 
 
-def _serve(snapshot, project, dynamic):
+def _serve(snapshot, project, dynamic, *, full_catalog=False):
+    from .mcp_review import ReviewForms
+    from .mcp_tasks import CAPABILITIES, Tasks
     from .local import vep
     startup = None
     if not snapshot and not dynamic and (project is None or project.variants):
@@ -502,6 +520,12 @@ def _serve(snapshot, project, dynamic):
             stdout.write(data + "\n")
             stdout.flush()
 
+    # Study, section and literature-network adapters are opt-in. The same
+    # allowlist gates discovery and invocation, including manually named calls.
+    focused = not (full_catalog or snapshot or project)
+    enabled = GENERAL_TOOLS if focused else TOOLS.keys()
+    reviews = ReviewForms(send)
+    tasks = Tasks(send, output_lock=out_lock)
     subscriptions = Subscriptions(project, send)
     progress = _Progress(send, output_lock=out_lock)
     pending, pending_lock = {}, threading.Lock()
@@ -517,12 +541,57 @@ def _serve(snapshot, project, dynamic):
                 with pending_lock:
                     pending.pop(req["id"], None)
 
+    def task_session():
+        return client_version[0] == "2025-11-25" and not snapshot
+
     def respond(req, flag):
         reply = {"jsonrpc": "2.0", "id": req["id"]}
         try:
-            with progress.track(req):
-                reply["result"] = handle(req.get("method", ""), req.get("params") or {}, client_version,
-                                         snapshot=snapshot, project=project, subscriptions=subscriptions, dynamic=dynamic)
+            method, params = req.get("method"), req.get("params", {})
+            if not isinstance(method, str) or not isinstance(params, dict):
+                raise RpcError(-32602, "expected a method and parameter object")
+            name = params.get("name")
+            if method == "tools/call" and focused and (not isinstance(name, str) or name not in enabled):
+                raise RpcError(-32602, "tool unavailable in the default catalog")
+            if method == "tools/list" and focused and params.get("cursor") is not None:
+                raise RpcError(-32602, "invalid tool cursor")
+            if method == "initialize" and client_version[0] is not None:
+                raise RpcError(-32600, "already initialized")
+            supports_tasks = task_session()
+            if supports_tasks and method == "tools/call" and "task" in params:
+                args = params.get("arguments", {})
+                if not isinstance(name, str) or name not in GENERAL_TOOLS:
+                    raise RpcError(-32601, "task execution unavailable for this tool")
+                if not isinstance(args, dict):
+                    raise RpcError(-32602, "expected an argument object")
+                # The task manager supplies a separate cancellation flag at expiry.
+                # Do not apply the tiny synchronous mount deadline to task work.
+                with out_lock:
+                    reply["result"] = tasks.create(params, lambda: call_tool(name, args, None, project))
+                    send(reply)
+                return
+            if method.startswith("tasks/"):
+                if not supports_tasks:
+                    raise RpcError(-32601, "tasks unavailable on this connection")
+                reply["result"] = tasks.handle(method, params)
+            else:
+                with progress.track(req):
+                    result = handle(method, params, client_version, snapshot=snapshot, project=project,
+                                    subscriptions=subscriptions, dynamic=dynamic)
+                    if method == "initialize":
+                        if task_session():
+                            result["capabilities"]["tasks"] = CAPABILITIES
+                            result["instructions"] += " Use task={} for slow tools marked taskSupport=optional."
+                        if getattr(snapshot, "report_compiler", None):
+                            reviews.negotiate(client_version[0], params.get("capabilities"))
+                    elif method == "tools/list" and not snapshot:
+                        if focused:
+                            result = {"tools": [t for t in result["tools"] if t["name"] in enabled]}
+                        if supports_tasks:
+                            task_listing(result)
+                    elif method == "tools/call" and name == "draft_claim" and reviews.version:
+                        result = reviews.review(result, snapshot.report_compiler)
+                    reply["result"] = result
         except CancelledError:
             if flag is not None and flag.is_set():
                 return
@@ -539,7 +608,10 @@ def _serve(snapshot, project, dynamic):
                 send(reply)
 
     def dispatch(req):
-        if not isinstance(req, dict) or "method" not in req:
+        if not isinstance(req, dict):
+            return
+        if "method" not in req:
+            reviews.receive(req)
             return
         method = req["method"]
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
@@ -559,12 +631,14 @@ def _serve(snapshot, project, dynamic):
         if duplicate:
             send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "duplicate active id"}})
             return
-        if method in ("initialize", "ping", "tools/list", "resources/list", "skills/list", "resources/templates/list",
-                      "resources/subscribe", "resources/unsubscribe"):
+        if ((method == "tools/call" and "task" in params and task_session())
+                or method in ("initialize", "ping", "tools/list", "resources/list", "skills/list",
+                              "resources/templates/list", "resources/subscribe", "resources/unsubscribe",
+                              "tasks/list", "tasks/get", "tasks/cancel")):
             work(req)
             return
-        slow_tool = method == "tools/call" and params.get("name") in (
-            "variant_annotate", "gnomad_variant", "gnomad_constraint", "clinvar_search", "pubmed_search")
+        slow_tool = method == "tasks/result" or (method == "tools/call" and isinstance(params.get("name"), str)
+                                                and (params["name"] in SLOW_TOOLS or params["name"] == "draft_claim"))
         slow_resource = method == "resources/read" and not snapshot and str(params.get("uri")).startswith(
             ("bio://gene/", "bio://project/", "bio://about/releases.json"))
         # Keep cancelled queue entries counted until a worker consumes them.
@@ -578,7 +652,7 @@ def _serve(snapshot, project, dynamic):
             return
         (slow_pool if slow_tool or slow_resource else pool).submit(copy_context().run, work, req, flag)
 
-    mode = f"{len(TOOLS)} tools, {len(CONFIG.genes)} panel genes"
+    mode = f"{len(enabled)} tools, {len(CONFIG.genes)} panel genes"
     if snapshot:
         mode = snapshot.prefix.rstrip("/")
     elif project:
@@ -600,6 +674,8 @@ def _serve(snapshot, project, dynamic):
             else:
                 dispatch(req)
     finally:
+        reviews.close()
+        tasks.close()
         subscriptions.close()
         slow_pool.shutdown(wait=True)
         pool.shutdown(wait=True)

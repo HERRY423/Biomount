@@ -215,10 +215,9 @@ class Snapshot(FrozenResources):
             if self.manifest["entities"] != entities:
                 raise ValueError("snapshot entity identities disagree with frozen evidence")
         spec = json.loads(self.read("project.json")[1])
-        from . import spatial_analysis, rna_analysis
-        for kind, selection, dataset, views in (
-            ("spatial", "spatial", "spatial-references", spatial_analysis.VIEWS),
-            ("transcriptome", "transcriptomes", "rna-studies", rna_analysis.VIEWS),
+        for kind, selection, dataset in (
+            ("spatial", "spatial", "spatial-references"),
+            ("transcriptome", "transcriptomes", "rna-studies"),
         ):
             records = {r["identifier"]: r["path"] for r in index["records"] if r["kind"] == kind}
             if set(records) != set(spec.get(selection, [])):
@@ -245,10 +244,14 @@ class Snapshot(FrozenResources):
                 if kind == "spatial" and "tables_sha256" not in value and "expression" not in value:
                     continue  # Legacy section with only geometry.
                 hashes = value.get("tables_sha256")
-                required = views
+                if kind == "spatial":
+                    from .spatial_analysis import VIEWS as required
+                else:
+                    from . import rna_analysis
+                    required = rna_analysis.VIEWS
                 if kind == "spatial" and "registration" in value:
                     from . import spatial_frames
-                    required = {**views, **spatial_frames.VIEWS}
+                    required = {**required, **spatial_frames.VIEWS}
                     spatial_frames.verify(value, self.read(base + "spots.tsv")[1], self.read(base + "coordinates.tsv")[1])
                 if kind == "transcriptome" and "gsea" not in value and "gsea.tsv" not in (hashes or {}):
                     required = rna_analysis.LEGACY_VIEWS

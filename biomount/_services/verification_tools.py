@@ -4,9 +4,11 @@ from contextlib import nullcontext
 import json
 from pathlib import Path
 import re
+import secrets
 
 from . import claim_fields, claims, execution
 from .report import Refusal, ReportCompiler
+from .tool_views import INTEGER, STRING, array_of, record_schema, workspace_tool
 from .workspace import Workspace
 
 PAGE = 48
@@ -44,29 +46,54 @@ def open_workspace(options):
     return view
 
 
-def _schema(name, description, properties, required=()):
-    return {"name": name, "description": description,
-            "inputSchema": {"type": "object", "properties": properties, "required": list(required),
-                            "additionalProperties": False},
-            "annotations": {"readOnlyHint": True, "openWorldHint": False}}
-
-
 def schemas(view):
     tools = view.report_compiler.tool_schemas()
+    for tool in tools:
+        if tool["name"] == "report_template":
+            tool["description"] += " Choose receipts for authenticated current values."
+            for side in ("inputSchema", "outputSchema"):
+                tool[side]["properties"]["layout"]["enum"].append("receipts")
+        elif tool["name"] == "verify_report":
+            tool["description"] += " Set require_receipts to check authenticated text."
+            tool["inputSchema"]["properties"]["require_receipts"] = {"type": "boolean", "const": True}
+            tool["outputSchema"]["properties"].update(
+                verified={"const": True}, grounded_entities=INTEGER, total_entities=INTEGER,
+                grounding_coverage={"const": 1}, text_sha256=STRING)
+    claim = record_schema(id=STRING, status={"enum": list(claims.STATUSES)}, unresolved_premises=INTEGER)
     tools.extend([
-        _schema("evaluate_claims", "Evaluate every fixed claim against both snapshots. Page through statuses "
-                "using nextCursor. Undetermined means incomplete evidence.",
-                {"cursor": {"type": "string", "pattern": "^[1-9][0-9]{0,5}$"}}),
-        _schema("draft_claim", "Draft one listed premise for human review. Optional threshold is a decimal "
-                "string. This cannot change the active rules or verify evidence.",
-                {"id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$"},
-                 "premise": {"type": "integer", "minimum": 1},
-                 "threshold": {"type": "string", "maxLength": 48}},
-                ("id", "premise")),
+        workspace_tool(
+            "evaluate_claims", "Evaluate all claims on both snapshots. Follow nextCursor for more. "
+            "Undetermined means incomplete evidence.",
+            {"cursor": {"type": "string", "pattern": "^[1-9][0-9]{0,5}$"}},
+            record_schema(
+                evaluation_id=STRING, rules_sha256=STRING, snapshots=record_schema(baseline=STRING, current=STRING),
+                total_claims=INTEGER, summary=record_schema(**dict.fromkeys(claims.STATUSES, INTEGER)),
+                human_endorsed={"const": False}, claims=array_of(claim),
+                nextCursor=STRING, optional=("nextCursor",))),
+        # Another invocation can prompt the reviewer again, even though the rules stay fixed.
+        workspace_tool(
+            "draft_claim", "Propose one listed premise for human review. A draft leaves the active rules unchanged.",
+            {"id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$"},
+             "premise": {"type": "integer", "minimum": 1},
+             "threshold": {"type": "string", "maxLength": 48, "description": "Decimal string."}},
+            record_schema(
+                status={"const": "draft"}, machine_grounded={"const": False}, human_endorsed={"const": False},
+                human_review_required={"const": True}, rules_sha256=STRING, id=STRING, premise=INTEGER,
+                original_sha256=STRING, proposed_sha256=STRING, condition=record_schema(field=STRING),
+                review=record_schema(status={"type": "string", "const": "confirmed_for_review"}),
+                optional=("review",)),
+            required=("id", "premise"), idempotent=False),
     ])
     if hasattr(view, "watch_summary"):
-        tools.append(_schema("watch_check", "Read the startup audit of the current snapshot against the pinned "
-                             "Observatory feed. Check its scope, observation date and coverage gaps.", {}))
+        counts = ("matches", "review", "unassessed_records", "unchanged", "already_current", "uncovered",
+                  "unresolved_dependencies", "advisories", "claims", "steps", "outputs")
+        tools.append(workspace_tool(
+            "watch_check", "Inspect startup review leads and coverage gaps against the pinned Observatory feed.", {},
+            record_schema(
+                rules_sha256=STRING, audit_id=STRING, feed_id=STRING, snapshot_id=STRING, notice=STRING,
+                summary=record_schema(**dict.fromkeys(counts, INTEGER)),
+                observatory=record_schema(release_id=STRING, scope={"enum": ["sample", "full"]},
+                                          observed=STRING, pinned={"type": "boolean"}))))
     return tools
 
 
@@ -133,12 +160,35 @@ def _draft(compiler, args):
 
 def call(view, name, args):
     compiler = view.report_compiler
-    if name in ("list_claims", "report_template", "verify_report"):
+    receipts = isinstance(args, dict) and (
+        name == "report_template" and args.get("layout") == "receipts" or
+        name == "verify_report" and "require_receipts" in args)
+    if name in ("list_claims", "report_template", "verify_report") and not receipts:
         return compiler.call(args, name=name)
     try:
         if not isinstance(args, dict):
             raise Refusal("expected_arguments")
-        if name == "evaluate_claims":
+        if receipts:
+            from . import grounded
+            # An in-memory key lives only as long as this fixed workspace.
+            # The caller can neither choose it nor submit text for signing.
+            key = vars(compiler).setdefault("_receipt_key", secrets.token_bytes(32))
+            if name == "report_template":
+                if set(args) != {"layout"}:
+                    raise Refusal("invalid_layout")
+                proof = grounded.cite(compiler, key)
+                result = {"rules_sha256": proof["rules_sha256"], "total_premises": len(proof["citations"]),
+                          "template": proof["text"], "layout": "receipts"}
+            else:
+                if (set(args) - {"require_receipts", "template", "anchored"}
+                        or args["require_receipts"] is not True or args.get("anchored", True) is not True):
+                    raise Refusal("strict_mode_required")
+                result = grounded.verify_report(compiler, key, args.get("template"))
+                if not result["verified"]:
+                    raise Refusal("unbound_report", **{k: result[k] for k in (
+                        "grounding_coverage", "grounded_entities", "total_entities", "issues", "missing_premises")})
+                result["text"] = args["template"]
+        elif name == "evaluate_claims":
             result = _evaluate(compiler, args)
         elif name == "draft_claim":
             result = _draft(compiler, args)

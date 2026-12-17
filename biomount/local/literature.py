@@ -11,11 +11,10 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ..fetch import LocalMiss
+from . import LITERATURE_MIME as MIME, LITERATURE_VIEWS as VIEWS
 
 FORMAT = "biomount.inciteful.v1"
 ENDPOINT = "https://incitefulmed.com/academic/mcp"
-VIEWS = ("similar", "network_similar", "important", "reviews", "recent", "references", "citations")
-MIME = {"bibtex": "application/x-bibtex", "ris": "application/x-research-info-systems"}
 WORK = re.compile(r"W[1-9][0-9]{0,19}")
 METADATA = ("openalex_id", "doi", "title", "year", "venue", "authors", "author_count", "type",
             "version", "is_retracted", "cited_by_count", "pmid", "pmcid", "best_oa", "inciteful_url")

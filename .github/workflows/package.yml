@@ -5,6 +5,10 @@ on:
   push:
   workflow_dispatch:
     inputs:
+      generate_provenance:
+        description: "Generate public Sigstore provenance for the protected release tag"
+        type: boolean
+        default: false
       publish_version:
         description: "Leave blank for checks only. To publish from a protected vX.Y.Z tag, enter X.Y.Z."
         required: false
@@ -15,6 +19,8 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      subjects: ${{ steps.subjects.outputs.sha256 }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -29,6 +35,9 @@ jobs:
           version=$(python -c 'import biomount; print(biomount.__version__)')
           python scripts/distribution.py build --version "$version" --out "$RUNNER_TEMP/built"
           cp -r "$RUNNER_TEMP/built/dist" dist
+      - id: subjects
+        working-directory: dist
+        run: echo "sha256=$(sha256sum *.whl *.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
       - name: Install without a package index and replay outside the checkout
         env:
           BIOMOUNT_MODE: offline
@@ -65,8 +74,14 @@ jobs:
           assert (summary["claims"], summary["steps"], summary["outputs"]) == (3, 2, 1), summary
           PY
           python examples/public-drift/claims.py --work replay
-          bm claim --baseline replay/frozen/[0-9a-f]* --current replay/drift/snapshots/[0-9a-f]* \
+          biomount audit claims --baseline replay/frozen/[0-9a-f]* --current replay/drift/snapshots/[0-9a-f]* \
             --rules replay/rules.json --verify replay/evaluation
+          bm init study
+          bm lock study
+          bm claim --locked study/biomount.lock --out proof
+          biomount verify --locked study/biomount.lock --verify proof
+          bm publish --locked study/biomount.lock --out crate
+          bm publish --locked study/biomount.lock --verify crate
           printf 'VCV000598618.1\n' > manuscript.md
           lock=$(bm claim lock manuscript.md --bind review 1 VCV000598618.1 figure --out claims.lock)
           echo "PANEL_LOCK=$(jq -er .lock_id <<< "$lock")" >> "$GITHUB_ENV"
@@ -79,13 +94,21 @@ jobs:
           version=$(python -c 'import biomount; print(biomount.__version__)')
           python scripts/distribution.py build --version "$version" --from-dist dist --out "$out"
           python scripts/distribution.py verify "$out" --version "$version"
+          pin=$(sha256sum "$out/SHA256SUMS" | cut -d" " -f1)
+          python scripts/stage_channels.py "$out" --version "$version" --expect "$pin" --out "$RUNNER_TEMP/additional"
+          python scripts/stage_channels.py "$out" --version "$version" --expect "$pin" --verify "$RUNNER_TEMP/additional"
+          python scripts/stage_replay.py "$out" --version "$version" --expect "$pin" --out "$RUNNER_TEMP/replay.pyz"
+          mv "$RUNNER_TEMP/test/crate" "$RUNNER_TEMP/test/study/crate"
+          python -I -S "$RUNNER_TEMP/replay.pyz" "$RUNNER_TEMP/test/study" \
+            --expect-lock "$(sha256sum "$RUNNER_TEMP/test/study/biomount.lock" | cut -d" " -f1)" \
+            --expect-statement "$(sha256sum "$RUNNER_TEMP/test/study/crate/statement.json" | cut -d" " -f1)"
           python scripts/distribution.py action "$out" --version "$version" --out "$RUNNER_TEMP/biomount-watch-action"
           python -m venv "$RUNNER_TEMP/candidate"
           . "$RUNNER_TEMP/candidate/bin/activate"
           cd "$out"
           python -m pip install --no-index --no-deps dist/*.whl
           python -m pip check
-          for entry in watch claim report serve data; do bm "$entry" --help; done
+          for entry in init lock cite claim verify watch trace publish serve pack x report data; do bm "$entry" --help; done
           python - <<'PY'
           import json, pathlib, subprocess
           package, = json.loads(pathlib.Path("server.json").read_bytes())["packages"]
@@ -118,6 +141,13 @@ jobs:
         with:
           name: standalone-action-review
           path: ${{ runner.temp }}/biomount-watch-action/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verifier-and-channel-inputs
+          path: |
+            ${{ runner.temp }}/replay.pyz
+            ${{ runner.temp }}/additional/
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -207,9 +237,25 @@ jobs:
           python -m pip install pytest
           python -m pytest -q test_daemon.py
 
-  publish:
+  provenance:
     needs: [build, installed-wheel]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_version != '' && github.ref_type == 'tag' && github.ref_protected
+    if: github.event_name == 'workflow_dispatch' && inputs.generate_provenance && github.ref_type == 'tag' && github.ref_protected
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    # The upstream verifier authenticates the reusable workflow by its release tag.
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.build.outputs.subjects }}
+      upload-assets: false
+
+  publish:
+    needs: [build, installed-wheel, provenance]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.installed-wheel.result == 'success' &&
+      (!inputs.generate_provenance || needs.provenance.result == 'success') &&
+      github.event_name == 'workflow_dispatch' && inputs.publish_version != '' && github.ref_type == 'tag' && github.ref_protected }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

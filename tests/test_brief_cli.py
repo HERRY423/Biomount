@@ -11,7 +11,7 @@ from biomount.config import CONFIG
 
 @pytest.mark.parametrize("command,route", [
     ("watch", ["audit", "advisories"]),
-    ("claim", ["impact", "evaluate"]),
+    ("claim", ["impact", "evaluate", "--graph"]),
     ("data", ["data"]),
     ("serve", ["serve"]),
     ("report", ["report"]),
@@ -54,7 +54,7 @@ def test_offline_snapshot_and_missing_feed(monkeypatch, tmp_path, capsys):
 
 
 def test_public_help_and_explicit_opt_in(capsys, monkeypatch):
-    assert tuple(brief_cli.ROUTES) == ("watch", "claim", "report", "serve", "data")
+    assert tuple(brief_cli.ROUTES) == ("init", "lock", "cite", "claim", "verify", "watch", "trace", "publish")
     assert brief_cli.main([]) == 0
     text = capsys.readouterr().out
     assert all(word in text for word in brief_cli.ROUTES)

@@ -195,11 +195,7 @@ def evaluate_claims(
 ) -> ClaimEvaluation:
     """Evaluate JSON or .claim rules on verified snapshots. Return the claims.json document."""
     import json
-    if TYPE_CHECKING:
-        from biomount._evidence import claim_dsl
-    else:
-        from . import claim_dsl
-    from biomount import claim_v3, claims, drift, policy
+    from biomount import claims, drift, policy
     from biomount.snapshots import Snapshot
     from biomount.workspace import Workspace
 
@@ -212,13 +208,7 @@ def evaluate_claims(
         else:
             snaps = {"baseline": Snapshot(baseline), "current": Snapshot(current)}
             comparison = drift.compare(snaps["baseline"], snaps["current"])
-        path = Path(rules)
-        with path.open("rb") as stream:
-            raw = stream.read(claim_v3.MAX_BYTES + 1)
-        if len(raw) > claim_v3.MAX_BYTES:
-            raise ValueError("oversized rules")
-        spec = (claim_dsl.compile_rules(raw.decode("utf-8-sig"), snaps["baseline"].root)
-                if path.suffix == ".claim" else claims.read_rules(raw))
+        spec = claims.load_rules(rules, snaps["baseline"].root)
         summary, files = claims.evaluate(snaps, comparison, spec)
         _finish(files, summary["evaluation_id"], expect, out, verify)
         return json.loads(files["claims.json"])

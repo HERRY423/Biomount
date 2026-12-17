@@ -272,15 +272,9 @@ def _run_audit(args):
 
 
 def _watch_rules(path, snapshot):
-    from . import claim_dsl, claim_v3, claims
+    from . import claims
     try:
-        with path.open("rb") as stream:
-            raw = stream.read(claim_v3.MAX_BYTES + 1)
-        if len(raw) > claim_v3.MAX_BYTES:
-            raise ValueError("oversized rules")
-        if path.suffix == ".claim":
-            return claim_dsl.compile_rules(raw.decode("utf-8-sig"), snapshot.root)
-        return claims.read_rules(raw)
+        return claims.load_rules(path, snapshot.root)
     except (OSError, ValueError, RecursionError, TypeError, KeyError) as exc:
         # Compiler diagnostics can contain local names, paths or identifiers.
         raise ValueError("cannot read or validate local claim rules") from exc

@@ -52,7 +52,7 @@ Use `biomount.claim.v2` JSON or a UTF-8 [`.claim` file](claim-language.md). The 
 
 The directory contains the template, text, an escaped script-free HTML view, claim proofs, review TSV, both selection receipts and optional paper receipts. `proof.json` binds file hashes, snapshot IDs, the evaluation ID, template offsets and slot bindings. The evaluation also commits to the implementation. Preserve the producing wheel to repeat a check after a software change. The HTML view cannot verify signatures.
 
-Use a trusted copy of the rules and inputs. Without `--template` or `--table`, replay reads the supplied directory's template. Pin `--expect REPORT_ID` from an independent channel or require a known publisher. A self-consistent unsigned replacement cannot prove authorship. With OpenSSH, the operator can sign locally and a reviewer can verify against an independently maintained allowed-signers file outside the report.
+Use a trusted copy of the rules and inputs. With `--legacy-slots` and no `--template`, replay reads the supplied directory's template. For strict reports the CLI generates its default layout. Repeat `--template FILE` to replay a custom layout. Pin `--expect REPORT_ID` from an independent channel or require a known publisher. A self-consistent unsigned replacement cannot prove authorship. With OpenSSH, the operator can sign locally and a reviewer can verify against an independently maintained allowed-signers file outside the report.
 
 ~~~bash
 bm report verify "${inputs[@]}" --table --out "$work/signed" --identity "$PRINCIPAL" --key "$KEY"
@@ -62,6 +62,8 @@ bm report verify "${inputs[@]}" --table --verify "$work/signed" --identity "$PRI
 A signature attributes the packaged bytes to a key. It makes no claim about clinical review. Exit 0 means successful rendering or replay even when a research condition fails. For a policy gate use `bm claim --fail-on any`. Invalid reports return 2. Template errors include a code and a zero-based Unicode code point offset on stderr without echoing text.
 
 ## Read-only MCP tool
+
+For new sessions, see the [MCP client guide](mcp-agent.md) for current tool discovery, human confirmation and transport options. The examples here show the local stdio workflow.
 
 ~~~bash
 bm --mode offline serve --workspace "$COMPARISON" --report-rules "$RULES"
@@ -74,7 +76,7 @@ The operator chooses both local paths at startup. This opens the comparison reso
 3. Call `report_template` with `{}` for complete comparison sentences or `{"layout":"current"}` for compact slots. Check that the rules digest matches. A template alone cannot establish evidence.
 4. Send the returned `template` unchanged to `verify_report` in a single `template` argument. The optional `anchored` flag must be true. This call verifies [all declared premises](report-compiler-v2.md) and returns rendered text, scope, coverage and digests, or a structured refusal. Require the same evaluation ID as in step 2.
 
-To propose a condition for human review, call `draft_claim` with an ID and a one-based premise from `list_claims`. For the public APP example, `{"id":"app-review-and-frequency","premise":1,"threshold":"3"}` proposes a different review-star threshold. Supply thresholds as decimal strings. Omitting the threshold returns the original condition. The draft identifies the operator's rule set and both predicate digests. It omits file locations and has no evidence receipts. An operator must review the entire rule, including any shared nodes in a graph, before issuing a different rule set. A proposal cannot alter the session.
+To propose a condition for human review, call `draft_claim` with an ID and a one-based premise from `list_claims`. For the public APP example, `{"id":"app-review-and-frequency","premise":1,"threshold":"3"}` proposes a different review-star threshold. Supply thresholds as decimal strings. Omitting the threshold proposes the original condition. A stdio client that advertises form elicitation asks the user whether to return this exact draft for review. Declining leaves the draft out of the response. An older client receives an unconfirmed proposal. The draft identifies the operator's rule set and both predicate digests. It omits file locations and has no evidence receipts. Confirmation only releases the proposal to the client. The operator reviews the entire rule, including shared nodes, before issuing a new rule set. The session keeps its original rules.
 
 ### Add the optional Observatory check
 
@@ -100,4 +102,4 @@ The [stdio regression](../tests/test_verification_tools.py) runs an offline exch
 python -m benchmarks.grounded_reports "${inputs[@]}" --out "$work/checked"
 ~~~
 
-By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive guide (Chinese)](round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The eleven refusal controls include a deliberately inverted direction. See the [paired model trial](../benchmarks/README.md#paired-review-of-archived-clinvar-revisions) for the separate model protocol.
+By default this compares 300 inserted fields against the locked public records. Add `--capture DIR` with the [independent archive guide (Chinese)](internal/round4-validation.md) containing the 100 XML files and the retrieval log to repeat the XML comparison. The eleven refusal controls include a deliberately inverted direction. See the [paired model trial](../benchmarks/README.md#paired-review-of-archived-clinvar-revisions) for the separate model protocol.

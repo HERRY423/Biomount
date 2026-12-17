@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biomount.dev/claim/v1/statement.schema.json",
+  "title": "Biomount Claim Receipt 1.0.0 in-toto statement",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_type", "predicateType", "subject", "predicate"],
+  "properties": {
+    "_type": {"const": "https://in-toto.io/Statement/v1"},
+    "predicateType": {"const": "https://biomount.dev/claim/v1"},
+    "subject": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/subject"},
+      "prefixItems": [
+        {"properties": {"name": {"const": "baseline.reads.json"}}},
+        {"properties": {"name": {"const": "claims.json"}}},
+        {"properties": {"name": {"const": "current.reads.json"}}},
+        {"properties": {"name": {"const": "dependencies.json"}}},
+        {"properties": {"name": {"const": "ro-crate-metadata.json"}}},
+        {"properties": {"name": {"const": "rules.json"}}}
+      ]
+    },
+    "predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version", "datePublished", "evaluation_id", "rules_sha256", "software_sha256",
+        "snapshots", "drift_id", "semantics", "claims", "summary", "references"
+      ],
+      "properties": {
+        "version": {"const": "1.0.0"},
+        "datePublished": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "evaluation_id": {"$ref": "#/$defs/hash"},
+        "rules_sha256": {"$ref": "#/$defs/hash"},
+        "software_sha256": {"$ref": "#/$defs/hash"},
+        "snapshots": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["baseline", "current"],
+          "properties": {"baseline": {"$ref": "#/$defs/hash"}, "current": {"$ref": "#/$defs/hash"}}
+        },
+        "drift_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "semantics": {"const": "1.0"},
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "root", "status"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "root": {"$ref": "#/$defs/id"},
+              "status": {"enum": ["still_holds", "now_false", "undetermined", "baseline_false"]}
+            }
+          }
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["still_holds", "now_false", "undetermined", "baseline_false"],
+          "properties": {
+            "still_holds": {"$ref": "#/$defs/count"},
+            "now_false": {"$ref": "#/$defs/count"},
+            "undetermined": {"$ref": "#/$defs/count"},
+            "baseline_false": {"$ref": "#/$defs/count"}
+          }
+        },
+        "references": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "maxProperties": 4096,
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:(?:clinvar|pubmed|hgnc):[1-9][0-9]*|ensembl:ENS[GT][0-9]{11}|ga4gh:(?:VA|SQ)\\.[A-Za-z0-9_-]{32})$"
+            }
+          }
+        },
+        "sshPrincipal": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9@._+-]{0,253}$"}
+      }
+    }
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 4096},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "digest"],
+      "properties": {
+        "name": {"type": "string"},
+        "digest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha256"],
+          "properties": {"sha256": {"$ref": "#/$defs/hash"}}
+        }
+      }
+    }
+  }
+}

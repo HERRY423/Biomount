@@ -13,13 +13,13 @@ The last row shows why each claim has both a **logical value** and a **review st
 
 ## Replay the example and migrate existing rules
 
-Run these Bash commands from the repository root with the current checkout installed. You can also replace `bm` with `python -m biomount.brief_cli`. The migration step converts the historical panel's v2 rules. The remaining commands use the four example claims above.
+Run these Bash commands from the repository root with the current checkout installed. You can also replace `bm` with `python -m biomount`. The migration step converts the historical panel's v2 rules. The remaining commands use the four example claims above.
 
 ~~~bash
 work=$(mktemp -d)
 python examples/public-drift/claims.py --work "$work/case"
 pair=(--baseline "$work"/case/frozen/[0-9a-f]* --current "$work"/case/drift/snapshots/[0-9a-f]*)
-bm claim v3 migrate "$work/case/rules.json" --out "$work/migrated.json"
+bm claim migrate "$work/case/rules.json" --out "$work/migrated.json"
 bm claim "${pair[@]}" --rules examples/pillars/rules.json --out "$work/result"
 bm claim "${pair[@]}" --rules examples/pillars/rules.json --verify "$work/result"
 bm report build "$work/result" --out "$work/graph.html" "${pair[@]}" --rules examples/pillars/rules.json
@@ -29,9 +29,11 @@ Open `$work/graph.html` locally to inspect the evidence. For a formal review, ob
 
 A successful run exits with code 0 by default. With `--fail-on any`, any status other than `still_holds` yields code 1. Verification errors yield code 2.
 
-`bm claim` evaluates both v2 and v3 rules. The evaluation mode of `bm claim v3` requires a v3 graph. The migrator shares identical predicates across claims and removes duplicate premises within a conjunction. Existing v2 evaluations, workflows and registered subscriptions keep their original format. Retain the old rules, implementation and receipts to replay historical evidence.
+`bm claim` compiles text and imports v2 JSON into v3 before evaluation. Explicit v3 graphs keep their authors' node identifiers. The migrator shares identical predicates across claims and removes duplicate premises within a conjunction. Historical `biomount impact evaluate` and `biomount audit claims` commands retain the flat layout for old JSON. The explicit legacy report renderer also preserves the original slot numbering for those files. Existing receipts and signatures remain tied to the original bytes and software digest. Retain the original rules, implementation and receipts for historical replay.
 
 ## Graph syntax
+
+The [JSON Schema](../schemas/claim-v3.schema.json) checks the structure and field vocabulary. Use `biomount.claim_v3.parse` on the original bytes to check duplicate JSON keys, reference integrity, cycles, reachability, graph limits and field-specific rules. Evaluating the resulting graph against both snapshots establishes its decisions.
 
 The top-level object has the form `{"format":"biomount.claim.v3","nodes":{…},"claims":[{"id":"review","root":"gate"}]}`. A node contains either a complete observation predicate or one operator such as `{"all":["a","b"]}`, `{"any":["a","b"]}` or `{"not":"a"}`. The graph contains no executable expressions.
 
@@ -51,7 +53,7 @@ A complete claim cites all its leaves, including branches omitted from the short
 
 ### Available fields
 
-- **Existing predicates.** The graph accepts the ClinVar, stratified allele frequency (AF), RNA differential expression and restricted template predicates from [v2 rules (Chinese)](claims.md). PP3 without calibrated predictions, PS4 without case-control evidence and the original `gnomad.popmax` remain unresolved.
+- **Existing predicates.** The graph accepts the ClinVar, stratified allele frequency (AF), RNA differential expression and restricted template predicates from [v2 rules (Chinese)](zh/claims.md). PP3 without calibrated predictions, PS4 without case-control evidence and the original `gnomad.popmax` remain unresolved.
 - **Allele counts and frequencies.** `gnomad.an` and `gnomad.ac` accept nonnegative integer thresholds and retain receipts for AF and its frequency context. `gnomad.faf95_popmax` reads the reported exome or genome FAF95. A missing value or population name, different populations across snapshots, or absent or failed filter checks leave the predicate unresolved. Overall AF cannot establish FAF95.
 - **Gene constraints.** `constraint.LOEUF`, `constraint.pLI` and `constraint.mis_z` compare the archived values.
 - **Gene and transcript annotations.** `gene.symbol`, `mane.select` and `vep.consequence` support exact text equality and inequality. MANE requires one Select row and compares the versioned Ensembl transcript. `vep.sift`, `vep.polyphen`, `vep.hgvsc`, `vep.hgvsp` and `vep.transcript_version` also require a stable, unversioned ENST identifier in `transcript`. The comparison must identify the field unambiguously on both sides. Missing matches remain unresolved.
@@ -94,7 +96,7 @@ A claim can be `machine_grounded` even when the evidence disproves it. `human_en
 
 ## Supported consumers
 
-Use `bm claim compile --v3` for a flat rule or write a nested
+Use `bm claim compile` for a flat rule or a nested
 `any(...)`, `all(...)` or `not(...)` expression. Graphs retain their logic
 when rendered in [strict reports](report-compiler-v2.md), reviewed in the
 [offline browser](report-browser.md), registered for impact, checked against

@@ -1,0 +1,20 @@
+# Copy to .github/workflows/ in a Biomount checkout.
+name: Claim Pack replay
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Check pin, selectors, graph, historical outcomes and read receipts
+        run: |
+          python -m biomount --mode offline pack lint clinvar/review-stars \
+            --sha256 e9301dd731a861947c3fd210c94ec732858ce977c4fd5a9795fec53d826050da

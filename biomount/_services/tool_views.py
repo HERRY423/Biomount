@@ -11,6 +11,27 @@ def array_of(item):
     return {"type": "array", "items": item}
 
 
+def read_only_hints(*, open_world=False, idempotent=True):
+    # Hints describe the operation, not cache freshness or access permissions.
+    return {"readOnlyHint": True, "destructiveHint": False,
+            "idempotentHint": idempotent, "openWorldHint": open_world}
+
+
+def record_schema(*, optional=(), **fields):
+    """Require a stable core of fields while allowing additive metadata."""
+    return {**object_schema(**fields), "required": [key for key in fields if key not in optional]}
+
+
+def workspace_tool(name, description, properties, output, *, required=(), idempotent=True):
+    return {
+        "name": name, "description": description,
+        "inputSchema": {**object_schema(**properties), "additionalProperties": False,
+                        **({"required": list(required)} if required else {})},
+        "outputSchema": output,
+        "annotations": read_only_hints(idempotent=idempotent),
+    }
+
+
 NULLABLE_STRING = {"type": ["string", "null"]}
 NULLABLE_NUMBER = {"type": ["number", "null"]}
 NULLABLE_BOOL = {"type": ["boolean", "null"]}
@@ -26,6 +47,7 @@ SUMMARY_FIELDS = {
         symbol=NULLABLE_STRING,
         name=NULLABLE_STRING,
         hgnc_id=NULLABLE_STRING,
+        entrez_id={"type": ["integer", "string", "null"]},
         ensembl_gene_id=NULLABLE_STRING,
         canonical_transcript=NULLABLE_STRING,
         components=NULLABLE_OBJECT,

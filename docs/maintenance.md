@@ -6,13 +6,13 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 665 |
-| Runtime source lines | 50,598 |
-| All source lines | 84,244 |
+| Repository files | 762 |
+| Runtime source lines | 52,528 |
+| All source lines | 89,871 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
-| Long CLI commands | 34 |
-| Public bm routes | 5 |
+| Long CLI commands | 33 |
+| Public bm routes | 8 |
 | Claim operations | 5 |
 | mcpfs patches | 0 |
 | mcpfs patch lines | 0 |
@@ -35,6 +35,10 @@ Local release checks do not establish publication, remote policy enforcement, ex
 
 ## Command migration
 
+The two executables share [eight study operations](study.md). The help screen also lists `serve`, `pack` and `x`. Use `bm serve --daemon DIR` for a local session. Older scripts can keep `biomountd serve DIR` and `biomountd request`. Without arguments, `bm` displays help and `biomount` keeps stdio startup for existing mounts. The compatibility launcher retains long maintenance commands. Author new rules in [one text format](claim-language.md). The public claim command compiles them and imports v2 JSON into a v3 graph with a 4 MiB input cap. Keep the original inputs and versions for signed replays.
+
+The default unscoped stdio catalog now lists 14 general tools. Start with `--full-catalog` to restore all 29, or select a project that declares the local studies or networks. Use [a fixed comparison](mcp-agent.md#prepare-one-comparison) to expose only verification tools. For an existing acquisition or analysis workflow, keep its engine and register its evidence for review. Changes to adapters must keep the [core import tests](../tests/test_core_imports.py) green.
+
 | Development builds | Candidate |
 | --- | --- |
 | `bm verify report ...` | `bm report verify ...` requires complete structured coverage by default. Reserve `--legacy-slots` for old field templates |
@@ -43,11 +47,11 @@ Local release checks do not establish publication, remote policy enforcement, ex
 | `bm admin data ...` | `bm data ...` |
 | `bm admin advisory`, `observatory`, `columnar`, `freeze` | `bm data COMMAND ...` |
 | `bm claim compile`, `v3`, `draft`, `index`, `lock` | `bm claim COMMAND ...` |
-| `bm claim adjudicate`, `cache`, `timeline`, `fragility`, `badge`, `contribute`, `incremental` | `bm exp COMMAND ...` |
-| `bm sandbox`, `bm admin domain`, `omics`, `backing`, `mount` | `bm exp COMMAND ...` |
+| `bm claim adjudicate`, `cache`, `timeline`, `fragility`, `badge`, `contribute`, `incremental` | `bm x COMMAND ...` |
+| `bm sandbox`, `bm admin domain`, `omics`, `backing`, `mount` | `bm x COMMAND ...` |
 | Other `bm admin ...` | Use the full `biomount ...` maintenance entry point |
 
-`bm exp` is a private opt-in namespace. It accepts only the named experiments in `bm exp --help`. Frozen experimental help may display the old spelling. The full maintenance CLI retains its historical commands for existing scripts. Put global options before the command. Run `bm --mode offline data check` to check the current mode.
+`bm x` lists optional operations. The old `bm exp` spelling remains available. `bm data` and `bm report` also work as `bm x data` and `bm x report`. Frozen experimental help may display the old spelling. The full maintenance CLI retains its historical commands for existing scripts. Put global options before the command. Run `bm --mode offline data check` to check the current mode.
 
 ## Source layout
 
@@ -56,3 +60,7 @@ Source groups under `biomount/` separate the catalog adapters, analysis readers,
 For a private dotted import such as `import biomount.omics`, switch to `import biomount.experimental.omics as omics`. Existing explicit requests such as `from biomount import omics` resolve lazily to the same module as `from biomount.experimental import omics`. New integrations should use the latter. The contribution helper remains available at `biomount.contribution` for the public advisory review path.
 
 The frozen sandbox resolves the checkout and backend relative to its own file. Its source remains at the root until that freeze is lifted. Its short command is opt-in. Neither the weekly builder nor the default demo requires KVM or experimental imports.
+
+## Documentation
+
+Use Python 3.12 with `mkdocs-material==9.8.2` and run `python -m mkdocs build --strict -d /tmp/biomount-docs` in a fresh output location. Keep the first exercise and expected result in sync with the Chinese guide. The static site excludes internal notes and links repository-only sources to GitHub. The [reader build](browser-review.md) is a separate offline artifact.

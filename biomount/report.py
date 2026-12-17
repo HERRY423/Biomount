@@ -13,10 +13,11 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
 
-from . import claim_dsl, claim_fields, claim_signing, claim_v3, claims, drift, execution, policy, report_memo
+from . import claim_fields, claim_signing, claim_v3, claims, drift, execution, policy, report_memo
 from .local.pubmed import pmid
 from .projects import json_bytes
 from .snapshots import Snapshot, digest, safe_path
+from .tool_views import INTEGER, STRING, array_of, record_schema, workspace_tool
 from .workspace import SIDES, Workspace
 
 LIMIT = 65536
@@ -510,23 +511,22 @@ class ReportCompiler:
         self.snapshots = snapshots
         if len({s.manifest["assembly"] for s in snapshots.values()}) != 1:
             raise Refusal("assembly_mismatch")
-        with Path(rules).open("rb") as stream:
-            raw = stream.read(claim_v3.MAX_BYTES + 1)
-        if len(raw) > claim_v3.MAX_BYTES:
-            raise Refusal("oversized_rules")
-        spec = (claim_dsl.compile_rules(raw.decode("utf-8-sig"), snapshots["baseline"].root)
-                if Path(rules).suffix == ".claim" else claims.read_rules(raw))
-        self.spec = spec
-        self.rules_sha256 = execution.digest(spec)
-        self.graph = spec["format"] == claim_v3.FORMAT
+        try:
+            spec = claims.load_rules(rules, snapshots["baseline"].root, legacy=True)
+        except claims.OversizedRules as exc:
+            raise Refusal("oversized_rules") from exc
+        # Only the explicit legacy slot renderer can use flat premises.
+        # Retain its original order (including duplicates) and declared digest.
+        self._legacy = spec if spec["format"] == claims.FORMAT else None
+        self.spec = claim_v3._migrate(spec) if self._legacy else spec
+        self.rules_sha256 = execution.digest(self.spec)
+        self.graph = self.spec["format"] == claim_v3.FORMAT
         self.citations = Path(citations) if citations else resources.files("biomount").joinpath("data").joinpath("citations")
         for snapshot in snapshots.values():
-            project = json.loads(snapshot.read("project.json")[1])
-            if (snapshot.contains_sample_data or project.get("privacy", "open") not in ("open", "offline")
-                    or snapshot.manifest.get("execution", {}).get("mode") == "private"):
+            if not claims.public_snapshot(snapshot, legacy=True):
                 raise Refusal("private_comparison")
         self.comparison = comparison
-        self.rules = {name: {"id": name, "all": terms} for name, terms in claims.predicates(spec).items()}
+        self.rules = {name: {"id": name, "all": terms} for name, terms in claims.predicates(self.spec).items()}
         self.refs = {side: _paper_index(snap) for side, snap in snapshots.items()}
 
     def _paper_binding(self, ident, terms, pos):
@@ -542,11 +542,11 @@ class ReportCompiler:
 
     def table(self):
         """Use a canonical layout when no user-authored interpretation is wanted."""
-        if self.graph:
+        if not self._legacy:
             return self.anchored_table()
         lines = ["Source | Field | Baseline | Current | Rule status\n"]
-        for name, rule in self.rules.items():
-            prefix = "{{bio:" + name + ":"
+        for rule in self._legacy["claims"]:
+            prefix = "{{bio:" + rule["id"] + ":"
             for i, term in enumerate(rule["all"], 1):
                 source = "entity" if {"variation_id", "vrs_id", "feature_id"} & term.keys() else "record"
                 slots = [prefix + str(i) + "." + part + "}}" for part in (source, "field", *SIDES)]
@@ -572,8 +572,7 @@ class ReportCompiler:
         evaluation = json.loads(files["claims.json"])
         if evaluation["redacted"] or evaluation["contains_sample_data"]:
             raise Refusal("private_comparison")
-        evaluated = claim_v3.presentation(evaluation) if self.graph else evaluation["claims"]
-        rows = {row["id"]: row for row in evaluated}
+        rows = {row["id"]: row for row in claim_v3.presentation(evaluation)}
         batches = {s: json.loads(files[s + ".reads.json"]) for s in SIDES}
         papers = {s: claims._Reads(self.snapshots[s], False) for s in SIDES}
         bindings = []
@@ -635,17 +634,18 @@ class ReportCompiler:
             raise Refusal("invalid_report_mode")
         if not isinstance(text, str) or len(text.encode()) > LIMIT:
             raise Refusal("invalid_template_size")
-        if anchored or self.graph or ANCHOR.search(text):
+        if anchored or not self._legacy or ANCHOR.search(text):
             return self._anchored(text, signer, narrative)
         tokens = list(SLOT.finditer(text))
         if len(tokens) > 512:
             raise Refusal("too_many_slots", tokens[512].start())
         selected = {m["claim"] for m in tokens if m["claim"] in self.rules}
-        if any(t["record"].startswith("sha256:") for name in selected for t in self.rules[name]["all"]):
+        rules = [r for r in self._legacy["claims"] if r["id"] in selected]
+        if any(t["record"].startswith("sha256:") for rule in rules for t in rule["all"]):
             raise Refusal("masked_record")
         rows, files = {}, {}
         if selected:
-            spec = {"format": claims.FORMAT, "claims": [r for name, r in self.rules.items() if name in selected]}
+            spec = {"format": claims.FORMAT, "claims": rules}
             summary, files = claims.evaluate(self.snapshots, self.comparison, spec)
             evaluation = json.loads(files["claims.json"])
             if evaluation["redacted"] or evaluation["contains_sample_data"]:
@@ -705,7 +705,7 @@ class ReportCompiler:
         info = {"format": "biomount.report.v1", "evaluation_id": summary["evaluation_id"],
                 "snapshots": {s: snap.id for s, snap in self.snapshots.items()},
                 "scope": "machine_grounded_slots_only", "signer": signer, "bindings": bindings,
-                "declared_rules_sha256": execution.digest(self.spec), "omitted_rules": len(self.rules) - len(selected),
+                "declared_rules_sha256": execution.digest(self._legacy), "omitted_rules": len(self.rules) - len(selected),
                 "files": {name: digest(data) for name, data in files.items()}}
         info["report_id"] = execution.digest(info)
         files["proof.json"] = json_bytes(info)
@@ -713,28 +713,29 @@ class ReportCompiler:
 
     @staticmethod
     def tool_schema():
-        return {"name": "verify_report", "description": "Include the current value of every declared premise. "
-                "Use {{bio:CLAIM#1:gnomad.af:current|sci2}}, {{bio:CLAIM#1:entity}} and {{bio:CLAIM#1:direction}}. "
-                "The service always checks complete scope. A failed predicate is a valid result.",
-                "inputSchema": {"type": "object", "properties": {"template": {"type": "string", "maxLength": LIMIT},
-                                                                "anchored": {"type": "boolean", "const": True, "default": True}},
-                                "required": ["template"], "additionalProperties": False},
-                "annotations": {"readOnlyHint": True, "openWorldHint": False}}
+        row = record_schema(claim=STRING, status={"enum": list(claims.STATUSES)}, predicates=array_of(STRING))
+        return workspace_tool(
+            "verify_report", "Check every declared premise using the output of report_template. "
+            "A failed predicate is a valid result.",
+            {"template": {"type": "string", "maxLength": LIMIT},
+             "anchored": {"type": "boolean", "const": True, "default": True}},
+            record_schema(report_id=STRING, evaluation_id=STRING, text=STRING,
+                          scope={"const": "machine_grounded_fields"}, coverage=array_of(row), notice=STRING),
+            required=("template",))
 
     @classmethod
     def tool_schemas(cls):
-        def read_only(name, description, properties):
-            return {"name": name, "description": description,
-                    "inputSchema": {"type": "object", "properties": properties, "additionalProperties": False},
-                    "annotations": {"readOnlyHint": True, "openWorldHint": False}}
-
+        common = {"rules_sha256": STRING, "total_premises": INTEGER}
+        premise = record_schema(id=STRING, premise=INTEGER, field=STRING, label=STRING, current=STRING)
         return [
-            read_only("list_claims", "List the operator's claim IDs, premise numbers, labels and current slots. "
-                      "Follow nextCursor to see more. This does not evaluate the evidence.",
-                      {"cursor": {"type": "string", "pattern": "^[1-9][0-9]{0,5}$"}}),
-            read_only("report_template", "Generate a complete strict template. Pass its template to verify_report. "
-                      "Use current for compact, self-describing measurements.",
-                      {"layout": {"type": "string", "enum": ["sentences", "current"], "default": "sentences"}}),
+            workspace_tool(
+                "list_claims", "List fixed premises and slots without evaluating them. Follow nextCursor for more.",
+                {"cursor": {"type": "string", "pattern": "^[1-9][0-9]{0,5}$"}},
+                record_schema(**common, claims=array_of(premise), nextCursor=STRING, optional=("nextCursor",))),
+            workspace_tool(
+                "report_template", "Generate a complete template for verify_report. Choose current for compact values.",
+                {"layout": {"type": "string", "enum": ["sentences", "current"], "default": "sentences"}},
+                record_schema(**common, template=STRING, layout={"enum": ["sentences", "current"]})),
             cls.tool_schema(),
         ]
 
@@ -860,7 +861,7 @@ def command(argv):
     sources.add_argument("--workspace", type=Path)
     sources.add_argument("--baseline", type=Path)
     parser.add_argument("--current", type=Path)
-    parser.add_argument("--rules", type=Path, required=True, help="claim.v2/v3 JSON or UTF-8 .claim source")
+    parser.add_argument("--rules", type=Path, required=True, help="UTF-8 .claim source or previously compiled JSON")
     parser.add_argument("--citations", type=Path, help="trusted local directory of VCV-accession.version.xml.gz files")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--anchored", action="store_true", help="require complete typed evidence (default)")

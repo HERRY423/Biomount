@@ -1,32 +1,68 @@
 # Check a change in research evidence offline
 
-[Proof browser](report-browser.md) · [MCP client setup](../README.md#connect-an-mcp-client) · [中文手册](zh/manual.md#用公共变更公告检查私有研究)
+[Test two conditions](#test-two-conditions-on-the-same-record) · [Check your own files](#check-your-own-vcf-or-manuscript) · [MCP client setup](mcp-agent.md#connect-an-mcp-client) · [中文手册](zh/manual.md#用公共变更公告检查私有研究)
 
 ## Try the historical example
 
 From the repository root with Python 3.9 or newer, run the following command. It uses only bundled public records and the standard library.
 
 ```sh
-python -m biomount watch --demo --text
+python -m biomount watch --demo --text --html review.html
 ```
 
-Expect **3 matches and 4 uncovered fields**. Between ClinVar records `VCV000598618.1` and `.10`, the review status rose from one star to two, the submitter count changed from one to three, and the last evaluation date changed. The classification stayed the same. The example covers none of the four fields for `VCV000587514.5`. These counts refer to fields. They say nothing about patient risk.
+Open `review.html`. Expect **3 matches and 4 uncovered fields**. Between ClinVar records `VCV000598618.1` and `.10`, the review status rose from one star to two, the submitter count changed from one to three, and the last evaluation date changed. The classification stayed the same. The example covers none of the four fields for `VCV000587514.5`. These are field counts. Review the source before making any clinical judgment.
 
-For the [0.3.0 release](https://github.com/HERRY423/Biomount/releases/tag/v0.3.0), download the universal Python wheel and `SHA256SUMS` and [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
+### Using a released wheel
+
+Download the [0.3.0 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
 
 ```sh
 python -m pip install --no-index --no-deps ./biomount-0.3.0-py3-none-any.whl
 bm watch --demo --text --out exercise
-bm report build exercise --out review.html
+bm report build exercise --out exercise.html
 ```
 
-Open `review.html` locally. The audit directory contains `README.md`, `SUMMARY.txt`, `findings.tsv` and `audit.json`. Choose a new output path each time. The demo checks a pinned historical example once, reads no private VCF and installs no feed. It has no publisher signature. A separate [signed practice file](demo/README.md) lets you try local signature verification.
+Open `exercise.html` locally. Each run needs a fresh output path. The `exercise` folder contains `README.md`, `SUMMARY.txt`, `findings.tsv` and `audit.json`. This demo checks pinned public records without installing a feed. For local signature verification use the [signed practice file](demo/README.md).
 
 In 0.3.0, omit `--text` for JSON. Current sources show a summary in a terminal and write JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
 
+## Test two conditions on the same record
+
+A review star can change without invalidating every claim about the record. Try the threshold from the [README](../README.md) alongside a second condition on the same field. The first fails while the second still holds.
+
+Run this Bash example from the current repository root. The example uses the standard library. Install the checkout with `python -m pip install .` in a separate virtual environment to get `bm`, or substitute `python -m biomount` for `bm` below. The released 0.3.0 CLI predates direct `.claim` evaluation.
+
+```bash
+work=$(mktemp -d)
+python examples/public-drift/claims.py --work "$work/case"
+cat > "$work/review.claim" <<'RULES'
+claim below_two: clinvar.review_stars(VCV000598618, gene=BRAF) < 2.
+claim reviewed: clinvar.review_stars(VCV000598618, gene=BRAF) >= 1.
+RULES
+inputs=(--baseline "$work"/case/frozen/[0-9a-f]*
+        --current "$work"/case/drift/snapshots/[0-9a-f]*
+        --rules "$work/review.claim")
+bm claim "${inputs[@]}" --out "$work/decisions"
+bm report verify "${inputs[@]}" --out "$work/report"
+bm report verify "${inputs[@]}" --verify "$work/report"
+bm report build "$work/report" "${inputs[@]}" --out "$work/review.html"
+echo "$work/review.html"
+```
+
+The first script prepares the snapshots and checks the full 50-pair public panel. The next commands apply **your two conditions** to one record. The example has one snapshot on each side. Use exact, independently verified paths in your own study.
+
+| Condition | Result in `decisions/claims.json` | What to do |
+| --- | --- | --- |
+| `below_two` | `now_false` | Revisit the statement that required fewer than two stars |
+| `reviewed` | `still_holds` | Keep the statement that required at least one star |
+
+Open the printed HTML path to inspect the values and their source locations. The two `bm report verify` calls print the same report ID, first when creating the report and then when replaying it. Retain the [original rules](claim-language.md), both snapshots, the report directory and a trusted digest for an independent [replay](report-compiler-v2.md). Missing evidence produces `undetermined` in the claim check and blocks a complete report.
+
+To share the same pair of public snapshots with an MCP client, [prepare one comparison](mcp-agent.md#prepare-one-comparison) and select your `review.claim` file. Ask the client to run `evaluate_claims` and compare the evaluation ID with the one printed by `bm claim`.
+
 ## Check your own VCF or manuscript
 
-**You need a trusted feed.** The 0.3.0 release includes no hosted weekly service. If you have no feed, try the [historical replay](#trace-a-change-to-a-figure) or the [four-source sample](#check-a-four-source-observatory-release) from a source checkout. Keep real inputs and outputs in controlled storage.
+Use an independently trusted feed and keep study files in controlled storage. If your team has yet to install a feed, try the [four-source sample](#check-a-four-source-observatory-release) from a checkout. The 0.3.0 wheel does not include a hosted weekly feed.
 
 ### Install a local advisory
 
@@ -96,7 +132,7 @@ For automation, select `--fail-on matches`, `review`, `incomplete` or `any`. A t
 
 ## Trace a change to a figure
 
-Use Bash from a source checkout with `examples/` and `benchmarks/`. Installing the source may download build tools. To stay offline, use the verified wheel instead of the `pip install .` step or substitute `python -m biomount.brief_cli` for `bm`.
+Use Bash from a source checkout with `examples/` and `benchmarks/`. Installing the source may download build tools. To stay offline, use the verified wheel instead of the `pip install .` step or substitute `python -m biomount` for `bm`.
 
 ```bash
 work=$(mktemp -d)
@@ -121,42 +157,9 @@ The change from one star to two makes `below-two` false while `at-least-one` sti
 
 For a worked editorial example, see the [ClinVar Drift Digest rehearsal](../examples/clinvar-digest/README.md). It separates historical panel observations, unsupported records and a positive control. Its practice signatures demonstrate local integrity only.
 
-## Replay one rule on the public snapshots
-
-Continue in the same shell. The historical example has exactly one snapshot per side. For a real comparison, specify the two exact snapshot paths.
-
-```bash
-cat >"$work/rules.json" <<'JSON'
-{
-  "format": "biomount.claim.v2",
-  "claims": [{
-    "id": "below-two-stars",
-    "all": [{
-      "record": "gene/BRAF/record.json", "variation_id": 598618,
-      "field": "clinvar.review_status", "op": "<", "value": 2
-    }]
-  }]
-}
-JSON
-bm claim --baseline "$work"/case/producer/frozen/[0-9a-f]* \
-  --current "$work"/case/producer/drift/snapshots/[0-9a-f]* \
-  --rules "$work/rules.json" --out "$work/result"
-cat "$work/result/claims.json"
-```
-
-Expect `now_false`. The old value 1 passes the threshold and the new value 2 fails it. Each read includes a field path and receipt digest. This rule addresses review status only. It cannot establish pathogenicity.
-
 ## Other entry points
 
-| Task | Short command | Full command |
-| --- | --- | --- |
-| Check a registered study | `bm watch --stream clinvar --name study` | `biomount audit advisories` |
-| Compare rule outcomes | `bm claim --baseline OLD --current NEW --rules rules.json --out result` | `biomount impact evaluate` |
-| Verify a frozen snapshot | `bm data verify-snapshot DIR --expect SHA256` | `biomount verify` |
-| Serve a snapshot over stdio | `bm --mode offline serve --snapshot DIR` | `biomount --mode offline serve` |
-| List installed advisories | `bm data advisory list` | `biomount advisory list` |
-
-Put global options before the verb, as in `bm --mode offline data check`. Run `bm` for help or `bm serve` to start an MCP server.
+Use `bm serve` to [connect an MCP client](mcp-agent.md) or `bm data` to manage inputs. Run `bm` for help. Global options come before the command, as in `bm --mode offline data check`. Existing scripts can use the [command migration guide](maintenance.md#command-migration).
 
 ## Maintain the example
 

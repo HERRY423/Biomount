@@ -142,12 +142,12 @@ def test_controlled_rounding_preserves_the_displayed_direction():
 
 @pytest.mark.parametrize("symbol", ["C11orf16", "HSPB2-C11orf52", "C4B_2", "APOBEC3A_B", "HOXA@", "PCDHA@"])
 def test_project_path_dsl_and_exact_hgnc_display_agree(symbol):
-    from biomount import claim_dsl, projects
+    from biomount import claim_dsl, claims, projects
 
     project = projects.Project.parse({"format": projects.PROJECT_FORMAT, "name": "test",
                                       "assembly": "GRCh38", "genes": [symbol]})
     graph = claim_dsl.compile_rules(f'claim test: gene.symbol(gene="{symbol}") == "{symbol}".')
-    term, = graph["nodes"].values()
+    term, = claims.predicates(graph)["test"]
     assert term["record"] == f"gene/{project.genes[0]}/record.json"
     assert term["value"] == symbol
     rules = {"test": {"all": [term]}}

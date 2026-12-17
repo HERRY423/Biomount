@@ -1,4 +1,4 @@
-"""Restricted text grammar, v2 proof paths, and guarded measurements from frozen evidence."""
+"""Restricted text grammar, graph proof paths, and guarded measurements from frozen evidence."""
 
 import json
 from pathlib import Path
@@ -8,10 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
-from biomount import claim_dsl, claims, drift, incremental, policy, snapshots
+from biomount import claim_dsl, claim_v3, claims, drift, incremental, policy, snapshots
 from biomount.brief_cli import main
 from biomount.config import CONFIG
-from biomount.discovery import at
 from biomount.local import rna
 from biomount.projects import Project
 from biomount.readset import ReadSet
@@ -35,8 +34,19 @@ def local_only(tmp_path, monkeypatch):
 def evaluate(spec, a, b):
     snaps = {"baseline": a, "current": b}
     _, files = claims.evaluate(snaps, drift.compare(**snaps), spec)
-    assert set(files) == set(claims.FILES)
-    return json.loads(files["claims.json"]), files
+    assert spec["format"] == claim_v3.FORMAT
+    assert set(files) == set(claims.GRAPH_FILES)
+    doc = json.loads(files["claims.json"])
+    if not doc["redacted"]:
+        claim_v3.verify(doc, files)
+    return doc, files
+
+
+def legacy_fixture(spec):
+    """Exercise the historical flat Rust preview and slot renderer on the same conjunctions."""
+    assert not any("any" in node or "not" in node for node in spec["nodes"].values())
+    return {"format": claims.FORMAT,
+            "claims": [{"id": k, "all": terms} for k, terms in claims.predicates(spec).items()]}
 
 
 def test_compile_cli_and_verified_identifier_lookup(tmp_path, capsys):
@@ -68,8 +78,8 @@ claim observed: PM2({vrs}, exome, dataset=gnomad_r4, min_an=1000, threshold=1e-4
     assert "VCV" not in capsys.readouterr().out
     assert main([*cmd, "--baseline", str(root)]) == 2
     snap = snapshots.Snapshot(root)
-    report, _ = evaluate(claims.parse(out.read_bytes()), snap, snap)
-    first, second, third = report["claims"]
+    report, _ = evaluate(claim_v3.parse(out.read_bytes()), snap, snap)
+    first, second, third = claim_v3.presentation(report)
     assert first["status"] == "still_holds" and first["premises"][1]["vrs_id"] == vrs
     assert second["premises"][0]["reason"] == "missing_population_maximum"
     assert third["premises"][0]["reason"] == "missing_or_failed_filters"
@@ -85,10 +95,10 @@ claim marker:
 claim down:
   rna.differential(study=airway, gene=feature1, engine=edgeR).log2fc < -1.25e+0.
 """)
-    first, second = spec["claims"]
-    assert first["all"][0]["value"] == ["P", "LP", "P/LP"]
-    assert first["all"][0]["record"] == "gene/BRAF/record.json"
-    assert second["all"][0]["cell_type"] == "bulk" and second["all"][0]["value"] == -1.25
+    first, second = claims.predicates(spec).values()
+    assert first[0]["value"] == ["P", "LP", "P/LP"]
+    assert first[0]["record"] == "gene/BRAF/record.json"
+    assert second[0]["cell_type"] == "bulk" and second[0]["value"] == -1.25
 
 
 @pytest.mark.parametrize("condition", [
@@ -137,20 +147,21 @@ claim limited: PM2({args.replace("min_an=1000", "min_an=20000")}).
 claim unsupported: PS4(record={RECORD}), PP3(record={RECORD}).
 """)
     result, files = evaluate(spec, a, b)
-    below, above, limited, unsupported = result["claims"]
-    assert below["status"] == "now_false" and above["status"] == "baseline_false" and above["current"] is True
+    below, above, limited, unsupported = claim_v3.presentation(result)
+    assert below["status"] == "now_false" and above["status"] == "baseline_false" and above["logical"]["current"] is True
     assert limited["premises"][0]["reason"] == "insufficient_allele_number"
     assert unsupported["status"] == "undetermined" and unsupported["unresolved_premises"] == [1, 2]
-    leaf, = below["proof_tree"]["children"]
-    assert leaf["result"] == "counterexample"
-    premise = at(result, leaf["ref"])
+    leaf, = result["proof_tree"][below["root"]]["children"]
+    assert [leaf] == below["witness"]["current"]
+    premise = result["proof_tree"][leaf]
+    assert premise["logical"] == {"baseline": True, "current": False}
     assert [premise[k]["actual"] for k in ("baseline", "current")] == [0.0001, 0.0002]
     for side, snap in (("baseline", a), ("current", b)):
         reads = ReadSet(snap, None).verified(files[side + ".reads.json"], require=["below", "above"])
         assert set(reads["citations"]) == {"below", "above"}
         assert set(reads["citations"]["below"]) == claims.receipt_keys(premise[side])
         assert reads["reads"][premise[side]["context_receipt"]]["selection"]["pointer"] == "/population_frequency"
-    selectors, _ = incremental._compile(spec)
+    selectors, _ = incremental._compile(legacy_fixture(spec))
     assert len(selectors) == 6  # do not combine observation guards with different coverage requirements
 
 
@@ -180,8 +191,8 @@ claim noFallback: {RNA}.log2fc > 1.
 claim untested: {RNA.replace("Alpha", "Beta").replace("f01", "f02")}.q < 0.05.
 """)
     result, files = evaluate(spec, a, b)
-    active, wrong, absent, fallback, untested = result["claims"]
-    assert active["status"] == "now_false" and 2 in active["failed_premises"]
+    active, wrong, absent, fallback, untested = claim_v3.presentation(result)
+    assert active["status"] == "now_false" and not active["premises"][1]["current"]["pass"]
     assert [c["premises"][0]["reason"] for c in (wrong, absent, fallback, untested)] == [
         "engine_mismatch", "missing_row", "unsupported_effect", "untested_or_undefined"]
     if private:
@@ -191,7 +202,7 @@ claim untested: {RNA.replace("Alpha", "Beta").replace("f01", "f02")}.q < 0.05.
         assert active["premises"][1]["current"]["actual"] < 0
         from biomount.report import ReportCompiler
         rules = tmp_path / "typed-rules.json"
-        rules.write_text(json.dumps(spec))
+        rules.write_text(json.dumps(legacy_fixture(spec)))
         engine = ReportCompiler(rules, baseline=a.root, current=b.root)
         template = "{{bio:responds:1.entity}} q={{bio:responds:1.current|sci2}}"
         info, archive = engine.render(template, anchored=False)
@@ -207,7 +218,7 @@ claim untested: {RNA.replace("Alpha", "Beta").replace("f01", "f02")}.q < 0.05.
         for term in active["premises"]:
             d = reads["reads"][term[side]["receipt"]]["selection"]
             assert d["selector"]["column"] == term[side]["column"] and d["family_size"] == 12
-    selectors, _ = incremental._compile(spec)
+    selectors, _ = incremental._compile(legacy_fixture(spec))
     snaps = {"baseline": a, "current": b}
     observed, redacted = incremental._observe(snaps, drift.compare(**snaps), selectors)
     assert observed[1].startswith("r-") and redacted == private
@@ -242,7 +253,7 @@ def test_native_effect_uses_only_frozen_model_column(tmp_path, engine):
     rules = claim_dsl.compile_rules(f"claim decrease: {predicate}.log2fc < -1, {predicate}.q < 0.05.")
     with patch("biomount.rna_native.run", side_effect=AssertionError("must only read frozen results")):
         report, _ = evaluate(rules, snap, snap)
-    (row,) = report["claims"]
+    (row,) = claim_v3.presentation(report)
     effect = row["premises"][0]["current"]
     assert row["status"] == "still_holds"
     assert effect["column"] == "log2_fold_change" and effect["actual"] == -1.25
@@ -398,3 +409,65 @@ claim counted: gnomad.an(record={variant}, stratum=exome) >= 1000,
     for fake in ("ENST00000346799", "ENST00000346798.8", "another transcript"):
         with pytest.raises(report.Refusal):
             compiler.render(draft["template"].replace("for ENST00000346798", "for " + fake))
+
+
+def test_single_ir_across_source_migration_replay_and_reports(tmp_path, capsys):
+    from benchmarks.report_adversarial import hybrid
+    from biomount import evaluate_claims, report
+    from biomount.projects import json_bytes
+
+    base = hybrid(tmp_path)
+    source = tmp_path / "review.claim"
+    term = "clinvar.review_stars(VCV000018088, gene=APP) >= 2"
+    source.write_text(f"claim score: {term}. claim identical: {term}, {term}.")
+    leaf = {"record": "gene/APP/record.json", "field": "clinvar.review_status",
+            "op": ">=", "variation_id": 18088, "value": 2}
+    legacy = tmp_path / "legacy.json"
+    raw = json_bytes({"format": claims.FORMAT, "claims": [
+        {"id": "score", "all": [leaf]}, {"id": "identical", "all": [leaf, leaf]}]})
+    legacy.write_bytes(raw)
+
+    graph = claim_v3.migrate(raw)
+    assert graph == claim_dsl.compile_rules(source.read_text(), v3=False)
+    assert graph == claims.load_rules(source, base) == claims.load_rules(legacy, base)
+    assert len(graph["nodes"]) == 2
+    migrated, compiled = tmp_path / "new.json", tmp_path / "compiled.json"
+    assert main(["claim", "migrate", str(legacy), "--out", str(migrated)]) == 0
+    assert main(["claim", "compile", "--input", str(source), "--out", str(compiled)]) == 0
+    assert migrated.read_bytes() == compiled.read_bytes() == json_bytes(graph)
+    assert main(["claim", "migrate", str(legacy), "--out", str(migrated)]) == 2
+    assert legacy.read_bytes() == raw
+    capsys.readouterr()
+    directory = tmp_path / "proof"
+    inputs = ["claim", "--baseline", str(base), "--current", str(base)]
+    assert main([*inputs, "--rules", str(legacy), "--out", str(directory)]) == 0
+    digest = json.loads(capsys.readouterr().out)["evaluation_id"]
+    assert {p.name for p in directory.iterdir()} == set(claims.GRAPH_FILES)
+    for path in (source, legacy, migrated, compiled):
+        assert main([*inputs, "--rules", str(path), "--verify", str(directory), "--expect", digest]) == 0
+        doc = evaluate_claims(path, baseline=base, current=base, verify=directory)
+        assert doc["evaluation_id"] == digest
+        compiler = report.ReportCompiler(path, baseline=base, current=base)
+        proof, files = compiler.render(compiler.anchored_table())
+        assert proof["evaluation_id"] == digest
+        assert all(files[name] == (directory / name).read_bytes() for name in claims.GRAPH_FILES)
+    assert len(compiler.rules["identical"]["all"]) == 1
+    assert len(json.loads(raw)["claims"][1]["all"]) == 2
+
+
+def test_graph_limits_are_binding_for_source_and_legacy_import(tmp_path, monkeypatch):
+    from biomount.projects import json_bytes
+
+    one = "clinvar.review_stars(VCV000018088, gene=APP) >= 2"
+    source = f"claim score: {one}."
+    legacy = tmp_path / "legacy.json"
+    legacy.write_bytes(json_bytes(legacy_fixture(claim_dsl.compile_rules(source))))
+    monkeypatch.setattr(claim_v3, "MAX_NODES", 2)
+    shared = claim_dsl.compile_rules(source + f" claim repeated: {one}.")
+    assert len(shared["nodes"]) == 2
+    monkeypatch.setattr(claim_v3, "MAX_NODES", 1)
+    for parse in (lambda: claims.load_rules(legacy, None), lambda: claim_v3.migrate(legacy.read_bytes()),
+                  lambda: claim_dsl.compile_rules(source)):
+        with pytest.raises(ValueError, match="graph size"):
+            parse()
+    assert claims.load_rules(legacy, None, legacy=True)["format"] == claims.FORMAT

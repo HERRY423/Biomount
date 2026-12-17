@@ -5,6 +5,7 @@ import ast
 import csv
 import hashlib
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -52,8 +53,10 @@ def metrics(files):
     cmds = commands(code["biomount/__main__.py"])
     routes = assignment(code["biomount/brief_cli.py"], "ROUTES")
     operations = assignment(code["biomount/claim_operations.py"], "OPERATIONS")
-    if set(routes) != {"watch", "claim", "report", "serve", "data"} or len(operations) > 5:
-        raise SystemExit("Use only the five public bm routes and keep experiments opt-in")
+    support = assignment(code["biomount/brief_cli.py"], "SUPPORT")
+    if (tuple(routes) != ("init", "lock", "cite", "claim", "verify", "watch", "trace", "publish")
+            or set(support) != {"serve", "pack", "report", "data"} or len(operations) > 5):
+        raise SystemExit("Use only the eight study routes and keep experiments opt-in")
     patches = [p for p in files if p.startswith("scripts/mcpfs-patches/") and p.endswith(".patch")]
     if patches:
         raise SystemExit("Review runtime changes in the Cargo workspace")
@@ -140,12 +143,44 @@ def check_samples():
     return {r["sha256"] for r in rows}
 
 
+def relocated_links(markdown, source, destination, moves):
+    """Allow only the relative path changes needed to preserve the same targets."""
+    def rebase(match):
+        href = match.group(1)
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), href))
+        relative = posixpath.relpath(moves.get(target, target), posixpath.dirname(destination))
+        return "](" + relative
+
+    return re.sub(r"\]\(((?!/)[^\s#:)]+)(?=[#)])", rebase, markdown)
+
+
+def check_new_docs(base, original, files):
+    added = {f for f in set(files) - original if f.startswith("docs/") and f.endswith(".md")}
+    # Only unchanged moves qualify. Copies and additions under internal/
+    # still go through the same language check as other new documentation.
+    removed = original - set(files)
+    moves = {}
+    for path in sorted(added):
+        if posixpath.dirname(path) in {"docs/internal", "docs/zh"}:
+            name = posixpath.basename(path)
+            source = name if name == "PRODUCT_ANALYSIS.md" else "docs/" + name
+            if source in removed:
+                moves[source] = path
+    prior = {dest: old for old, dest in moves.items()}
+    for path in sorted(added - {"docs/zh/manual.md"}):
+        body = (ROOT / path).read_text(encoding="utf-8")
+        if not re.search("[\u4e00-\u9fff]{8,}", body):
+            continue
+        if path in prior:
+            old = git("show", f"{base}:{prior[path]}").decode().replace("\r\n", "\n")
+            if relocated_links(old, prior[path], path, moves) == body:
+                continue
+        raise SystemExit(f"Keep new documentation in English: {path}")
+
+
 def compare(base, files):
     original = set(git("ls-tree", "-r", "--name-only", base).decode().splitlines())
-    for path in set(files) - original:
-        if path.startswith("docs/") and path.endswith(".md") and path != "docs/zh/manual.md":
-            if re.search("[\u4e00-\u9fff]{8,}", (ROOT / path).read_text(encoding="utf-8")):
-                raise SystemExit(f"Keep new documentation in English: {path}")
+    check_new_docs(base, original, files)
     changed = set(git("diff", "--name-only", base, "--").decode().splitlines()) | (set(files) - original)
     parser = re.compile(
         r"(?:biomount|scripts)/(?:[^/]+/)*(?:(?:adapters|parsers|providers)/.+|\w*(?:adapter|parser|provider)\w*|"

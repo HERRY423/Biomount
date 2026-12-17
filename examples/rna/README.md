@@ -64,7 +64,7 @@ biomount call --project "$project" pathway_enrichment --study cells-demo --cell_
 | `gtf` | 可选。记录原文件和统一换行后的注释摘要，检查基本列与 `gene_id` 属性。组装、注释与计数的一致性仍须从上游记录核对 |
 | `id_map` 与 `mapping` | 可选。[一对一映射](map.tsv)连接 `feature_id gene_id`，提供名称和发布。允许部分映射，未映射特征保留差异结果并从通路分析中排除。省略时直接按特征 ID 匹配 |
 | `gmt` 与 `gene_sets` | 可选。每行依次为唯一通路名、描述和成员基因 ID，制表符分隔，见 [baseline.gmt](baseline.gmt)。提供名称与发布。同一个通路的重复成员只计一次 |
-| `pathway_recipe` | 可替代手工 GMT 和 `gene_sets`，从本地安装的 Reactome 或 GO 注释与 Ensembl 映射生成基因集。见[配方与更新复核](../../docs/research-updates.md) |
+| `pathway_recipe` | 可替代手工 GMT 和 `gene_sets`，从本地安装的 Reactome 或 GO 注释与 Ensembl 映射生成基因集。见[配方与更新复核](../../docs/zh/research-updates.md) |
 | `background` | 可选。[单列 gene_id 表](background.tsv)限定候选背景，必须是已测量且成功映射的基因。省略时从所有已映射基因开始 |
 
 以下命令可直接用示例执行。改用真实数据时，请在新建的受控目录中替换描述文件、项目、发布号和来源。`--source-url` 仅登记公开出处，不访问该网址，不要包含凭据或样本标识。一次导入可多次指定 `--input` 组成同一发布。同名发布不可覆盖。
