@@ -1,0 +1,23 @@
+{
+  "name": "target-review",
+  "public": true,
+  "tables": {
+    "registry": {"role": "source", "path": "registry.tsv", "before": "prior.tsv", "key": "id"},
+    "report": {"role": "artifact", "path": "evidence.tsv", "key": "id"},
+    "stats": {"role": "artifact", "path": "tests.tsv", "key": "id", "check_bh": true, "family": "family.txt"}
+  },
+  "claims": {
+    "identity": ["==", ["registry", "Target-A", "match"], "yes"],
+    "dossier": ["all", ["==", ["registry", "Target-A", "match"], "yes"], ["==", ["report", "Target-A", "documented"], "yes"]],
+    "citation": ["labels", ["registry", "Target-A", "citation"], ["clear"], ["withdrawn"], ["disputed"]],
+    "independent": ["==", ["report", "Target-A", "independent"], "yes"],
+    "joint": ["all", ["==", ["registry", "Target-A", "match"], "yes"], ["==", ["report", "Target-A", "independent"], "yes"]],
+    "masked": ["all", ["==", ["report", "Target-A", "eligible"], "yes"], ["==", ["report", "Target-A", "optional"], "yes"]],
+    "posterior": ["posterior", [["stats","A","bf"],["stats","B","bf"]], 0.2, 0.7],
+    "pooled": ["meta", [[["stats","A","effect"],["stats","A","se"]],[["stats","B","effect"],["stats","B","se"]]], 1, 50],
+    "omissions": ["loo", [["stats","A","effect"],["stats","B","effect"]], 0.5],
+    "direction": ["agreement", [["stats","A","effect"],["stats","B","effect"]]],
+    "coverage": ["between", ["stats","A","padj"], [0,0.05]],
+    "source-kind": ["in", ["registry","Target-A","release"], ["curated","reference"]]
+  }
+}

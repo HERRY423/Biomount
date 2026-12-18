@@ -13,7 +13,7 @@ from .local import _stamp
 from .projects import json_bytes
 from .snapshots import digest, safe_path
 
-PIPELINES = tuple("nf-core/" + p for p in ("sarek", "rnaseq", "differentialabundance", "raredisease"))
+PIPELINES = tuple("nf-core/" + p for p in ("sarek", "rnaseq", "differentialabundance", "raredisease", "scrnaseq"))
 REFERENCES = {"fasta", "gtf", "gencode_gtf", "vep_cache", "vep_cache_path", "clinvar", "clinvar_vcf",
               "gnomad", "gnomad_vcf", "gnomad_genomes", "gnomad_exomes", "transcript_fasta"}
 LABELS = {"genome", "vep_genome", "vep_species", "vep_cache_version", "vep_version", "clinvar_version",
@@ -92,7 +92,7 @@ def _reference(root, name):
     return {"tree_sha256": execution.digest(files), "files": len(files), "size": sum(v["size"] for v in files.values())}
 
 
-def _cell(path, key, row, column, family, taxon, assembly):
+def _cell(path, key, row, column, family, taxon, assembly, *, columns=()):
     """Read an exact, unique row. BH needs an independent inventory of tested IDs."""
     if not all(s and s.isprintable() and len(s) <= 256 for s in (key, row, column)) or key == column:
         raise ValueError("supply a distinct --key, --row and --column for --table")
@@ -103,7 +103,7 @@ def _cell(path, key, row, column, family, taxon, assembly):
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, delimiter=delimiter, strict=True)
         fields = next(reader, [])
-        needed = {key, column} | ({"pvalue", "padj"} if family else set())
+        needed = {key, column, *columns} | ({"pvalue", "padj"} if family else set())
         if (not needed <= set(fields) or not all(fields) or len(fields) != len(set(fields))):
             raise ValueError("missing or duplicate output columns")
         for values in reader:
@@ -116,11 +116,14 @@ def _cell(path, key, row, column, family, taxon, assembly):
             seen.add(item)
             if item == row:
                 value = record[column]
-                if (not value.strip() or len(value) > 4096 or not value.isprintable()
+                if not columns and (not value.strip() or len(value) > 4096 or not value.isprintable()
                         or value.strip().lower() in {"na", "nan", "null", "."}):
                     raise ValueError("unresolved table cell")
                 selected = {"key": key, "row": row, "column": column, "value": value,
                             "row_sha256": execution.digest(record)}
+                if columns:
+                    selected["cells"] = {name: record[name] for name in columns}
+                    del selected["value"]
             if family:
                 if any(not re.fullmatch(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?", record[name])
                        for name in ("pvalue", "padj")):
@@ -135,7 +138,7 @@ def _cell(path, key, row, column, family, taxon, assembly):
         selected["identity"] = _allele(row, assembly)
     if taxon:
         selected["identity"] = _identity(row, taxon)
-        if column == "uniprot_ids":
+        if not columns and column == "uniprot_ids":
             selected["protein_curies"] = _protein_accessions(selected["value"])
     if family:
         before = _stamp(family)
@@ -154,7 +157,7 @@ def _cell(path, key, row, column, family, taxon, assembly):
     return {**hashed, "selection": selected}
 
 
-def lock(args, raw):
+def lock(args, raw, *, columns=()):
     if len(raw) > MAX_PARAMS:
         raise ValueError("workflow parameters exceed 4 MiB")
     params = capture._json(raw)
@@ -183,7 +186,7 @@ def lock(args, raw):
     if args.table:
         if args.assembly and labels.get("genome", args.assembly) != args.assembly:
             raise ValueError("declared genome differs from the selected assembly")
-        result["table"] = _cell(args.table, args.key, args.row, args.column, args.bh_family, args.taxon, args.assembly)
+        result["table"] = _cell(args.table, args.key, args.row, args.column, args.bh_family, args.taxon, args.assembly, columns=columns)
         if args.claim_id is not None:
             result["table"]["claim"] = readset.claim_id(args.claim_id)
         if args.equals is not None and result["table"]["selection"]["value"] != args.equals:
@@ -214,8 +217,19 @@ def main(argv):
     identity.add_argument("--assembly", choices=["GRCh37", "GRCh38"], help="normalize a genomic SPDI or chrom-pos-ref-alt row to VRS")
     identity.add_argument("--taxon", choices=TAXA, help="validate and identify an unversioned gene row ID")
     parser.add_argument("--bh-family", type=Path, help="one tested ID per line for strict pvalue/padj checking")
+    parser.add_argument("--test", nargs=3, action="append", metavar=("COLUMN", "OP", "VALUE"),
+                        help="create a v2 study with typed predicates, repeat for an all-of claim")
+    parser.add_argument("--rules", type=Path, help="v3 workflow graph, optionally with @row placeholders")
+    parser.add_argument("--before", type=Path, help="prior result with the same key, context and family")
+    parser.add_argument("--public-table", action="store_true", help="declare selected aggregate cells sample-free for BCR")
+    parser.add_argument("--with-study", action="store_true", help="include sibling snapshots and review.claim")
+    parser.add_argument("--paper", type=Path)
+    parser.add_argument("--bind", nargs=4, action="append", metavar=("CLAIM", "LINE", "REFERENCE", "OUTPUT"))
     args = parser.parse_args(argv)
     try:
+        if args.test or args.rules or args.before or args.public_table or args.with_study or args.paper or args.bind:
+            from . import unified
+            return unified.create(args)
         if args.params == "-":
             raw = sys.stdin.buffer.read(MAX_PARAMS + 1)
         else:

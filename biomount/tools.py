@@ -525,7 +525,10 @@ def validate_local(tool, args):
 
 def _spatial(name, desc, props, *extra):
     def query(args):
-        from .spatial_tools import query as run
+        try:
+            from .spatial_tools import query as run
+        except ModuleNotFoundError as exc:
+            raise ToolInputError("This analysis requires biomount-reference-stats.") from exc
         return run(TOOLS[name], args)
     tool(name, desc, props, ["section", *extra], local_only=True)(query)
 
@@ -553,7 +556,10 @@ RNA_GENE = {"gene": {"type": "string", "description": "Feature ID or unique symb
 
 def _rna(name, desc, props):
     def query(args):
-        from .rna_tools import query as run
+        try:
+            from .rna_tools import query as run
+        except ModuleNotFoundError as exc:
+            raise ToolInputError("This analysis requires biomount-reference-stats.") from exc
         return run(TOOLS[name], args)
     tool(name, desc, props, ["study"], local_only=True)(query)
 

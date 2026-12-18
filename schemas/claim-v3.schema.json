@@ -49,12 +49,23 @@
             "not": {"$ref": "#/$defs/id"}
           }
         },
+        {"$ref": "#/$defs/cell"},
         {"$ref": "#/$defs/gap"},
         {"$ref": "#/$defs/comparison"},
         {"$ref": "#/$defs/table"}
       ]
     },
     "text": {"type": "string", "minLength": 1},
+    "cell": {
+      "type": "object", "additionalProperties": false,
+      "required": ["field", "record", "key", "row_id", "column", "op", "value"],
+      "properties": {
+        "field": {"const": "workflow.cell"}, "record": {"const": "workflow/selection.json"},
+        "key": {"$ref": "#/$defs/text"}, "row_id": {"$ref": "#/$defs/text"},
+        "column": {"$ref": "#/$defs/text"}, "op": {"enum": ["==", "!=", "<", "<=", ">", ">="]},
+        "value": {"type": ["number", "string"]}
+      }
+    },
     "gap": {
       "type": "object",
       "additionalProperties": false,

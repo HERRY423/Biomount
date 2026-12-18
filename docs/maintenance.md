@@ -6,20 +6,23 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 762 |
-| Runtime source lines | 52,528 |
-| All source lines | 89,871 |
+| Repository files | 827 |
+| Runtime source lines | 56,549 |
+| Core Python lines | 40,837 |
+| Optional statistics lines | 2,018 |
+| All source lines | 96,024 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
 | Long CLI commands | 33 |
 | Public bm routes | 8 |
 | Claim operations | 5 |
+| mcpfs workspace files | 42 |
 | mcpfs patches | 0 |
 | mcpfs patch lines | 0 |
 
 <!-- /inventory -->
 
-Source lines include blank lines and comments in .py, .rs, .pl, .R and .sh files. Runtime covers biomount/ and rust/. The long CLI count includes help and stdio and excludes option spellings. Format counts use distinct versioned identifiers in both runtime trees. Each identifier may occur in several readers.
+Source lines include blank lines and comments in .py, .rs, .pl, .R and .sh files. Runtime covers `biomount/`, `biomount_reference_stats/` and `rust/`. The core Python count excludes the separately installed statistics package. The statistics count includes its R scripts. Both still contribute to the maintenance total. The [optional filesystem workspace](../rust/mcpfs/UPSTREAM.md) count includes the adapted sources, tests and license notices. It excludes ignored Cargo build products. The core wheel excludes this workspace. The long CLI count includes help and stdio and excludes option spellings. Format counts use distinct versioned identifiers in all runtime trees. Each identifier may occur in several readers.
 
 1. Keep at most 76 runtime identifiers, 25 top-level modules and 34 long CLI commands until the 0.3.0 PyPI release and experimental isolation are both verified.
 2. Require every PR check on main, including minimum and current columnar dependencies, OS-specific installations and kernel smoke tests. A missing, failed or cancelled run blocks approval.

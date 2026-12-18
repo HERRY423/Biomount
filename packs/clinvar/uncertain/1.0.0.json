@@ -1,0 +1,38 @@
+{
+  "expected": {
+    "uncertain": "still_holds"
+  },
+  "fields": [
+    "clinvar.classification"
+  ],
+  "graph": {
+    "claims": [
+      {
+        "id": "uncertain",
+        "root": "rule"
+      }
+    ],
+    "format": "biomount.claim.v3",
+    "nodes": {
+      "rule": {
+        "field": "clinvar.classification",
+        "op": "in",
+        "record": "gene/BRAF/record.json",
+        "value": [
+          "VUS",
+          "conflicting"
+        ],
+        "variation_id": 598618
+      }
+    }
+  },
+  "maintainers": [
+    "HERRY423"
+  ],
+  "name": "clinvar/uncertain",
+  "snapshots": [
+    "111d88e3f1c3bd39667d006b95c7d6212f55a1f9e1f5b030212256614d595d93",
+    "241761e64ca58c3bcf1fdc3033cc6298ce8bdd86a7a71dfa6b706105b857807a"
+  ],
+  "version": "1.0.0"
+}

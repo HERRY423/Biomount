@@ -64,6 +64,8 @@ FREQUENCIES = claim_fields.FREQUENCY_FIELDS | {claims.AF}
 
 def _field_label(term):
     field = term["field"]
+    if field == "workflow.cell":
+        return term["column"]
     label = FIELD_LABELS[field]
     if field in claim_fields.TABLES:
         return label + " " + term["predicate"]["column"]
@@ -129,7 +131,9 @@ def _value(term, part, fmt, offset):
     if part in ("field", "record"):
         value = term[part]
     elif part == "entity":
-        if "variation_id" in term:
+        if term["field"] == "workflow.cell":
+            value = term["row_id"]
+        elif "variation_id" in term:
             value = f'VCV{term["variation_id"]:09d}'
         elif "feature_id" in term:
             value = term["feature_id"]
@@ -517,6 +521,16 @@ class ReportCompiler:
             raise Refusal("oversized_rules") from exc
         # Only the explicit legacy slot renderer can use flat premises.
         # Retain its original order (including duplicates) and declared digest.
+        self._configure(spec, snapshots, comparison, citations)
+
+    @classmethod
+    def from_verified(cls, snapshots, comparison, spec):
+        obj = cls.__new__(cls)
+        obj._configure(spec, snapshots, comparison, None)
+        return obj
+
+    def _configure(self, spec, snapshots, comparison, citations):
+        self.snapshots = snapshots
         self._legacy = spec if spec["format"] == claims.FORMAT else None
         self.spec = claim_v3._migrate(spec) if self._legacy else spec
         self.rules_sha256 = execution.digest(self.spec)

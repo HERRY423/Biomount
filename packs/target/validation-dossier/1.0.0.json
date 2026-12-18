@@ -1,0 +1,118 @@
+{
+  "name": "target/validation-dossier",
+  "version": "1.0.0",
+  "scope": "Completeness of curated target sources. No inference of efficacy.",
+  "profile": "linked",
+  "bh": false,
+  "claims": {
+    "genetics": [
+      "==",
+      [
+        "evidence",
+        "@row",
+        "opentargets"
+      ],
+      "reviewed"
+    ],
+    "tissue": [
+      "==",
+      [
+        "evidence",
+        "@row",
+        "gtex"
+      ],
+      "reviewed"
+    ],
+    "literature": [
+      "==",
+      [
+        "evidence",
+        "@row",
+        "retraction"
+      ],
+      "clear"
+    ],
+    "dossier": [
+      "all",
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "opentargets"
+        ],
+        "reviewed"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "depmap"
+        ],
+        "reviewed"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "gtex"
+        ],
+        "reviewed"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "uniprot"
+        ],
+        "reviewed"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "retraction"
+        ],
+        "clear"
+      ]
+    ]
+  },
+  "controls": [
+    {
+      "opentargets": "reviewed",
+      "depmap": "reviewed",
+      "gtex": "reviewed",
+      "uniprot": "reviewed",
+      "retraction": "clear"
+    },
+    {
+      "opentargets": "missing",
+      "depmap": "missing",
+      "gtex": "missing",
+      "uniprot": "missing",
+      "retraction": "missing"
+    }
+  ],
+  "expected": {
+    "genetics": [
+      "supported",
+      "falsified"
+    ],
+    "tissue": [
+      "supported",
+      "falsified"
+    ],
+    "literature": [
+      "supported",
+      "falsified"
+    ],
+    "dossier": [
+      "supported",
+      "falsified"
+    ]
+  }
+}

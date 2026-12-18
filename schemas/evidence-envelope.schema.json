@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biomount.dev/evidence-envelope/v1",
+  "title": "Biomount EvidenceEnvelope",
+  "description": "Only a host with an independently pinned lock and replayed statement can admit this envelope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "status", "event", "lock_sha256", "statement_sha256",
+               "evidence_sha256", "radar_sha256", "oldest", "newest", "retracted", "conflicts", "gaps"],
+  "properties": {
+    "format": {"const": "https://biomount.dev/evidence-envelope/v1"},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+    "status": {"enum": ["supported", "falsified", "undetermined", "conflicted"]},
+    "event": {"enum": ["now_supported", "now_false", "now_falsified", "conflicted", "lost_evidence", "unchanged"]},
+    "lock_sha256": {"$ref": "#/$defs/digest"},
+    "statement_sha256": {"$ref": "#/$defs/digest"},
+    "evidence_sha256": {"$ref": "#/$defs/digest"},
+    "radar_sha256": {"$ref": "#/$defs/digest"},
+    "oldest": {"type": ["null", "string"], "format": "date"},
+    "newest": {"type": ["null", "string"], "format": "date"},
+    "retracted": {"type": ["null", "boolean"]},
+    "conflicts": {"type": "integer", "minimum": 0},
+    "gaps": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "a2a": {
+      "type": "object", "required": ["kind", "data"], "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "data"},
+        "data": {
+          "type": "object", "required": ["EvidenceEnvelope"], "additionalProperties": false,
+          "properties": {"EvidenceEnvelope": {"$ref": "#"}}
+        }
+      }
+    },
+    "bundle": {
+      "description": "An exact receiver-selected dependency set. The host also checks size, unique lock and claim pairs, replay and policy.",
+      "type": "object", "required": ["items"], "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+          "items": {"oneOf": [{"$ref": "#"}, {"$ref": "#/$defs/a2a"}]}
+        }
+      }
+    }
+  }
+}

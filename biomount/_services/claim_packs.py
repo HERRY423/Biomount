@@ -57,23 +57,58 @@ def _check(pack, name, version):
     return graph
 
 
+def _workflow_replay(graph, ids, fixture, root):
+    from importlib import resources
+    from . import unified
+    cells = [n for n in graph["nodes"].values() if "field" in n]
+    if any(n["field"] != "workflow.cell" or n["row_id"] != "@row" for n in cells):
+        raise ValueError("expected a portable one-row workflow pack")
+    key = cells[0]["key"]
+    if key not in ("gene_id", "allele"):
+        raise ValueError("unknown pack test profile")
+    kind = "rna" if key == "gene_id" else "variant"
+    for side, pin in zip(("baseline", "current"), ids):
+        name = side + ".tsv"
+        data = (_read(fixture / name) if fixture else
+                resources.files("biomount").joinpath("data").joinpath("pack-" + kind + "-" + name).read_bytes())
+        if digest(data) != pin:
+            raise ValueError("workflow fixture digest mismatch")
+        (root / name).write_bytes(data)
+    (root / "params.json").write_bytes(b"{}")
+    (root / "rules.json").write_bytes(json_bytes(graph))
+    selection = argparse.Namespace(rules=root / "rules.json", test=None, column=None,
+                                   claim_id=None, equals=None, row="Example", key=key)
+    config = dict(workflow="nf-core/differentialabundance" if kind == "rna" else "nf-core/sarek",
+                  params="params.json", revision="control", before="baseline.tsv", table="current.tsv",
+                  trace=None, taxon=None, assembly=None, public_table=True, with_study=False,
+                  bh_family=None, rules=unified._rules(selection))
+    if kind == "rna":
+        (root / "family.txt").write_bytes(b"Example\nOther\n")
+        config["bh_family"] = "family.txt"
+    _, prepared = unified.build(root / "biomount.lock", dict(paper=None, bindings=[], workflow=config))
+    return claim_v3.evaluate(*prepared)
+
+
 def _replay(graph, ids, fixture):
     # Default to the package-owned public example. A pack cannot choose
     # a local input, path, executable, download URL or alternate test runner.
     from .study import init_pair
 
     with TemporaryDirectory() as tmp:
-        if fixture is None:
-            fixture = Path(tmp) / "study"
-            init_pair(fixture)
-        snaps = {s: Snapshot(fixture / s, expected=pin) for s, pin in zip(("baseline", "current"), ids)}
-        _, files = claim_v3.evaluate(snaps, drift.compare(**snaps), graph)
+        if any(n.get("field") == "workflow.cell" for n in graph["nodes"].values()):
+            _, files = _workflow_replay(graph, ids, fixture, Path(tmp))
+        else:
+            if fixture is None:
+                fixture = Path(tmp) / "study"
+                init_pair(fixture)
+            snaps = {s: Snapshot(fixture / s, expected=pin) for s, pin in zip(("baseline", "current"), ids)}
+            _, files = claim_v3.evaluate(snaps, drift.compare(**snaps), graph)
         result = claims._decode(files["claims.json"])
         claim_v3.verify(result, files)
         return {r["id"]: r["status"] for r in result["claims"]}
 
 
-def check(name, registry, *, sha256=None, out=None, fixture=None):
+def check(name, registry, *, sha256=None, out=None, fixture=None, row=None):
     pin = _registry(registry).get(name)
     if pin is None:
         raise ValueError("pack not in local registry")
@@ -84,6 +119,17 @@ def check(name, registry, *, sha256=None, out=None, fixture=None):
     if digest(raw) != pin["sha256"] or (sha256 is not None and pin["sha256"] != sha256):
         raise ValueError("pack digest mismatch")
     pack = claims._decode(raw)
+    if isinstance(pack, dict) and pack.get("profile") == "linked":
+        if fixture is not None or row is not None and (not row.isprintable() or not 1 <= len(row) <= 256):
+            raise ValueError("profiles use local controls and a printable row ID")
+        from . import linked_study, capture
+        plan, observed = linked_study.profile(pack, name, version, row or "Example")
+        if out is not None:
+            capture._publish(out, plan)
+        return {**pin, "name": name, "plan_sha256": digest(json_bytes(plan)), "scope": pack["scope"],
+                "synthetic_controls": True, "replayed": observed, "installed": out is not None}
+    if row is not None:
+        raise ValueError("--row applies to linked profiles")
     graph = _check(pack, name, version)
     with policy.mount("offline"):
         observed = _replay(graph, pack["snapshots"], fixture)
@@ -106,12 +152,13 @@ def main(argv=None):
         command.add_argument("--sha256", help="independent pin of the pack file")
         command.add_argument("--fixture", type=Path, help="public test pair containing baseline/ and current/")
         if action == "install":
-            command.add_argument("--out", type=Path, required=True, help="new v3 rules file")
+            command.add_argument("--out", type=Path, required=True, help="new rules file or linked plan")
+            command.add_argument("--row", help="item ID in evidence.tsv for linked profiles")
     args = parser.parse_args(argv)
     try:
         result = check(args.name, args.registry, sha256=args.sha256, fixture=args.fixture,
-                       out=getattr(args, "out", None))
-    except (ValueError, OSError, TypeError, KeyError, OverflowError) as error:
+                       out=getattr(args, "out", None), row=getattr(args, "row", None))
+    except (ValueError, OSError, TypeError, KeyError, OverflowError, IndexError, AttributeError, RecursionError) as error:
         print(f"bm pack: {error}", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2))

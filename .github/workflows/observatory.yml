@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main' && vars.BIOMOUNT_OBSERVATORY_ENABLED == 'true'
+    if: github.repository == 'HERRY423/Biomount' && github.ref == 'refs/heads/main' && vars.BIOMOUNT_OBSERVATORY_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 345
     env:

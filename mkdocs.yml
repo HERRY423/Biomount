@@ -1,5 +1,5 @@
 site_name: Biomount
-site_description: Check scientific claims against frozen records and follow changes to the affected figures.
+site_description: Find hypotheses that gained support, failed or met conflicting evidence on the latest run.
 repo_url: https://github.com/HERRY423/Biomount
 theme:
   name: material
@@ -15,6 +15,9 @@ hooks:
 nav:
   - Get started:
       - Overview: README.md
+      - Discovery radar: discovery.md
+      - Agent handoffs: agent-handoff.md
+      - Rank missing evidence: planning.md
       - Three quick examples: stories.md
       - Five-minute study: study.md
       - Check your files: quickstart.md

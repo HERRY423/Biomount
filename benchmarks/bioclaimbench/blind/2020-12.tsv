@@ -1,0 +1,1599 @@
+#AlleleID	VariationID	HGNC_ID	GeneSymbol	Assembly	Chromosome	PositionVCF	ReferenceAlleleVCF	AlternateAlleleVCF	ClinicalSignificance	ReviewStatus
+15046	214885	HGNC:20278	NUBPL	GRCh37	14	32031331	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+15046	214885	HGNC:20278	NUBPL	GRCh38	14	31562125	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+15059	20	HGNC:29250	WDR35	GRCh37	2	20189045	T	C	Pathogenic	no assertion criteria provided
+15059	20	HGNC:29250	WDR35	GRCh38	2	19989284	T	C	Pathogenic	no assertion criteria provided
+15367	328	HGNC:25964	RETREG1	GRCh37	5	16477845	G	C	Pathogenic	criteria provided, single submitter
+15367	328	HGNC:25964	RETREG1	GRCh38	5	16477736	G	C	Pathogenic	criteria provided, single submitter
+15396	357	HGNC:7765	NF1	GRCh37	17	29576048	C	T	Pathogenic	criteria provided, single submitter
+15396	357	HGNC:7765	NF1	GRCh38	17	31249030	C	T	Pathogenic	criteria provided, single submitter
+15424	385	HGNC:9251	CTSA	GRCh37	20	44526704	G	A	Pathogenic	no assertion criteria provided
+15424	385	HGNC:9251	CTSA	GRCh38	20	45898065	G	A	Pathogenic	no assertion criteria provided
+15458	419	HGNC:8889	PGAM2	GRCh37	7	44104863	T	G	Pathogenic	no assertion criteria provided
+15458	419	HGNC:8889	PGAM2	GRCh38	7	44065264	T	G	Pathogenic	no assertion criteria provided
+15474	435	HGNC:3012	DPYD	GRCh37	1	98348885	G	G	Benign	criteria provided, multiple submitters, no conflicts
+15474	435	HGNC:3012	DPYD	GRCh38	1	97883329	A	G	Benign	criteria provided, multiple submitters, no conflicts
+15538	499	HGNC:21478	RFX6	GRCh37	6	117216347	T	C	Pathogenic	no assertion criteria provided
+15538	499	HGNC:21478	RFX6	GRCh38	6	116895184	T	C	Pathogenic	no assertion criteria provided
+15698	659	HGNC:9451	PROC	GRCh37	2	128183756	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+15698	659	HGNC:9451	PROC	GRCh38	2	127426180	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+15814	775	HGNC:24797	FAM83H	GRCh37	8	144809602	G	A	Pathogenic	no assertion criteria provided
+15814	775	HGNC:24797	FAM83H	GRCh38	8	143727432	G	A	Pathogenic	no assertion criteria provided
+15816	777	HGNC:24797	FAM83H	GRCh37	8	144810771	G	T	Pathogenic	no assertion criteria provided
+15816	777	HGNC:24797	FAM83H	GRCh38	8	143728601	G	T	Pathogenic	no assertion criteria provided
+15827	788	HGNC:28956	GPD1L	GRCh37	3	32181723	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+15827	788	HGNC:28956	GPD1L	GRCh38	3	32140231	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+15836	797	HGNC:583	APC	GRCh37	5	112154969	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+15836	797	HGNC:583	APC	GRCh38	5	112819272	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+15868	829	HGNC:583	APC	GRCh37	5	112175240	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+15868	829	HGNC:583	APC	GRCh38	5	112839543	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+16020	981	HGNC:25737	NHEJ1	GRCh37	2	220022916	G	C	Pathogenic	no assertion criteria provided
+16020	981	HGNC:25737	NHEJ1	GRCh38	2	219158194	G	C	Pathogenic	no assertion criteria provided
+16040	1001	HGNC:28486	MFSD8	GRCh37	4	128851907	C	T	Uncertain significance	criteria provided, single submitter
+16040	1001	HGNC:28486	MFSD8	GRCh38	4	127930752	C	T	Uncertain significance	criteria provided, single submitter
+16097	1058	HGNC:25538	DARS2	GRCh37	1	173826781	C	G	Pathogenic	no assertion criteria provided
+16097	1058	HGNC:25538	DARS2	GRCh38	1	173857643	C	G	Pathogenic	no assertion criteria provided
+16101	1062	HGNC:25538	DARS2	GRCh37	1	173800770	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+16101	1062	HGNC:25538	DARS2	GRCh38	1	173831632	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+16193	1154	HGNC:8877	PFKM	GRCh37	12	48524176	G	C	Likely pathogenic	criteria provided, single submitter
+16193	1154	HGNC:8877	PFKM	GRCh38	12	48130393	G	C	Likely pathogenic	criteria provided, single submitter
+16237	1198	HGNC:26401	MARVELD2	GRCh37	5	68728915	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+16237	1198	HGNC:26401	MARVELD2	GRCh38	5	69433088	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+16255	1216	HGNC:24587	FAM126A	GRCh37	7	23018063	A	G	Pathogenic	no assertion criteria provided
+16255	1216	HGNC:24587	FAM126A	GRCh38	7	22978444	A	G	Pathogenic	no assertion criteria provided
+16263	1224	HGNC:10702	SEC23B	GRCh37	20	18523739	C	T	Pathogenic	no assertion criteria provided
+16263	1224	HGNC:10702	SEC23B	GRCh38	20	18543095	C	T	Pathogenic	no assertion criteria provided
+16386	1347	HGNC:15512	VANGL1	GRCh37	1	116224993	G	A	Uncertain significance, risk factor	no assertion criteria provided
+16386	1347	HGNC:15512	VANGL1	GRCh38	1	115682372	G	A	Uncertain significance, risk factor	no assertion criteria provided
+16457	1418	HGNC:10856	SI	GRCh37	3	164764786	A	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+16457	1418	HGNC:10856	SI	GRCh38	3	165046998	A	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+16545	1506	HGNC:9020	PKLR	GRCh37	1	155265248	G	A	Pathogenic	no assertion criteria provided
+16545	1506	HGNC:9020	PKLR	GRCh38	1	155295457	G	A	Pathogenic	no assertion criteria provided
+16723	1684	HGNC:6826	MAN2B1	GRCh37	19	12776564	T	A	Conflicting interpretations of pathogenicity	no assertion criteria provided
+16723	1684	HGNC:6826	MAN2B1	GRCh38	19	12665750	T	A	Conflicting interpretations of pathogenicity	no assertion criteria provided
+16857	1818	HGNC:17272	CENPJ	GRCh37	13	25458221	T	A	Pathogenic	no assertion criteria provided
+16857	1818	HGNC:17272	CENPJ	GRCh38	13	24884083	T	A	Pathogenic	no assertion criteria provided
+16974	1935	HGNC:6936	MCCC1	GRCh37	3	182755220	A	C	Pathogenic	no assertion criteria provided
+16974	1935	HGNC:6936	MCCC1	GRCh38	3	183037432	A	C	Pathogenic	no assertion criteria provided
+16989	1950	HGNC:13201	ADAMTS10	GRCh37	19	8654186	C	A	Pathogenic	no assertion criteria provided
+16989	1950	HGNC:13201	ADAMTS10	GRCh38	19	8589302	C	A	Pathogenic	no assertion criteria provided
+16996	1957	HGNC:186	ADA	GRCh37	20	43251694	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+16996	1957	HGNC:186	ADA	GRCh38	20	44623053	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+17004	1965	HGNC:186	ADA	GRCh37	20	43255139	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+17004	1965	HGNC:186	ADA	GRCh38	20	44626498	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+17025	1986	HGNC:25396	FREM2	GRCh37	13	39433728	G	A	Pathogenic	no assertion criteria provided
+17025	1986	HGNC:25396	FREM2	GRCh38	13	38859591	G	A	Pathogenic	no assertion criteria provided
+17093	2054	HGNC:19977	RDH12	GRCh37	14	68193700	C	G	Pathogenic	criteria provided, multiple submitters, no conflicts
+17093	2054	HGNC:19977	RDH12	GRCh38	14	67726983	C	G	Pathogenic	criteria provided, multiple submitters, no conflicts
+17210	2171	HGNC:19004	CASP12	GRCh37	11	104763117	G	A	Likely benign	criteria provided, single submitter
+17210	2171	HGNC:19004	CASP12	GRCh38	11	104892390	A	A	Likely benign	criteria provided, single submitter
+17374	2335	HGNC:17089	SYNE1	GRCh37	6	152472827	T	C	Pathogenic	no assertion criteria provided
+17374	2335	HGNC:17089	SYNE1	GRCh38	6	152151692	T	C	Pathogenic	no assertion criteria provided
+17527	2488	HGNC:18672	CDK5RAP2	GRCh37	9	123313130	A	T	Pathogenic	no assertion criteria provided
+17527	2488	HGNC:18672	CDK5RAP2	GRCh38	9	120550852	A	T	Pathogenic	no assertion criteria provided
+17583	2544	HGNC:6998	MEFV	GRCh37	16	3304268	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+17583	2544	HGNC:6998	MEFV	GRCh38	16	3254268	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+17608	2569	HGNC:2076	CLN5	GRCh37	13	77569254	G	A	Uncertain significance	criteria provided, single submitter
+17608	2569	HGNC:2076	CLN5	GRCh38	13	76995119	G	A	Uncertain significance	criteria provided, single submitter
+17611	2572	HGNC:17068	PALLD	GRCh37	4	169799457	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+17611	2572	HGNC:17068	PALLD	GRCh38	4	168878306	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+17675	2636	HGNC:7907	NPHP3	GRCh37	3	132419192	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+17675	2636	HGNC:7907	NPHP3	GRCh38	3	132700348	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+18031	2992	HGNC:11120	SMPD1	GRCh37	11	6414850	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18031	2992	HGNC:11120	SMPD1	GRCh38	11	6393620	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18130	3091	HGNC:713	ARSA	GRCh37	22	51065110	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18130	3091	HGNC:713	ARSA	GRCh38	22	50626682	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18220	3181	HGNC:1713	CDAN1	GRCh37	15	43023404	C	T	Pathogenic	no assertion criteria provided
+18220	3181	HGNC:1713	CDAN1	GRCh38	15	42731206	C	T	Pathogenic	no assertion criteria provided
+18281	3242	HGNC:9202	POMT1	GRCh37	9	134395562	G	C	Pathogenic	no assertion criteria provided
+18281	3242	HGNC:9202	POMT1	GRCh38	9	131520175	G	C	Pathogenic	no assertion criteria provided
+18390	3351	HGNC:11285	SRD5A2	GRCh37	2	31754395	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18390	3351	HGNC:11285	SRD5A2	GRCh38	2	31529325	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18462	3423	HGNC:6121	IRF6	GRCh37	1	209963884	C	A	Pathogenic	no assertion criteria provided
+18462	3423	HGNC:6121	IRF6	GRCh38	1	209790539	C	A	Pathogenic	no assertion criteria provided
+18519	3480	HGNC:8620	PAX6	GRCh37	11	31815620	C	G	Pathogenic	no assertion criteria provided
+18519	3480	HGNC:8620	PAX6	GRCh38	11	31794072	C	G	Pathogenic	no assertion criteria provided
+18568	3529	HGNC:7436	MTHFR	GRCh37	1	11855218	A	G	Pathogenic	no assertion criteria provided
+18568	3529	HGNC:7436	MTHFR	GRCh38	1	11795161	A	G	Pathogenic	no assertion criteria provided
+18636	3597	HGNC:89	ACADM	GRCh37	1	76198409	T	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18636	3597	HGNC:89	ACADM	GRCh38	1	75732724	T	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+18684	3645	HGNC:16812	COQ8A	GRCh37	1	227170648	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+18684	3645	HGNC:16812	COQ8A	GRCh38	1	226982947	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+18888	3849	HGNC:870	ATP7B	GRCh37	13	52511719	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18888	3849	HGNC:870	ATP7B	GRCh38	13	51937583	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18911	3872	HGNC:8923	PHGDH	GRCh37	1	120278055	G	A	Likely pathogenic	criteria provided, single submitter
+18911	3872	HGNC:8923	PHGDH	GRCh38	1	119735432	G	A	Likely pathogenic	criteria provided, single submitter
+18913	3874	HGNC:4879	HEXB	GRCh37	5	73985215	A	G	Benign	criteria provided, multiple submitters, no conflicts
+18913	3874	HGNC:4879	HEXB	GRCh38	5	74689390	A	G	Benign	criteria provided, multiple submitters, no conflicts
+18926	3887	HGNC:4879	HEXB	GRCh37	5	74009409	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18926	3887	HGNC:4879	HEXB	GRCh38	5	74713584	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+18953	3914	HGNC:4878	HEXA	GRCh37	15	72668313	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+18953	3914	HGNC:4878	HEXA	GRCh38	15	72375972	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+19064	4025	HGNC:4065	GAA	GRCh37	17	78081636	T	G	Uncertain significance	criteria provided, single submitter
+19064	4025	HGNC:4065	GAA	GRCh38	17	80107837	T	G	Uncertain significance	criteria provided, single submitter
+19157	4118	HGNC:3260	EIF2B4	GRCh37	2	27589697	G	A	Pathogenic	no assertion criteria provided
+19157	4118	HGNC:3260	EIF2B4	GRCh38	2	27366830	G	A	Pathogenic	no assertion criteria provided
+19160	4121	HGNC:3260	EIF2B4	GRCh37	2	27587446	A	G	Pathogenic	no assertion criteria provided
+19160	4121	HGNC:3260	EIF2B4	GRCh38	2	27364579	A	G	Pathogenic	no assertion criteria provided
+19329	4290	HGNC:4177	GBA	GRCh37	1	155205634	T	C	Pathogenic/Likely pathogenic, risk factor	criteria provided, multiple submitters, no conflicts
+19329	4290	HGNC:4177	GBA	GRCh38	1	155235843	T	C	Pathogenic/Likely pathogenic, risk factor	criteria provided, multiple submitters, no conflicts
+19331	4292	HGNC:4177	GBA	GRCh37	1	155205563	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19331	4292	HGNC:4177	GBA	GRCh38	1	155235772	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19332	4293	HGNC:4177	GBA	GRCh37	1	155205518	C	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19332	4293	HGNC:4177	GBA	GRCh38	1	155235727	C	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19333	4294	HGNC:4177	GBA	GRCh37	1	155205517	T	A	Likely pathogenic	criteria provided, single submitter
+19333	4294	HGNC:4177	GBA	GRCh38	1	155235726	T	A	Likely pathogenic	criteria provided, single submitter
+19338	242811	HGNC:4177	GBA	GRCh37	1	155208361	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+19338	242811	HGNC:4177	GBA	GRCh38	1	155238570	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+19340	4301	HGNC:4177	GBA	GRCh37	1	155207932	A	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19340	4301	HGNC:4177	GBA	GRCh38	1	155238141	A	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19342	4303	HGNC:4177	GBA	GRCh37	1	155205551	C	A	Pathogenic	no assertion criteria provided
+19342	4303	HGNC:4177	GBA	GRCh38	1	155235760	C	A	Pathogenic	no assertion criteria provided
+19345	4306	HGNC:4177	GBA	GRCh37	1	155206175	G	A	Pathogenic	criteria provided, single submitter
+19345	4306	HGNC:4177	GBA	GRCh38	1	155236384	G	A	Pathogenic	criteria provided, single submitter
+19348	4309	HGNC:4177	GBA	GRCh37	1	155207935	A	G	Conflicting interpretations of pathogenicity	no assertion criteria provided
+19348	4309	HGNC:4177	GBA	GRCh38	1	155238144	A	G	Conflicting interpretations of pathogenicity	no assertion criteria provided
+19350	4311	HGNC:4177	GBA	GRCh37	1	155204793	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19350	4311	HGNC:4177	GBA	GRCh38	1	155235002	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19353	4314	HGNC:4177	GBA	GRCh37	1	155208006	T	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19353	4314	HGNC:4177	GBA	GRCh38	1	155238215	T	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+19358	4319	HGNC:4177	GBA	GRCh37	1	155206119	A	C	Pathogenic	no assertion criteria provided
+19358	4319	HGNC:4177	GBA	GRCh38	1	155236328	A	C	Pathogenic	no assertion criteria provided
+19362	4323	HGNC:4177	GBA	GRCh37	1	155206086	G	C	Pathogenic	no assertion criteria provided
+19362	4323	HGNC:4177	GBA	GRCh38	1	155236295	G	C	Pathogenic	no assertion criteria provided
+19364	4325	HGNC:4177	GBA	GRCh37	1	155206211	T	C	Pathogenic	no assertion criteria provided
+19364	4325	HGNC:4177	GBA	GRCh38	1	155236420	T	C	Pathogenic	no assertion criteria provided
+19365	4326	HGNC:4177	GBA	GRCh37	1	155206068	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+19365	4326	HGNC:4177	GBA	GRCh38	1	155236277	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+19367	4328	HGNC:4177	GBA	GRCh37	1	155207244	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19367	4328	HGNC:4177	GBA	GRCh38	1	155237453	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+19373	242810	HGNC:4177	GBA	GRCh37	1	155207249	A	C	Conflicting interpretations of pathogenicity, other	criteria provided, conflicting interpretations
+19373	242810	HGNC:4177	GBA	GRCh38	1	155237458	A	C	Conflicting interpretations of pathogenicity, other	criteria provided, conflicting interpretations
+19473	4434	HGNC:9580	PSTPIP1	GRCh37	15	77324645	G	C	Pathogenic	no assertion criteria provided
+19473	4434	HGNC:9580	PSTPIP1	GRCh38	15	77032304	G	C	Pathogenic	no assertion criteria provided
+19563	4524	HGNC:12762	WFS1	GRCh37	4	6303423	A	C	Pathogenic	no assertion criteria provided
+19563	4524	HGNC:12762	WFS1	GRCh38	4	6301696	A	C	Pathogenic	no assertion criteria provided
+19608	4569	HGNC:967	BBS2	GRCh37	16	56548486	A	C	Likely pathogenic	criteria provided, single submitter
+19608	4569	HGNC:967	BBS2	GRCh38	16	56514574	A	C	Likely pathogenic	criteria provided, single submitter
+19658	4619	HGNC:1160	TWNK	GRCh37	10	102749579	G	A	Pathogenic	no assertion criteria provided
+19658	4619	HGNC:1160	TWNK	GRCh38	10	100989822	G	A	Pathogenic	no assertion criteria provided
+19667	4628	HGNC:1160	TWNK	GRCh37	10	102748875	G	A	Pathogenic	no assertion criteria provided
+19667	4628	HGNC:1160	TWNK	GRCh38	10	100989118	G	A	Pathogenic	no assertion criteria provided
+19679	4640	HGNC:16892	CD96	GRCh37	3	111304209	C	T	Pathogenic	no assertion criteria provided
+19679	4640	HGNC:16892	CD96	GRCh38	3	111585362	C	T	Pathogenic	no assertion criteria provided
+19684	4645	HGNC:449	ALX3	GRCh37	1	110607256	G	A	Pathogenic	no assertion criteria provided
+19684	4645	HGNC:449	ALX3	GRCh38	1	110064634	G	A	Pathogenic	no assertion criteria provided
+19747	4708	HGNC:16068	PCNT	GRCh37	21	47786998	G	T	Pathogenic	criteria provided, single submitter
+19747	4708	HGNC:16068	PCNT	GRCh38	21	46367083	G	T	Pathogenic	criteria provided, single submitter
+19771	4732	HGNC:15710	LDB3	GRCh37	10	88441488	C	T	Pathogenic	no assertion criteria provided
+19771	4732	HGNC:15710	LDB3	GRCh38	10	86681731	C	T	Pathogenic	no assertion criteria provided
+20066	5027	HGNC:3680	FGF23	GRCh37	12	4488538	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+20066	5027	HGNC:3680	FGF23	GRCh38	12	4379372	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+20069	5030	HGNC:4137	GAN	GRCh37	16	81399037	G	A	Pathogenic	criteria provided, single submitter
+20069	5030	HGNC:4137	GAN	GRCh38	16	81365432	G	A	Pathogenic	criteria provided, single submitter
+20091	5052	HGNC:17073	ARHGAP26	GRCh37	5	142421420	A	G	Pathogenic	no assertion criteria provided
+20091	5052	HGNC:17073	ARHGAP26	GRCh38	5	143041855	A	G	Pathogenic	no assertion criteria provided
+20123	5084	HGNC:8140	OPA1	GRCh37	3	193355069	G	A	Pathogenic	criteria provided, single submitter
+20123	5084	HGNC:8140	OPA1	GRCh38	3	193637280	G	A	Pathogenic	criteria provided, single submitter
+20566	5527	HGNC:11610	TCAP	GRCh37	17	37822118	G	A	Uncertain significance	no assertion criteria provided
+20566	5527	HGNC:11610	TCAP	GRCh38	17	39665865	G	A	Uncertain significance	no assertion criteria provided
+20711	5672	HGNC:11233	SPAST	GRCh37	2	32289034	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+20711	5672	HGNC:11233	SPAST	GRCh38	2	32063965	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+20776	5737	HGNC:2343	CRB1	GRCh37	1	197404534	T	C	Pathogenic	no assertion criteria provided
+20776	5737	HGNC:2343	CRB1	GRCh38	1	197435404	T	C	Pathogenic	no assertion criteria provided
+21020	5981	HGNC:939	BAG3	GRCh37	10	121431885	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+21020	5981	HGNC:939	BAG3	GRCh38	10	119672373	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+21098	6059	HGNC:16841	LITAF	GRCh37	16	11647420	A	C	Pathogenic	no assertion criteria provided
+21098	6059	HGNC:16841	LITAF	GRCh38	16	11553564	A	C	Pathogenic	no assertion criteria provided
+21226	6187	HGNC:10383	RPS10	GRCh37	6	34389570	G	A	Pathogenic	no assertion criteria provided
+21226	6187	HGNC:10383	RPS10	GRCh38	6	34421793	G	A	Pathogenic	no assertion criteria provided
+21404	6365	HGNC:10597	SCN9A	GRCh37	2	167160789	A	G	Pathogenic	no assertion criteria provided
+21404	6365	HGNC:10597	SCN9A	GRCh38	2	166304279	A	G	Pathogenic	no assertion criteria provided
+21446	6407	HGNC:3755	FLNB	GRCh37	3	58134498	C	T	Pathogenic	no assertion criteria provided
+21446	6407	HGNC:3755	FLNB	GRCh38	3	58148771	C	T	Pathogenic	no assertion criteria provided
+21491	6452	HGNC:12373	TSHR	GRCh37	14	81606172	G	A	Pathogenic	no assertion criteria provided
+21491	6452	HGNC:12373	TSHR	GRCh38	14	81139828	G	A	Pathogenic	no assertion criteria provided
+21513	6474	HGNC:2942	DNAH11	GRCh37	7	21788220	C	T	Pathogenic	no assertion criteria provided
+21513	6474	HGNC:2942	DNAH11	GRCh38	7	21748602	C	T	Pathogenic	no assertion criteria provided
+21550	6511	HGNC:2962	DYNC2H1	GRCh37	11	103033875	A	G	Pathogenic	no assertion criteria provided
+21550	6511	HGNC:2962	DYNC2H1	GRCh38	11	103163146	A	G	Pathogenic	no assertion criteria provided
+21632	6593	HGNC:42	ABCB11	GRCh37	2	169870810	T	G	Pathogenic	no assertion criteria provided
+21632	6593	HGNC:42	ABCB11	GRCh38	2	169014300	T	G	Pathogenic	no assertion criteria provided
+21670	6631	HGNC:325	AGPAT2	GRCh37	9	139571055	G	T	Pathogenic	no assertion criteria provided
+21670	6631	HGNC:325	AGPAT2	GRCh38	9	136676603	G	T	Pathogenic	no assertion criteria provided
+21697	6658	HGNC:11851	TLR5	GRCh37	1	223285200	G	A	protective, risk factor	no assertion criteria provided
+21697	6658	HGNC:11851	TLR5	GRCh38	1	223111858	G	A	protective, risk factor	no assertion criteria provided
+22086	7047	HGNC:8607	PRKN	GRCh37	6	162864346	A	T	Uncertain significance	criteria provided, single submitter
+22086	7047	HGNC:8607	PRKN	GRCh38	6	162443314	A	T	Uncertain significance	criteria provided, single submitter
+22093	7054	HGNC:8607	PRKN	GRCh37	6	162394349	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22093	7054	HGNC:8607	PRKN	GRCh38	6	161973317	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22244	7205	HGNC:1884	CFTR	GRCh37	7	117243663	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22244	7205	HGNC:1884	CFTR	GRCh38	7	117603609	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22287	7248	HGNC:1059	BLMH	GRCh37	17	28576076	T	C	Benign	no assertion criteria provided
+22287	7248	HGNC:1059	BLMH	GRCh38	17	30249058	T	C	Benign	no assertion criteria provided
+22306	7267	HGNC:3706	ATP8B1	GRCh37	18	55336665	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22306	7267	HGNC:3706	ATP8B1	GRCh38	18	57669433	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+22368	7329	HGNC:330	AGRP	GRCh37	16	67516945	C	T	Pathogenic, association	no assertion criteria provided
+22368	7329	HGNC:330	AGRP	GRCh38	16	67483042	C	T	Pathogenic, association	no assertion criteria provided
+22494	7455	HGNC:11389	STK11	GRCh37	19	1220415	C	T	Pathogenic/Likely pathogenic	no assertion criteria provided
+22494	7455	HGNC:11389	STK11	GRCh38	19	1220416	C	T	Pathogenic/Likely pathogenic	no assertion criteria provided
+22840	7801	HGNC:4125	GALNT3	GRCh37	2	166611136	C	T	Pathogenic	no assertion criteria provided
+22840	7801	HGNC:4125	GALNT3	GRCh38	2	165754626	C	T	Pathogenic	no assertion criteria provided
+22876	7837	HGNC:9588	PTEN	GRCh37	10	89624281	G	A	Uncertain significance	criteria provided, single submitter
+22876	7837	HGNC:9588	PTEN	GRCh38	10	87864524	G	A	Uncertain significance	criteria provided, single submitter
+22891	7852	HGNC:9588	PTEN	GRCh37	10	89692911	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+22891	7852	HGNC:9588	PTEN	GRCh38	10	87933154	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+23071	8032	HGNC:5971	IL12RB1	GRCh37	19	18194272	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+23071	8032	HGNC:5971	IL12RB1	GRCh38	19	18083462	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+23308	8269	HGNC:7865	NODAL	GRCh37	10	72195155	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+23308	8269	HGNC:7865	NODAL	GRCh38	10	70435399	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+23584	8545	HGNC:6770	SMAD4	GRCh37	18	48593406	G	A	Pathogenic/Likely pathogenic	no assertion criteria provided
+23584	8545	HGNC:6770	SMAD4	GRCh38	18	51067036	G	A	Pathogenic/Likely pathogenic	no assertion criteria provided
+23733	8694	HGNC:9280	PPOX	GRCh37	1	161138252	C	T	Pathogenic	no assertion criteria provided
+23733	8694	HGNC:9280	PPOX	GRCh38	1	161168462	C	T	Pathogenic	no assertion criteria provided
+23861	8822	HGNC:9748	PYY	GRCh37	17	42030667	T	G	Uncertain significance	no assertion criteria provided
+23861	8822	HGNC:9748	PYY	GRCh38	17	43953299	T	G	Uncertain significance	no assertion criteria provided
+24156	9117	HGNC:5542	IGHMBP2	GRCh37	11	68679067	T	G	Pathogenic	no assertion criteria provided
+24156	9117	HGNC:5542	IGHMBP2	GRCh38	11	68911599	T	G	Pathogenic	no assertion criteria provided
+24323	9284	HGNC:4193	GCH1	GRCh37	14	55312526	C	A	Uncertain significance	criteria provided, single submitter
+24323	9284	HGNC:4193	GCH1	GRCh38	14	54845808	C	A	Uncertain significance	criteria provided, single submitter
+24435	9396	HGNC:10593	SCN5A	GRCh37	3	38655278	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+24435	9396	HGNC:10593	SCN5A	GRCh38	3	38613787	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+24445	9406	HGNC:10593	SCN5A	GRCh37	3	38595800	C	G	Likely pathogenic	criteria provided, single submitter
+24445	9406	HGNC:10593	SCN5A	GRCh38	3	38554309	C	G	Likely pathogenic	criteria provided, single submitter
+24464	9425	HGNC:1787	CDKN2A	GRCh37	9	21971191	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+24464	9425	HGNC:1787	CDKN2A	GRCh38	9	21971192	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+24508	9469	HGNC:6155	ITGB2	GRCh37	21	46320282	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+24508	9469	HGNC:6155	ITGB2	GRCh38	21	44900367	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+24572	9533	HGNC:6518	LBR	GRCh37	1	225599113	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+24572	9533	HGNC:6518	LBR	GRCh38	1	225411411	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+24714	9675	HGNC:7427	MT-CYB	GRCh37	MT	15812	G	A	Benign	criteria provided, single submitter
+24714	9675	HGNC:7427	MT-CYB	GRCh38	MT	15812	G	A	Benign	criteria provided, single submitter
+24771	9732	HGNC:7455	MT-ND1	GRCh37	MT	4171	C	A	Likely pathogenic	criteria provided, single submitter
+24771	9732	HGNC:7455	MT-ND1	GRCh38	MT	4171	C	A	Likely pathogenic	criteria provided, single submitter
+25116	10077	HGNC:5157	HPRT1	GRCh37	X	133627621	G	A	Pathogenic	no assertion criteria provided
+25116	10077	HGNC:5157	HPRT1	GRCh38	X	134493591	G	A	Pathogenic	no assertion criteria provided
+25225	10186	HGNC:3546	F8	GRCh37	X	154197793	C	T	Pathogenic	no assertion criteria provided
+25225	10186	HGNC:3546	F8	GRCh38	X	154969518	C	T	Pathogenic	no assertion criteria provided
+25279	10240	HGNC:3546	F8	GRCh37	X	154176129	C	T	Pathogenic	no assertion criteria provided
+25279	10240	HGNC:3546	F8	GRCh38	X	154947854	C	T	Pathogenic	no assertion criteria provided
+25320	10281	HGNC:3546	F8	GRCh37	X	154133142	G	A	Likely pathogenic	criteria provided, single submitter
+25320	10281	HGNC:3546	F8	GRCh38	X	154904867	G	A	Likely pathogenic	criteria provided, single submitter
+25373	10334	HGNC:3546	F8	GRCh37	X	154065960	C	T	Pathogenic	no assertion criteria provided
+25373	10334	HGNC:3546	F8	GRCh38	X	154837685	C	T	Pathogenic	no assertion criteria provided
+25400	37123	HGNC:4057	G6PD	GRCh37	X	153764217	C	T	drug response	reviewed by expert panel
+25400	37123	HGNC:4057	G6PD	GRCh38	X	154536002	C	T	drug response	reviewed by expert panel
+25418	10379	HGNC:4057	G6PD	GRCh37	X	153760604	C	T	other	no assertion criteria provided
+25418	10379	HGNC:4057	G6PD	GRCh38	X	154532389	C	T	other	no assertion criteria provided
+25424	10385	HGNC:4057	G6PD	GRCh37	X	153761012	G	A	other	no assertion criteria provided
+25424	10385	HGNC:4057	G6PD	GRCh38	X	154532797	G	A	other	no assertion criteria provided
+25507	10468	HGNC:397	ALAS2	GRCh37	X	55041190	A	T	Pathogenic	no assertion criteria provided
+25507	10468	HGNC:397	ALAS2	GRCh38	X	55014757	A	T	Pathogenic	no assertion criteria provided
+25926	10887	HGNC:8806	PDHA1	GRCh37	X	19362184	G	C	Pathogenic	no assertion criteria provided
+25926	10887	HGNC:8806	PDHA1	GRCh38	X	19344066	G	C	Pathogenic	no assertion criteria provided
+26014	10975	HGNC:7960	NR0B1	GRCh37	X	30322912	G	T	Pathogenic	no assertion criteria provided
+26014	10975	HGNC:7960	NR0B1	GRCh38	X	30304795	G	T	Pathogenic	no assertion criteria provided
+26042	11003	HGNC:8512	OTC	GRCh37	X	38260625	G	A	Pathogenic	no assertion criteria provided
+26042	11003	HGNC:8512	OTC	GRCh38	X	38401372	G	A	Pathogenic	no assertion criteria provided
+26144	11105	HGNC:11577	TAZ	GRCh37	X	153648376	G	A	Pathogenic	no assertion criteria provided
+26144	11105	HGNC:11577	TAZ	GRCh38	X	154420037	G	A	Pathogenic	no assertion criteria provided
+26151	11112	HGNC:11577	TAZ	GRCh37	X	153648550	G	C	Pathogenic	no assertion criteria provided
+26151	11112	HGNC:11577	TAZ	GRCh38	X	154420211	G	C	Pathogenic	no assertion criteria provided
+26272	11233	HGNC:2928	DMD	GRCh37	X	32563427	G	A	Pathogenic	criteria provided, single submitter
+26272	11233	HGNC:2928	DMD	GRCh38	X	32545310	G	A	Pathogenic	criteria provided, single submitter
+26594	11555	HGNC:3702	FHL1	GRCh37	X	135289328	T	C	Pathogenic	no assertion criteria provided
+26594	11555	HGNC:3702	FHL1	GRCh38	X	136207169	T	C	Pathogenic	no assertion criteria provided
+26599	11560	HGNC:3702	FHL1	GRCh37	X	135290801	G	A	Pathogenic	no assertion criteria provided
+26599	11560	HGNC:3702	FHL1	GRCh38	X	136208642	G	A	Pathogenic	no assertion criteria provided
+26848	11809	HGNC:6990	MECP2	GRCh37	X	153296882	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+26848	11809	HGNC:6990	MECP2	GRCh38	X	154031431	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+27005	11966	HGNC:2898	DLD	GRCh37	7	107555951	G	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+27005	11966	HGNC:2898	DLD	GRCh38	7	107915506	G	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+27008	11969	HGNC:2898	DLD	GRCh37	7	107557849	T	C	Pathogenic	no assertion criteria provided
+27008	11969	HGNC:2898	DLD	GRCh38	7	107917404	T	C	Pathogenic	no assertion criteria provided
+27132	12093	HGNC:5209	HSD11B2	GRCh37	16	67470003	C	T	Conflicting interpretations of pathogenicity	no assertion criteria provided
+27132	12093	HGNC:5209	HSD11B2	GRCh38	16	67436100	C	T	Conflicting interpretations of pathogenicity	no assertion criteria provided
+27174	12135	HGNC:1421	SLC25A20	GRCh37	3	48900014	G	A	Pathogenic	criteria provided, single submitter
+27174	12135	HGNC:1421	SLC25A20	GRCh38	3	48862581	G	A	Pathogenic	criteria provided, single submitter
+27176	12137	HGNC:1421	SLC25A20	GRCh37	3	48921567	A	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+27176	12137	HGNC:1421	SLC25A20	GRCh38	3	48884134	A	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+27410	12371	HGNC:11998	TP53	GRCh37	17	7579582	C	A	Pathogenic	no assertion criteria provided
+27410	12371	HGNC:11998	TP53	GRCh38	17	7676264	C	A	Pathogenic	no assertion criteria provided
+27454	12415	HGNC:11949	TNNT2	GRCh37	1	201333494	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+27454	12415	HGNC:11949	TNNT2	GRCh38	1	201364366	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+27462	12423	HGNC:11947	TNNI3	GRCh37	19	55663266	T	C	Pathogenic	no assertion criteria provided
+27462	12423	HGNC:11947	TNNI3	GRCh38	19	55151898	T	C	Pathogenic	no assertion criteria provided
+27532	12493	HGNC:11777	TGM1	GRCh37	14	24727864	C	T	Pathogenic	no assertion criteria provided
+27532	12493	HGNC:11777	TGM1	GRCh38	14	24258658	C	T	Pathogenic	no assertion criteria provided
+27548	12509	HGNC:11773	TGFBR2	GRCh37	3	30713738	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+27548	12509	HGNC:11773	TGFBR2	GRCh38	3	30672246	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+27668	12629	HGNC:76	ABL1	GRCh37	9	133748391	T	C	Pathogenic/Likely pathogenic	no assertion criteria provided
+27668	12629	HGNC:76	ABL1	GRCh38	9	130873004	T	C	Pathogenic/Likely pathogenic	no assertion criteria provided
+27724	12685	HGNC:12372	TSHB	GRCh37	1	115576077	G	T	Pathogenic	no assertion criteria provided
+27724	12685	HGNC:12372	TSHB	GRCh38	1	115033456	G	T	Pathogenic	no assertion criteria provided
+27767	12728	HGNC:11701	TDGF1	GRCh37	3	46621476	C	T	Pathogenic	no assertion criteria provided
+27767	12728	HGNC:11701	TDGF1	GRCh38	3	46579986	C	T	Pathogenic	no assertion criteria provided
+27991	12952	HGNC:343	AHCY	GRCh37	20	32880273	C	T	Pathogenic	no assertion criteria provided
+27991	12952	HGNC:343	AHCY	GRCh38	20	34292467	C	T	Pathogenic	no assertion criteria provided
+28047	13008	HGNC:10297	RPIA	GRCh37	2	89028797	C	T	Pathogenic	no assertion criteria provided
+28047	13008	HGNC:10297	RPIA	GRCh38	2	88729279	C	T	Pathogenic	no assertion criteria provided
+28100	13061	HGNC:10006	RHAG	GRCh37	6	49604368	C	T	Pathogenic	no assertion criteria provided
+28100	13061	HGNC:10006	RHAG	GRCh38	6	49636655	C	T	Pathogenic	no assertion criteria provided
+28391	13352	HGNC:6840	MAP2K1	GRCh37	15	66729175	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+28391	13352	HGNC:6840	MAP2K1	GRCh38	15	66436837	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+28508	13469	HGNC:6224	KCNA5	GRCh37	12	5154436	G	T	Pathogenic	no assertion criteria provided
+28508	13469	HGNC:6224	KCNA5	GRCh38	12	5045270	G	T	Pathogenic	no assertion criteria provided
+28554	13515	HGNC:9179	POLG	GRCh37	15	89873488	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+28554	13515	HGNC:9179	POLG	GRCh38	15	89330257	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+28571	13532	HGNC:4444	GP9	GRCh37	3	128780749	T	C	Pathogenic	no assertion criteria provided
+28571	13532	HGNC:4444	GP9	GRCh38	3	129061906	T	C	Pathogenic	no assertion criteria provided
+28635	13596	HGNC:3356	ENPP1	GRCh37	6	132211575	A	C	Pathogenic	no assertion criteria provided
+28635	13596	HGNC:3356	ENPP1	GRCh38	6	131890435	A	C	Pathogenic	no assertion criteria provided
+28642	13603	HGNC:9210	POU1F1	GRCh37	3	87309109	G	A	Uncertain significance	criteria provided, single submitter
+28642	13603	HGNC:9210	POU1F1	GRCh38	3	87259959	G	A	Uncertain significance	criteria provided, single submitter
+28671	13632	HGNC:7432	MTHFD1	GRCh37	14	64892470	G	A	Likely benign	criteria provided, single submitter
+28671	13632	HGNC:7432	MTHFD1	GRCh38	14	64425752	G	A	Likely benign	criteria provided, single submitter
+28682	13643	HGNC:4458	GPI	GRCh37	19	34869876	C	T	Pathogenic	no assertion criteria provided
+28682	13643	HGNC:4458	GPI	GRCh38	19	34378971	C	T	Pathogenic	no assertion criteria provided
+28721	13682	HGNC:438	ALPL	GRCh37	1	21894694	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+28721	13682	HGNC:438	ALPL	GRCh38	1	21568201	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+28899	13860	HGNC:6342	KIT	GRCh37	4	55599320	G	T	Pathogenic/Likely pathogenic	no assertion criteria provided
+28899	13860	HGNC:6342	KIT	GRCh38	4	54733154	G	T	Pathogenic/Likely pathogenic	no assertion criteria provided
+29205	14166	HGNC:7225	MPZ	GRCh37	1	161276660	T	C	Pathogenic	criteria provided, single submitter
+29205	14166	HGNC:7225	MPZ	GRCh38	1	161306870	T	C	Pathogenic	criteria provided, single submitter
+29390	14351	HGNC:6922	MBL2	GRCh37	10	54531226	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+29390	14351	HGNC:6922	MBL2	GRCh38	10	52771466	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+29641	14602	HGNC:6423	KRT16	GRCh37	17	39768567	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+29641	14602	HGNC:6423	KRT16	GRCh38	17	41612315	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+29685	14646	HGNC:6442	KRT5	GRCh37	12	52914061	A	G	Pathogenic	no assertion criteria provided
+29685	14646	HGNC:6442	KRT5	GRCh38	12	52520277	A	G	Pathogenic	no assertion criteria provided
+29704	14665	HGNC:6015	IL4R	GRCh37	16	27374400	A	G	risk factor	no assertion criteria provided
+29704	14665	HGNC:6015	IL4R	GRCh38	16	27363079	A	G	risk factor	no assertion criteria provided
+29790	14751	HGNC:11180	SOD2	GRCh37	6	160113872	A	G	drug response	reviewed by expert panel
+29790	14751	HGNC:11180	SOD2	GRCh38	6	159692840	A	G	drug response	reviewed by expert panel
+29835	14796	HGNC:5467	IGF2R	GRCh37	6	160491038	G	A	Pathogenic	no assertion criteria provided
+29835	14796	HGNC:5467	IGF2R	GRCh38	6	160070006	G	A	Pathogenic	no assertion criteria provided
+29882	14843	HGNC:6024	IL7R	GRCh37	5	35871172	C	T	Pathogenic	no assertion criteria provided
+29882	14843	HGNC:6024	IL7R	GRCh38	5	35871070	C	T	Pathogenic	no assertion criteria provided
+29987	14948	HGNC:11621	HNF1A	GRCh37	12	121416663	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+29987	14948	HGNC:11621	HNF1A	GRCh38	12	120978860	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+30050	15011	HGNC:4831	HBG1	GRCh37	11	5270675	C	T	other	no assertion criteria provided
+30050	15011	HGNC:4831	HBG1	GRCh38	11	5249445	C	T	other	no assertion criteria provided
+30525	15486	HGNC:4827	HBB	GRCh37	11	5246929	G	T	other	no assertion criteria provided
+30525	15486	HGNC:4827	HBB	GRCh38	11	5225699	G	T	other	no assertion criteria provided
+30563	15524	HGNC:4827	HBB	GRCh37	11	5247812	A	T	other	no assertion criteria provided
+30563	15524	HGNC:4827	HBB	GRCh38	11	5226582	A	T	other	no assertion criteria provided
+30578	15539	HGNC:4827	HBB	GRCh37	11	5248190	A	T	other	no assertion criteria provided
+30578	15539	HGNC:4827	HBB	GRCh38	11	5226960	A	T	other	no assertion criteria provided
+30598	15559	HGNC:4827	HBB	GRCh37	11	5247964	T	C	other	no assertion criteria provided
+30598	15559	HGNC:4827	HBB	GRCh38	11	5226734	T	C	other	no assertion criteria provided
+30845	15806	HGNC:4823	HBA1	GRCh37	16	226986	G	C	other	no assertion criteria provided
+30845	15806	HGNC:4823	HBA1	GRCh38	16	176987	G	C	other	no assertion criteria provided
+30881	15842	HGNC:4823	HBA1	GRCh37	16	227375	T	C	other	no assertion criteria provided
+30881	15842	HGNC:4823	HBA1	GRCh38	16	177376	T	C	other	no assertion criteria provided
+30948	15909	HGNC:6412	KRT1	GRCh37	12	53070089	T	C	Pathogenic	no assertion criteria provided
+30948	15909	HGNC:6412	KRT1	GRCh38	12	52676305	T	C	Pathogenic	no assertion criteria provided
+31128	16089	HGNC:11009	SLC2A4	GRCh37	17	7189048	G	A	Uncertain significance	no assertion criteria provided
+31128	16089	HGNC:11009	SLC2A4	GRCh38	17	7285729	G	A	Uncertain significance	no assertion criteria provided
+31129	16090	HGNC:11006	SLC2A2	GRCh37	3	170724960	C	T	Uncertain significance	criteria provided, single submitter
+31129	16090	HGNC:11006	SLC2A2	GRCh38	3	171007171	C	T	Uncertain significance	criteria provided, single submitter
+31383	16344	HGNC:3690	FGFR3	GRCh37	4	1807370	A	C	Pathogenic	no assertion criteria provided
+31383	16344	HGNC:3690	FGFR3	GRCh38	4	1805643	A	C	Pathogenic	no assertion criteria provided
+31598	16559	HGNC:4883	CFH	GRCh37	1	196716261	G	T	risk factor	no assertion criteria provided
+31598	16559	HGNC:4883	CFH	GRCh38	1	196747131	G	T	risk factor	no assertion criteria provided
+31643	16604	HGNC:3401	EPHX1	GRCh37	1	226019633	T	C	drug response	reviewed by expert panel
+31643	16604	HGNC:3401	EPHX1	GRCh38	1	225831932	T	C	drug response	reviewed by expert panel
+31644	16605	HGNC:3401	EPHX1	GRCh37	1	226026406	A	G	drug response	reviewed by expert panel
+31644	16605	HGNC:3401	EPHX1	GRCh38	1	225838705	A	G	drug response	reviewed by expert panel
+31855	16816	HGNC:3049	DSG2	GRCh37	18	29104828	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+31855	16816	HGNC:3049	DSG2	GRCh38	18	31524865	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+31861	16822	HGNC:2770	DES	GRCh37	2	220286216	A	T	Pathogenic	no assertion criteria provided
+31861	16822	HGNC:2770	DES	GRCh38	2	219421494	A	T	Pathogenic	no assertion criteria provided
+32264	17225	HGNC:2201	COL3A1	GRCh37	2	189861205	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+32264	17225	HGNC:2201	COL3A1	GRCh38	2	188996479	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+32448	17409	HGNC:2206	COL4A4	GRCh37	2	227872828	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+32448	17409	HGNC:2206	COL4A4	GRCh38	2	227008112	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+32505	17466	HGNC:2185	COL10A1	GRCh37	6	116441438	A	G	Pathogenic	no assertion criteria provided
+32505	17466	HGNC:2185	COL10A1	GRCh38	6	116120275	A	G	Pathogenic	no assertion criteria provided
+32695	17656	HGNC:2194	COL17A1	GRCh37	10	105801284	A	C	Pathogenic	no assertion criteria provided
+32695	17656	HGNC:2194	COL17A1	GRCh38	10	104041526	A	C	Pathogenic	no assertion criteria provided
+32754	17715	HGNC:5347	ICAM4	GRCh37	19	10397987	A	G	Affects	no assertion criteria provided
+32754	17715	HGNC:5347	ICAM4	GRCh38	19	10287311	A	G	Affects	no assertion criteria provided
+32804	17765	HGNC:11027	SLC4A1	GRCh37	17	42332627	G	A	Pathogenic	no assertion criteria provided
+32804	17765	HGNC:11027	SLC4A1	GRCh38	17	44255259	G	A	Pathogenic	no assertion criteria provided
+33315	18276	HGNC:130	ACTA2	GRCh37	10	90701551	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+33315	18276	HGNC:130	ACTA2	GRCh38	10	88941794	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+33362	18323	HGNC:143	ACTC1	GRCh37	15	35083364	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+33362	18323	HGNC:143	ACTC1	GRCh38	15	34791163	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+33401	18362	HGNC:1966	CHRNE	GRCh37	17	4804936	C	T	Pathogenic	no assertion criteria provided
+33401	18362	HGNC:1966	CHRNE	GRCh38	17	4901641	C	T	Pathogenic	no assertion criteria provided
+33431	18392	HGNC:29256	SOBP	GRCh37	6	107956029	C	T	Pathogenic	no assertion criteria provided
+33431	18392	HGNC:29256	SOBP	GRCh38	6	107634825	C	T	Pathogenic	no assertion criteria provided
+33871	21019	HGNC:92	ACADVL	GRCh37	17	7127955	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+33871	21019	HGNC:92	ACADVL	GRCh38	17	7224636	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+33922	21070	HGNC:4177	GBA	GRCh37	1	155204986	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+33922	21070	HGNC:4177	GBA	GRCh38	1	155235195	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+33946	21094	HGNC:5163	HPS1	GRCh37	10	100183570	G	C	Benign	criteria provided, multiple submitters, no conflicts
+33946	21094	HGNC:5163	HPS1	GRCh38	10	98423813	G	C	Benign	criteria provided, multiple submitters, no conflicts
+33969	21117	HGNC:6081	INS	GRCh37	11	2181150	G	A	Pathogenic	criteria provided, single submitter
+33969	21117	HGNC:6081	INS	GRCh38	11	2159920	G	A	Pathogenic	criteria provided, single submitter
+34048	21196	HGNC:6257	KCNJ11	GRCh37	11	17409484	T	C	Pathogenic	no assertion criteria provided
+34048	21196	HGNC:6257	KCNJ11	GRCh38	11	17387937	T	C	Pathogenic	no assertion criteria provided
+34147	21295	HGNC:3755	FLNB	GRCh37	3	58064531	G	T	Pathogenic	no assertion criteria provided
+34147	21295	HGNC:3755	FLNB	GRCh38	3	58078804	G	T	Pathogenic	no assertion criteria provided
+34312	21460	HGNC:10923	SLC16A2	GRCh37	X	73744491	A	T	Benign	criteria provided, multiple submitters, no conflicts
+34312	21460	HGNC:10923	SLC16A2	GRCh38	X	74524656	A	T	Benign	criteria provided, multiple submitters, no conflicts
+34339	21487	HGNC:11571	TARDBP	GRCh37	1	11082397	A	G	Uncertain significance	criteria provided, single submitter
+34339	21487	HGNC:11571	TARDBP	GRCh38	1	11022340	A	G	Uncertain significance	criteria provided, single submitter
+34366	21514	HGNC:10983	SLC25A13	GRCh37	7	95750995	G	A	Pathogenic	criteria provided, single submitter
+34366	21514	HGNC:10983	SLC25A13	GRCh38	7	96121683	G	A	Pathogenic	criteria provided, single submitter
+34511	21659	HGNC:17272	CENPJ	GRCh37	13	25487001	G	C	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+34511	21659	HGNC:17272	CENPJ	GRCh38	13	24912863	G	C	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+34512	21660	HGNC:17272	CENPJ	GRCh37	13	25486977	C	G	Benign	criteria provided, multiple submitters, no conflicts
+34512	21660	HGNC:17272	CENPJ	GRCh38	13	24912839	C	G	Benign	criteria provided, multiple submitters, no conflicts
+34514	21662	HGNC:17272	CENPJ	GRCh37	13	25479498	T	G	Benign	no assertion criteria provided
+34514	21662	HGNC:17272	CENPJ	GRCh38	13	24905360	T	G	Benign	no assertion criteria provided
+34515	21663	HGNC:17272	CENPJ	GRCh37	13	25486875	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+34515	21663	HGNC:17272	CENPJ	GRCh38	13	24912737	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+34518	21666	HGNC:17272	CENPJ	GRCh37	13	25487103	T	C	Benign	criteria provided, multiple submitters, no conflicts
+34518	21666	HGNC:17272	CENPJ	GRCh38	13	24912965	T	C	Benign	criteria provided, multiple submitters, no conflicts
+34657	21805	HGNC:6296	KCNQ2	GRCh37	20	62070997	G	C	Pathogenic	no assertion criteria provided
+34657	21805	HGNC:6296	KCNQ2	GRCh38	20	63439644	G	C	Pathogenic	no assertion criteria provided
+35810	24469	HGNC:2207	COL4A5	GRCh37	X	107844666	G	T	Benign	criteria provided, multiple submitters, no conflicts
+35810	24469	HGNC:2207	COL4A5	GRCh38	X	108601436	G	T	Benign	criteria provided, multiple submitters, no conflicts
+35904	24563	HGNC:2207	COL4A5	GRCh37	X	107865895	A	G	Benign	criteria provided, multiple submitters, no conflicts
+35904	24563	HGNC:2207	COL4A5	GRCh38	X	108622665	A	G	Benign	criteria provided, multiple submitters, no conflicts
+36163	24822	HGNC:6770	SMAD4	GRCh37	18	48591918	C	A	Pathogenic	no assertion criteria provided
+36163	24822	HGNC:6770	SMAD4	GRCh38	18	51065548	C	A	Pathogenic	no assertion criteria provided
+36279	24938	HGNC:9967	RET	GRCh37	10	43613878	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+36279	24938	HGNC:9967	RET	GRCh38	10	43118430	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+36610	25276	HGNC:4135	GALT	GRCh37	9	34649018	C	G	Likely pathogenic	criteria provided, single submitter
+36610	25276	HGNC:4135	GALT	GRCh38	9	34649021	C	G	Likely pathogenic	criteria provided, single submitter
+36632	25298	HGNC:4135	GALT	GRCh37	9	34649460	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+36632	25298	HGNC:4135	GALT	GRCh38	9	34649463	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+36654	25320	HGNC:4135	GALT	GRCh37	9	34649532	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+36654	25320	HGNC:4135	GALT	GRCh38	9	34649535	C	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+38385	93451	HGNC:4177	GBA	GRCh37	1	155204994	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+38385	93451	HGNC:4177	GBA	GRCh38	1	155235203	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+38429	242732	HGNC:6522	LCAT	GRCh37	16	67976470	G	A	no interpretation for the single variant	no interpretation for the single variant
+38429	242732	HGNC:6522	LCAT	GRCh38	16	67942567	G	A	no interpretation for the single variant	no interpretation for the single variant
+38432	199044	HGNC:4177	GBA	GRCh37	1	155206167	C	T	Conflicting interpretations of pathogenicity, risk factor	criteria provided, conflicting interpretations
+38432	199044	HGNC:4177	GBA	GRCh38	1	155236376	C	T	Conflicting interpretations of pathogenicity, risk factor	criteria provided, conflicting interpretations
+38436	40166	HGNC:341	AGXT	GRCh37	2	241810850	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+38436	40166	HGNC:341	AGXT	GRCh38	2	240871433	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+38447	48289	HGNC:10593	SCN5A	GRCh37	3	38645420	T	C	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+38447	48289	HGNC:10593	SCN5A	GRCh38	3	38603929	T	C	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+38460	242719	HGNC:10006	RHAG	GRCh37	6	49580217	C	T	no interpretation for the single variant	no interpretation for the single variant
+38460	242719	HGNC:10006	RHAG	GRCh38	6	49612504	C	T	no interpretation for the single variant	no interpretation for the single variant
+38541	29587	HGNC:144	ACTG1	GRCh37	17	79478612	G	A	Pathogenic	criteria provided, single submitter
+38541	29587	HGNC:144	ACTG1	GRCh38	17	81511586	G	A	Pathogenic	criteria provided, single submitter
+38716	29761	HGNC:6125	IRS1	GRCh37	2	227660544	C	T	risk factor	no assertion criteria provided
+38716	29761	HGNC:6125	IRS1	GRCh38	2	226795828	C	T	risk factor	no assertion criteria provided
+38737	29782	HGNC:6816	MAK	GRCh37	6	10809146	T	G	Pathogenic	no assertion criteria provided
+38737	29782	HGNC:6816	MAK	GRCh38	6	10808913	T	G	Pathogenic	no assertion criteria provided
+39031	30076	HGNC:6901	MASP1	GRCh37	3	186953662	C	T	Pathogenic	no assertion criteria provided
+39031	30076	HGNC:6901	MASP1	GRCh38	3	187235874	C	T	Pathogenic	no assertion criteria provided
+39058	30103	HGNC:4173	GATA4	GRCh37	8	11615875	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+39058	30103	HGNC:4173	GATA4	GRCh38	8	11758366	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+39117	30161	HGNC:9038	PLA2G5	GRCh37	1	20412720	G	A	Affects	no assertion criteria provided
+39117	30161	HGNC:9038	PLA2G5	GRCh38	1	20086227	G	A	Affects	no assertion criteria provided
+39178	30222	HGNC:8507	OSMR	GRCh37	5	38925351	A	C	Pathogenic	no assertion criteria provided
+39178	30222	HGNC:8507	OSMR	GRCh38	5	38925249	A	C	Pathogenic	no assertion criteria provided
+39776	30819	HGNC:25481	TRMU	GRCh37	22	46749726	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+39776	30819	HGNC:25481	TRMU	GRCh38	22	46353829	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+39808	30851	HGNC:23406	DOLK	GRCh37	9	131708671	C	A	Pathogenic	no assertion criteria provided
+39808	30851	HGNC:23406	DOLK	GRCh38	9	128946392	C	A	Pathogenic	no assertion criteria provided
+39810	30853	HGNC:29186	ANKRD26	GRCh37	10	27389389	C	T	Likely pathogenic	criteria provided, single submitter
+39810	30853	HGNC:29186	ANKRD26	GRCh38	10	27100460	C	T	Likely pathogenic	criteria provided, single submitter
+40152	31195	HGNC:27232	C8orf37	GRCh37	8	96259924	T	C	Pathogenic	no assertion criteria provided
+40152	31195	HGNC:27232	C8orf37	GRCh38	8	95247696	T	C	Pathogenic	no assertion criteria provided
+40191	31234	HGNC:23639	TTC37	GRCh37	5	94852890	G	A	Pathogenic	no assertion criteria provided
+40191	31234	HGNC:23639	TTC37	GRCh38	5	95517186	G	A	Pathogenic	no assertion criteria provided
+40192	31235	HGNC:23639	TTC37	GRCh37	5	94852375	C	G	Pathogenic	no assertion criteria provided
+40192	31235	HGNC:23639	TTC37	GRCh38	5	95516671	C	G	Pathogenic	no assertion criteria provided
+40321	31644	HGNC:32456	ALG11	GRCh37	13	52598702	A	C	Pathogenic	no assertion criteria provided
+40321	31644	HGNC:32456	ALG11	GRCh38	13	52024566	A	C	Pathogenic	no assertion criteria provided
+44227	35554	HGNC:5173	HRAS	GRCh37	11	534286	C	G	Pathogenic/Likely pathogenic	no assertion criteria provided
+44227	35554	HGNC:5173	HRAS	GRCh38	11	534286	C	G	Pathogenic/Likely pathogenic	no assertion criteria provided
+44418	35754	HGNC:967	BBS2	GRCh37	16	56536294	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+44418	35754	HGNC:967	BBS2	GRCh38	16	56502382	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+44461	35797	HGNC:1514	CASR	GRCh37	3	122003892	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+44461	35797	HGNC:1514	CASR	GRCh38	3	122285045	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+44484	35820	HGNC:1884	CFTR	GRCh37	7	117188850	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+44484	35820	HGNC:1884	CFTR	GRCh38	7	117548796	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+44755	36091	HGNC:3603	FBN1	GRCh37	15	48829988	A	G	Uncertain significance	criteria provided, single submitter
+44755	36091	HGNC:3603	FBN1	GRCh38	15	48537791	A	G	Uncertain significance	criteria provided, single submitter
+44900	36236	HGNC:4195	GCK	GRCh37	7	44189408	C	A	Likely pathogenic	criteria provided, single submitter
+44900	36236	HGNC:4195	GCK	GRCh38	7	44149809	C	A	Likely pathogenic	criteria provided, single submitter
+45014	36350	HGNC:5024	HNF4A	GRCh37	20	43042395	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45014	36350	HGNC:5024	HNF4A	GRCh38	20	44413755	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45036	36373	HGNC:5439	IFNGR1	GRCh37	6	137527446	C	A	Likely pathogenic	criteria provided, single submitter
+45036	36373	HGNC:5439	IFNGR1	GRCh38	6	137206309	C	A	Likely pathogenic	criteria provided, single submitter
+45259	36597	HGNC:7329	MSH6	GRCh37	2	48023115	T	C	Benign	reviewed by expert panel
+45259	36597	HGNC:7329	MSH6	GRCh38	2	47795976	T	C	Benign	reviewed by expert panel
+45373	36712	HGNC:9831	RAG1	GRCh37	11	36597457	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45373	36712	HGNC:9831	RAG1	GRCh38	11	36575907	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45378	36717	HGNC:9832	RAG2	GRCh37	11	36614472	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45378	36717	HGNC:9832	RAG2	GRCh38	11	36592922	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45455	36794	HGNC:11577	TAZ	GRCh37	X	153640406	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45455	36794	HGNC:11577	TAZ	GRCh38	X	154412069	T	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45468	36807	HGNC:11621	HNF1A	GRCh37	12	121437267	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45468	36807	HGNC:11621	HNF1A	GRCh38	12	120999464	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45499	36838	HGNC:11630	HNF1B	GRCh37	17	36091574	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45499	36838	HGNC:11630	HNF1B	GRCh38	17	37731583	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45507	36846	HGNC:11630	HNF1B	GRCh37	17	36104532	C	T	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+45507	36846	HGNC:11630	HNF1B	GRCh38	17	37744541	C	T	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+45521	36860	HGNC:11773	TGFBR2	GRCh37	3	30713826	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45521	36860	HGNC:11773	TGFBR2	GRCh38	3	30672334	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45529	36868	HGNC:11773	TGFBR2	GRCh37	3	30691808	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45529	36868	HGNC:11773	TGFBR2	GRCh38	3	30650316	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+45641	36983	HGNC:2942	DNAH11	GRCh37	7	21745115	C	A	Pathogenic	no assertion criteria provided
+45641	36983	HGNC:2942	DNAH11	GRCh38	7	21705497	C	A	Pathogenic	no assertion criteria provided
+45784	37114	HGNC:26348	SEPTIN12	GRCh37	16	4836007	G	A	risk factor	no assertion criteria provided
+45784	37114	HGNC:26348	SEPTIN12	GRCh38	16	4786006	G	A	risk factor	no assertion criteria provided
+45874	37300	HGNC:11005	SLC2A1	GRCh37	1	43395589	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+45874	37300	HGNC:11005	SLC2A1	GRCh38	1	42929918	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+46163	37607	HGNC:1100	BRCA1	GRCh37	17	41223242	G	C	Pathogenic	reviewed by expert panel
+46163	37607	HGNC:1100	BRCA1	GRCh38	17	43071225	G	C	Pathogenic	reviewed by expert panel
+46300	37744	HGNC:1101	BRCA2	GRCh37	13	32907128	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+46300	37744	HGNC:1101	BRCA2	GRCh38	13	32332991	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+46792	38236	HGNC:1101	BRCA2	GRCh37	13	32968952	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+46792	38236	HGNC:1101	BRCA2	GRCh38	13	32394815	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+47519	38916	HGNC:11824	TINF2	GRCh37	14	24709952	G	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+47519	38916	HGNC:11824	TINF2	GRCh38	14	24240746	G	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+47734	39128	HGNC:18618	LRRK2	GRCh37	12	40645075	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+47734	39128	HGNC:18618	LRRK2	GRCh38	12	40251273	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+47982	39379	HGNC:2625	CYP2D6	GRCh37	22	42525772	G	A	Likely benign, other	criteria provided, multiple submitters, no conflicts
+47982	39379	HGNC:2625	CYP2D6	GRCh38	22	42129770	G	A	Likely benign, other	criteria provided, multiple submitters, no conflicts
+48027	39428	HGNC:12597	USH1C	GRCh37	11	17523083	C	T	Pathogenic	no assertion criteria provided
+48027	39428	HGNC:12597	USH1C	GRCh38	11	17501536	C	T	Pathogenic	no assertion criteria provided
+48043	39444	HGNC:10593	SCN5A	GRCh37	3	38655272	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+48043	39444	HGNC:10593	SCN5A	GRCh38	3	38613781	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+48128	39529	HGNC:11777	TGM1	GRCh37	14	24728951	G	A	Likely pathogenic	criteria provided, single submitter
+48128	39529	HGNC:11777	TGM1	GRCh38	14	24259745	G	A	Likely pathogenic	criteria provided, single submitter
+48142	39543	HGNC:430	ALOX12B	GRCh37	17	7980376	G	A	Pathogenic	no assertion criteria provided
+48142	39543	HGNC:430	ALOX12B	GRCh38	17	8077058	G	A	Pathogenic	no assertion criteria provided
+48165	39566	HGNC:23537	DHTKD1	GRCh37	10	12139779	T	G	Pathogenic	no assertion criteria provided
+48165	39566	HGNC:23537	DHTKD1	GRCh38	10	12097780	T	G	Pathogenic	no assertion criteria provided
+48203	39604	HGNC:13530	RXYLT1	GRCh37	12	64202556	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+48203	39604	HGNC:13530	RXYLT1	GRCh38	12	63808776	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+48251	39652	HGNC:2950	DNAH5	GRCh37	5	13883048	C	T	Pathogenic	no assertion criteria provided
+48251	39652	HGNC:2950	DNAH5	GRCh38	5	13882939	C	T	Pathogenic	no assertion criteria provided
+48355	39756	HGNC:30500	PRRT2	GRCh37	16	29825123	C	T	Pathogenic	no assertion criteria provided
+48355	39756	HGNC:30500	PRRT2	GRCh38	16	29813802	C	T	Pathogenic	no assertion criteria provided
+48364	39765	HGNC:21176	RMND1	GRCh37	6	151726922	C	T	Pathogenic	no assertion criteria provided
+48364	39765	HGNC:21176	RMND1	GRCh38	6	151405787	C	T	Pathogenic	no assertion criteria provided
+48389	39790	HGNC:29419	EARS2	GRCh37	16	23546557	C	T	Pathogenic	no assertion criteria provided
+48389	39790	HGNC:29419	EARS2	GRCh38	16	23535236	C	T	Pathogenic	no assertion criteria provided
+48394	39795	HGNC:16725	LRRC6	GRCh37	8	133645065	G	A	Pathogenic	criteria provided, single submitter
+48394	39795	HGNC:16725	LRRC6	GRCh38	8	132632819	G	A	Pathogenic	criteria provided, single submitter
+48559	40045	HGNC:9175	POLD1	GRCh37	19	50906319	C	T	Uncertain significance	criteria provided, single submitter
+48559	40045	HGNC:9175	POLD1	GRCh38	19	50403062	C	T	Uncertain significance	criteria provided, single submitter
+48863	40393	HGNC:1097	BRAF	GRCh37	7	140449071	C	G	Benign	criteria provided, multiple submitters, no conflicts
+48863	40393	HGNC:1097	BRAF	GRCh38	7	140749271	C	G	Benign	criteria provided, multiple submitters, no conflicts
+48950	40480	HGNC:9644	PTPN11	GRCh37	12	112856983	C	A	Benign	no assertion criteria provided
+48950	40480	HGNC:9644	PTPN11	GRCh38	12	112419179	C	A	Benign	no assertion criteria provided
+49084	40614	HGNC:9829	RAF1	GRCh37	3	12633207	C	A	Uncertain significance	reviewed by expert panel
+49084	40614	HGNC:9829	RAF1	GRCh38	3	12591708	C	A	Uncertain significance	reviewed by expert panel
+49092	40622	HGNC:9829	RAF1	GRCh37	3	12626634	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+49092	40622	HGNC:9829	RAF1	GRCh38	3	12585135	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+49116	40646	HGNC:11187	SOS1	GRCh37	2	39285926	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+49116	40646	HGNC:11187	SOS1	GRCh38	2	39058785	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+49221	40751	HGNC:6840	MAP2K1	GRCh37	15	66735610	G	A	Likely benign	criteria provided, single submitter
+49221	40751	HGNC:6840	MAP2K1	GRCh38	15	66443272	G	A	Likely benign	criteria provided, single submitter
+49644	41220	HGNC:8607	PRKN	GRCh37	6	161807897	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+49644	41220	HGNC:8607	PRKN	GRCh38	6	161386865	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+49977	41538	HGNC:583	APC	GRCh37	5	112179750	C	T	Uncertain significance	criteria provided, single submitter
+49977	41538	HGNC:583	APC	GRCh38	5	112844053	C	T	Uncertain significance	criteria provided, single submitter
+50099	41660	HGNC:9585	PTCH1	GRCh37	9	98212185	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+50099	41660	HGNC:9585	PTCH1	GRCh38	9	95449903	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+50120	41681	HGNC:7773	NF2	GRCh37	22	30064419	A	T	Uncertain significance	criteria provided, single submitter
+50120	41681	HGNC:7773	NF2	GRCh38	22	29668430	A	T	Uncertain significance	criteria provided, single submitter
+50137	41698	HGNC:12362	TSC1	GRCh37	9	135771689	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+50137	41698	HGNC:12362	TSC1	GRCh38	9	132896302	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+50334	41897	HGNC:10521	SAG	GRCh37	2	234243675	C	T	Pathogenic	no assertion criteria provided
+50334	41897	HGNC:10521	SAG	GRCh38	2	233335029	C	T	Pathogenic	no assertion criteria provided
+51275	42109	HGNC:129	ACTA1	GRCh37	1	229567822	C	T	Pathogenic	no assertion criteria provided
+51275	42109	HGNC:129	ACTA1	GRCh38	1	229432075	C	T	Pathogenic	no assertion criteria provided
+51340	42174	HGNC:9402	PRKCG	GRCh37	19	54385824	A	G	Pathogenic	no assertion criteria provided
+51340	42174	HGNC:9402	PRKCG	GRCh38	19	53882570	A	G	Pathogenic	no assertion criteria provided
+51422	42252	HGNC:11577	TAZ	GRCh37	X	153640317	C	T	Likely benign	criteria provided, single submitter
+51422	42252	HGNC:11577	TAZ	GRCh38	X	154411980	C	T	Likely benign	criteria provided, single submitter
+51423	42253	HGNC:11577	TAZ	GRCh37	X	153640193	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51423	42253	HGNC:11577	TAZ	GRCh38	X	154411856	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51425	42255	HGNC:11577	TAZ	GRCh37	X	153641862	T	C	Likely pathogenic	criteria provided, single submitter
+51425	42255	HGNC:11577	TAZ	GRCh38	X	154413525	T	C	Likely pathogenic	criteria provided, single submitter
+51426	42256	HGNC:11577	TAZ	GRCh37	X	153641841	T	C	Likely pathogenic	criteria provided, single submitter
+51426	42256	HGNC:11577	TAZ	GRCh38	X	154413504	T	C	Likely pathogenic	criteria provided, single submitter
+51430	42260	HGNC:11577	TAZ	GRCh37	X	153640228	C	G	Likely benign	criteria provided, single submitter
+51430	42260	HGNC:11577	TAZ	GRCh38	X	154411891	C	G	Likely benign	criteria provided, single submitter
+51435	42265	HGNC:11577	TAZ	GRCh37	X	153648996	G	A	Pathogenic	criteria provided, single submitter
+51435	42265	HGNC:11577	TAZ	GRCh38	X	154420657	G	A	Pathogenic	criteria provided, single submitter
+51436	42266	HGNC:11577	TAZ	GRCh37	X	153649015	G	C	Pathogenic	criteria provided, single submitter
+51436	42266	HGNC:11577	TAZ	GRCh38	X	154420676	G	C	Pathogenic	criteria provided, single submitter
+51437	42267	HGNC:11577	TAZ	GRCh37	X	153649049	G	T	Uncertain significance	criteria provided, single submitter
+51437	42267	HGNC:11577	TAZ	GRCh38	X	154420710	G	T	Uncertain significance	criteria provided, single submitter
+51446	42276	HGNC:3331	EMD	GRCh37	X	153609287	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51446	42276	HGNC:3331	EMD	GRCh38	X	154380927	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51472	42302	HGNC:3603	FBN1	GRCh37	15	48905215	C	T	Likely pathogenic	criteria provided, single submitter
+51472	42302	HGNC:3603	FBN1	GRCh38	15	48613018	C	T	Likely pathogenic	criteria provided, single submitter
+51580	42410	HGNC:3603	FBN1	GRCh37	15	48722905	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51580	42410	HGNC:3603	FBN1	GRCh38	15	48430708	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51623	42453	HGNC:4296	GLA	GRCh37	X	100662763	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+51623	42453	HGNC:4296	GLA	GRCh38	X	101407775	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+51633	42463	HGNC:4296	GLA	GRCh37	X	100653759	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51633	42463	HGNC:4296	GLA	GRCh38	X	101398771	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51662	42492	HGNC:6294	KCNQ1	GRCh37	11	2592569	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51662	42492	HGNC:6294	KCNQ1	GRCh38	11	2571339	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51706	42536	HGNC:7551	MYBPC3	GRCh37	11	47364285	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51706	42536	HGNC:7551	MYBPC3	GRCh38	11	47342734	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51710	42540	HGNC:7551	MYBPC3	GRCh37	11	47364249	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+51710	42540	HGNC:7551	MYBPC3	GRCh38	11	47342698	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+51711	42541	HGNC:7551	MYBPC3	GRCh37	11	47364248	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+51711	42541	HGNC:7551	MYBPC3	GRCh38	11	47342697	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+51776	42606	HGNC:7551	MYBPC3	GRCh37	11	47360183	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51776	42606	HGNC:7551	MYBPC3	GRCh38	11	47338632	G	A	Likely benign	criteria provided, multiple submitters, no conflicts
+51916	42746	HGNC:7551	MYBPC3	GRCh37	11	47353433	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+51916	42746	HGNC:7551	MYBPC3	GRCh38	11	47331882	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+51920	42750	HGNC:7551	MYBPC3	GRCh37	11	47371634	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51920	42750	HGNC:7551	MYBPC3	GRCh38	11	47350083	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+51996	42826	HGNC:7577	MYH7	GRCh37	14	23898547	T	C	Likely pathogenic	criteria provided, single submitter
+51996	42826	HGNC:7577	MYH7	GRCh38	14	23429338	T	C	Likely pathogenic	criteria provided, single submitter
+52166	42996	HGNC:7577	MYH7	GRCh37	14	23886877	C	A	Likely benign	criteria provided, multiple submitters, no conflicts
+52166	42996	HGNC:7577	MYH7	GRCh38	14	23417668	C	A	Likely benign	criteria provided, multiple submitters, no conflicts
+52252	43082	HGNC:7577	MYH7	GRCh37	14	23883054	C	G	Uncertain significance	reviewed by expert panel
+52252	43082	HGNC:7577	MYH7	GRCh38	14	23413845	C	G	Uncertain significance	reviewed by expert panel
+52260	43090	HGNC:7577	MYH7	GRCh37	14	23882996	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+52260	43090	HGNC:7577	MYH7	GRCh38	14	23413787	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+52297	43127	HGNC:7584	MYL3	GRCh37	3	46899913	C	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+52297	43127	HGNC:7584	MYL3	GRCh38	3	46858423	C	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+52324	43154	HGNC:7606	MYO7A	GRCh37	11	76873950	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52324	43154	HGNC:7606	MYO7A	GRCh38	11	77162904	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52417	43247	HGNC:7606	MYO7A	GRCh37	11	76910588	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52417	43247	HGNC:7606	MYO7A	GRCh38	11	77199543	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52439	43269	HGNC:7606	MYO7A	GRCh37	11	76912636	A	T	Benign	criteria provided, multiple submitters, no conflicts
+52439	43269	HGNC:7606	MYO7A	GRCh38	11	77201591	A	T	Benign	criteria provided, multiple submitters, no conflicts
+52510	43340	HGNC:7606	MYO7A	GRCh37	11	76868037	G	A	Pathogenic	criteria provided, single submitter
+52510	43340	HGNC:7606	MYO7A	GRCh38	11	77156991	G	A	Pathogenic	criteria provided, single submitter
+52530	43360	HGNC:11947	TNNI3	GRCh37	19	55668677	C	A	Likely pathogenic	no assertion criteria provided
+52530	43360	HGNC:11947	TNNI3	GRCh38	19	55157309	C	A	Likely pathogenic	no assertion criteria provided
+52587	43417	HGNC:12010	TPM1	GRCh37	15	63351810	G	C	Likely pathogenic	criteria provided, single submitter
+52587	43417	HGNC:12010	TPM1	GRCh38	15	63059611	G	C	Likely pathogenic	criteria provided, single submitter
+52716	43547	HGNC:8818	SLC26A4	GRCh37	7	107355874	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52716	43547	HGNC:8818	SLC26A4	GRCh38	7	107715429	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52903	43734	HGNC:10484	RYR2	GRCh37	1	237961363	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+52903	43734	HGNC:10484	RYR2	GRCh38	1	237798063	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+52963	43794	HGNC:10484	RYR2	GRCh37	1	237774112	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+52963	43794	HGNC:10484	RYR2	GRCh38	1	237610812	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53075	43906	HGNC:164	ACTN2	GRCh37	1	236908084	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53075	43906	HGNC:164	ACTN2	GRCh38	1	236744784	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53100	43931	HGNC:164	ACTN2	GRCh37	1	236925802	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53100	43931	HGNC:164	ACTN2	GRCh38	1	236762502	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53218	44050	HGNC:23212	MYH14	GRCh37	19	50753870	C	T	Benign	criteria provided, multiple submitters, no conflicts
+53218	44050	HGNC:23212	MYH14	GRCh38	19	50250613	C	T	Benign	criteria provided, multiple submitters, no conflicts
+53278	44110	HGNC:13733	CDH23	GRCh37	10	73466670	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53278	44110	HGNC:13733	CDH23	GRCh38	10	71706913	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53296	44128	HGNC:26257	PDZD7	GRCh37	10	102770235	G	A	Uncertain significance	criteria provided, single submitter
+53296	44128	HGNC:26257	PDZD7	GRCh38	10	101010478	G	A	Uncertain significance	criteria provided, single submitter
+53490	44323	HGNC:3049	DSG2	GRCh37	18	29102067	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53490	44323	HGNC:3049	DSG2	GRCh38	18	31522104	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53540	44373	HGNC:6484	LAMA4	GRCh37	6	112460429	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53540	44373	HGNC:6484	LAMA4	GRCh38	6	112139227	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53630	44463	HGNC:7576	MYH6	GRCh37	14	23865521	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53630	44463	HGNC:7576	MYH6	GRCh38	14	23396312	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53813	44646	HGNC:10681	SDHB	GRCh37	1	17350510	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+53813	44646	HGNC:10681	SDHB	GRCh38	1	17024015	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+53838	44671	HGNC:11875	TMPO	GRCh37	12	98921780	T	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+53838	44671	HGNC:11875	TMPO	GRCh38	12	98528002	T	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+53955	44788	HGNC:1097	BRAF	GRCh37	7	140494180	T	C	Benign	reviewed by expert panel
+53955	44788	HGNC:1097	BRAF	GRCh38	7	140794380	T	C	Benign	reviewed by expert panel
+53956	44789	HGNC:939	BAG3	GRCh37	10	121432044	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+53956	44789	HGNC:939	BAG3	GRCh38	10	119672532	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54030	44863	HGNC:3052	DSP	GRCh37	6	7569587	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54030	44863	HGNC:3052	DSP	GRCh38	6	7569354	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54071	44904	HGNC:3052	DSP	GRCh37	6	7580711	A	T	Uncertain significance	criteria provided, single submitter
+54071	44904	HGNC:3052	DSP	GRCh38	6	7580478	A	T	Uncertain significance	criteria provided, single submitter
+54192	45025	HGNC:9024	PKP2	GRCh37	12	32996193	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54192	45025	HGNC:9024	PKP2	GRCh38	12	32843259	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54339	45172	HGNC:143	ACTC1	GRCh37	15	35085681	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+54339	45172	HGNC:143	ACTC1	GRCh38	15	34793480	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+54357	45190	HGNC:143	ACTC1	GRCh37	15	35084293	A	G	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+54357	45190	HGNC:143	ACTC1	GRCh38	15	34792092	A	G	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+54391	45224	HGNC:3236	EGFR	GRCh37	7	55241707	G	C	Likely pathogenic, drug response	no assertion criteria provided
+54391	45224	HGNC:3236	EGFR	GRCh38	7	55174014	G	C	Likely pathogenic, drug response	no assertion criteria provided
+54437	45270	HGNC:3236	EGFR	GRCh37	7	55249057	C	T	Likely benign	no assertion criteria provided
+54437	45270	HGNC:3236	EGFR	GRCh38	7	55181364	C	T	Likely benign	no assertion criteria provided
+54449	45282	HGNC:3236	EGFR	GRCh37	7	55259485	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54449	45282	HGNC:3236	EGFR	GRCh38	7	55191792	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+54495	45328	HGNC:11720	TECTA	GRCh37	11	121016794	G	A	Benign	criteria provided, multiple submitters, no conflicts
+54495	45328	HGNC:11720	TECTA	GRCh38	11	121146085	G	A	Benign	criteria provided, multiple submitters, no conflicts
+54685	45519	HGNC:15710	LDB3	GRCh37	10	88476305	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+54685	45519	HGNC:15710	LDB3	GRCh38	10	86716548	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55075	45910	HGNC:13733	CDH23	GRCh37	10	73468881	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55075	45910	HGNC:13733	CDH23	GRCh38	10	71709124	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55092	45927	HGNC:13733	CDH23	GRCh37	10	73490310	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+55092	45927	HGNC:13733	CDH23	GRCh38	10	71730553	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+55331	46166	HGNC:3036	DSC2	GRCh37	18	28673527	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55331	46166	HGNC:3036	DSC2	GRCh38	18	31093564	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55381	46216	HGNC:2799	GRHL2	GRCh37	8	102676706	G	A	Uncertain significance	criteria provided, single submitter
+55381	46216	HGNC:2799	GRHL2	GRCh38	8	101664478	G	A	Uncertain significance	criteria provided, single submitter
+55412	46247	HGNC:17416	ADGRV1	GRCh37	5	90024663	G	A	Benign	criteria provided, multiple submitters, no conflicts
+55412	46247	HGNC:17416	ADGRV1	GRCh38	5	90728846	G	A	Benign	criteria provided, multiple submitters, no conflicts
+55483	46318	HGNC:17416	ADGRV1	GRCh37	5	89948255	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55483	46318	HGNC:17416	ADGRV1	GRCh38	5	90652438	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+55484	46319	HGNC:17416	ADGRV1	GRCh37	5	89948305	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+55484	46319	HGNC:17416	ADGRV1	GRCh38	5	90652488	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+55524	46359	HGNC:17416	ADGRV1	GRCh37	5	89988464	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+55524	46359	HGNC:17416	ADGRV1	GRCh38	5	90692647	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+55585	46420	HGNC:3057	DTNA	GRCh37	18	32457779	T	C	Benign	criteria provided, multiple submitters, no conflicts
+55585	46420	HGNC:3057	DTNA	GRCh38	18	34877815	T	C	Benign	criteria provided, multiple submitters, no conflicts
+55708	46543	HGNC:13733	CDH23	GRCh37	10	73406448	G	T	Benign	criteria provided, single submitter
+55708	46543	HGNC:13733	CDH23	GRCh38	10	71646691	G	T	Benign	criteria provided, single submitter
+55778	46613	HGNC:12403	TTN	GRCh37	2	179597790	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+55778	46613	HGNC:12403	TTN	GRCh38	2	178733063	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+55824	46659	HGNC:12403	TTN	GRCh37	2	179593068	C	T	Uncertain significance	criteria provided, single submitter
+55824	46659	HGNC:12403	TTN	GRCh38	2	178728341	C	T	Uncertain significance	criteria provided, single submitter
+55924	46759	HGNC:12403	TTN	GRCh37	2	179581971	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+55924	46759	HGNC:12403	TTN	GRCh38	2	178717244	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56064	46899	HGNC:12403	TTN	GRCh37	2	179647599	G	A	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+56064	46899	HGNC:12403	TTN	GRCh38	2	178782872	G	A	Likely pathogenic	criteria provided, multiple submitters, no conflicts
+56159	46994	HGNC:12403	TTN	GRCh37	2	179485442	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+56159	46994	HGNC:12403	TTN	GRCh38	2	178620715	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+56206	47041	HGNC:12403	TTN	GRCh37	2	179476681	T	C	Uncertain significance	criteria provided, single submitter
+56206	47041	HGNC:12403	TTN	GRCh38	2	178611954	T	C	Uncertain significance	criteria provided, single submitter
+56391	47226	HGNC:12403	TTN	GRCh37	2	179447858	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56391	47226	HGNC:12403	TTN	GRCh38	2	178583131	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56483	47318	HGNC:12403	TTN	GRCh37	2	179437928	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56483	47318	HGNC:12403	TTN	GRCh38	2	178573201	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56541	47376	HGNC:12403	TTN	GRCh37	2	179638722	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56541	47376	HGNC:12403	TTN	GRCh38	2	178773995	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56728	47564	HGNC:12403	TTN	GRCh37	2	179408731	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+56728	47564	HGNC:12403	TTN	GRCh38	2	178544004	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+56757	47593	HGNC:12403	TTN	GRCh37	2	179404798	G	A	Uncertain significance	criteria provided, single submitter
+56757	47593	HGNC:12403	TTN	GRCh38	2	178540071	G	A	Uncertain significance	criteria provided, single submitter
+56775	47611	HGNC:12403	TTN	GRCh37	2	179403525	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56775	47611	HGNC:12403	TTN	GRCh38	2	178538798	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56866	47702	HGNC:12403	TTN	GRCh37	2	179395554	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+56866	47702	HGNC:12403	TTN	GRCh38	2	178530827	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+56913	47749	HGNC:12403	TTN	GRCh37	2	179613962	C	T	Benign	criteria provided, multiple submitters, no conflicts
+56913	47749	HGNC:12403	TTN	GRCh38	2	178749235	C	T	Benign	criteria provided, multiple submitters, no conflicts
+56956	47792	HGNC:12403	TTN	GRCh37	2	179611126	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56956	47792	HGNC:12403	TTN	GRCh38	2	178746399	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56973	47809	HGNC:12403	TTN	GRCh37	2	179606454	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56973	47809	HGNC:12403	TTN	GRCh38	2	178741727	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+56979	47815	HGNC:12403	TTN	GRCh37	2	179605923	C	T	Likely benign	criteria provided, single submitter
+56979	47815	HGNC:12403	TTN	GRCh38	2	178741196	C	T	Likely benign	criteria provided, single submitter
+57013	47849	HGNC:12403	TTN	GRCh37	2	179621281	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57013	47849	HGNC:12403	TTN	GRCh38	2	178756554	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57055	47891	HGNC:29557	NEXN	GRCh37	1	78401709	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+57055	47891	HGNC:29557	NEXN	GRCh38	1	77936024	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+57107	47943	HGNC:26521	LOXHD1	GRCh37	18	44098178	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57107	47943	HGNC:26521	LOXHD1	GRCh38	18	46518215	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57115	47951	HGNC:26521	LOXHD1	GRCh37	18	44057673	C	T	Benign	criteria provided, multiple submitters, no conflicts
+57115	47951	HGNC:26521	LOXHD1	GRCh38	18	46477710	C	T	Benign	criteria provided, multiple submitters, no conflicts
+57150	47986	HGNC:12597	USH1C	GRCh37	11	17531010	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57150	47986	HGNC:12597	USH1C	GRCh38	11	17509463	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57161	47997	HGNC:12597	USH1C	GRCh37	11	17522638	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57161	47997	HGNC:12597	USH1C	GRCh38	11	17501091	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57254	48090	HGNC:6636	LMNA	GRCh37	1	156105035	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57254	48090	HGNC:6636	LMNA	GRCh38	1	156135244	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57288	48124	HGNC:10807	SGCD	GRCh37	5	156184786	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57288	48124	HGNC:10807	SGCD	GRCh38	5	156757775	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57289	48125	HGNC:10807	SGCD	GRCh37	5	155771579	T	C	Benign	criteria provided, multiple submitters, no conflicts
+57289	48125	HGNC:10807	SGCD	GRCh38	5	156344569	T	C	Benign	criteria provided, multiple submitters, no conflicts
+57364	48200	HGNC:8515	OTOF	GRCh37	2	26700051	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57364	48200	HGNC:8515	OTOF	GRCh38	2	26477183	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57402	48238	HGNC:8515	OTOF	GRCh37	2	26688863	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+57402	48238	HGNC:8515	OTOF	GRCh38	2	26465995	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+57434	48270	HGNC:8515	OTOF	GRCh37	2	26683500	C	T	Likely benign	criteria provided, single submitter
+57434	48270	HGNC:8515	OTOF	GRCh38	2	26460632	C	T	Likely benign	criteria provided, single submitter
+57514	48352	HGNC:12601	USH2A	GRCh37	1	215956104	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+57514	48352	HGNC:12601	USH2A	GRCh38	1	215782762	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+57539	48377	HGNC:12601	USH2A	GRCh37	1	215916563	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57539	48377	HGNC:12601	USH2A	GRCh38	1	215743221	G	A	Benign	criteria provided, multiple submitters, no conflicts
+57584	48422	HGNC:12601	USH2A	GRCh37	1	215847544	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57584	48422	HGNC:12601	USH2A	GRCh38	1	215674202	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57760	48598	HGNC:12601	USH2A	GRCh37	1	216052322	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+57760	48598	HGNC:12601	USH2A	GRCh38	1	215878980	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+58042	48880	HGNC:12362	TSC1	GRCh37	9	135779798	C	T	not provided	no assertion provided
+58042	48880	HGNC:12362	TSC1	GRCh38	9	132904411	C	T	not provided	no assertion provided
+58082	48920	HGNC:12362	TSC1	GRCh37	9	135778183	G	A	not provided	no assertion provided
+58082	48920	HGNC:12362	TSC1	GRCh38	9	132902796	G	A	not provided	no assertion provided
+58089	48927	HGNC:12362	TSC1	GRCh37	9	135801110	A	T	not provided	no assertion provided
+58089	48927	HGNC:12362	TSC1	GRCh38	9	132925723	A	T	not provided	no assertion provided
+58170	49008	HGNC:12362	TSC1	GRCh37	9	135772681	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+58170	49008	HGNC:12362	TSC1	GRCh38	9	132897294	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+58527	49365	HGNC:12363	TSC2	GRCh37	16	2138315	C	T	not provided	no assertion provided
+58527	49365	HGNC:12363	TSC2	GRCh38	16	2088314	C	T	not provided	no assertion provided
+58538	49376	HGNC:12363	TSC2	GRCh37	16	2105519	C	T	Pathogenic	criteria provided, single submitter
+58538	49376	HGNC:12363	TSC2	GRCh38	16	2055518	C	T	Pathogenic	criteria provided, single submitter
+58558	49396	HGNC:12363	TSC2	GRCh37	16	2110656	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+58558	49396	HGNC:12363	TSC2	GRCh38	16	2060655	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+58672	49510	HGNC:12363	TSC2	GRCh37	16	2132409	C	G	not provided	no assertion provided
+58672	49510	HGNC:12363	TSC2	GRCh38	16	2082408	C	G	not provided	no assertion provided
+58695	49533	HGNC:12363	TSC2	GRCh37	16	2131648	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+58695	49533	HGNC:12363	TSC2	GRCh38	16	2081647	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+58715	49553	HGNC:12363	TSC2	GRCh37	16	2130197	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+58715	49553	HGNC:12363	TSC2	GRCh38	16	2080196	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+58805	49643	HGNC:12363	TSC2	GRCh37	16	2120571	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+58805	49643	HGNC:12363	TSC2	GRCh38	16	2070570	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+58890	49728	HGNC:12363	TSC2	GRCh37	16	2098629	A	G	Uncertain significance	criteria provided, single submitter
+58890	49728	HGNC:12363	TSC2	GRCh38	16	2048628	A	G	Uncertain significance	criteria provided, single submitter
+58944	49782	HGNC:12363	TSC2	GRCh37	16	2126534	G	T	not provided	no assertion provided
+58944	49782	HGNC:12363	TSC2	GRCh38	16	2076533	G	T	not provided	no assertion provided
+59023	49861	HGNC:12363	TSC2	GRCh37	16	2105481	A	T	not provided	no assertion provided
+59023	49861	HGNC:12363	TSC2	GRCh38	16	2055480	A	T	not provided	no assertion provided
+59026	49864	HGNC:12363	TSC2	GRCh37	16	2136381	G	A	Likely pathogenic	criteria provided, single submitter
+59026	49864	HGNC:12363	TSC2	GRCh38	16	2086380	G	A	Likely pathogenic	criteria provided, single submitter
+59052	49890	HGNC:12363	TSC2	GRCh37	16	2108882	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+59052	49890	HGNC:12363	TSC2	GRCh38	16	2058881	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+59124	49962	HGNC:12363	TSC2	GRCh37	16	2138298	T	C	not provided	no assertion provided
+59124	49962	HGNC:12363	TSC2	GRCh38	16	2088297	T	C	not provided	no assertion provided
+59157	49995	HGNC:12363	TSC2	GRCh37	16	2134733	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+59157	49995	HGNC:12363	TSC2	GRCh38	16	2084732	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+59495	50372	HGNC:24592	STEAP3	GRCh37	2	120003372	C	A	Pathogenic	no assertion criteria provided
+59495	50372	HGNC:24592	STEAP3	GRCh38	2	119245796	C	A	Pathogenic	no assertion criteria provided
+65567	50905	HGNC:10604	SCO2	GRCh37	22	50962500	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+65567	50905	HGNC:10604	SCO2	GRCh38	22	50524071	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66045	51377	HGNC:1101	BRCA2	GRCh37	13	32911449	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66045	51377	HGNC:1101	BRCA2	GRCh38	13	32337312	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66079	51411	HGNC:1101	BRCA2	GRCh37	13	32893468	T	C	Uncertain significance	no assertion criteria provided
+66079	51411	HGNC:1101	BRCA2	GRCh38	13	32319331	T	C	Uncertain significance	no assertion criteria provided
+66202	51534	HGNC:1101	BRCA2	GRCh37	13	32912327	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+66202	51534	HGNC:1101	BRCA2	GRCh38	13	32338190	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+66397	51729	HGNC:1101	BRCA2	GRCh37	13	32913348	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+66397	51729	HGNC:1101	BRCA2	GRCh38	13	32339211	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+66406	51738	HGNC:1101	BRCA2	GRCh37	13	32913393	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66406	51738	HGNC:1101	BRCA2	GRCh38	13	32339256	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66861	52193	HGNC:1101	BRCA2	GRCh37	13	32903633	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66861	52193	HGNC:1101	BRCA2	GRCh38	13	32329496	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66967	52299	HGNC:1101	BRCA2	GRCh37	13	32929242	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+66967	52299	HGNC:1101	BRCA2	GRCh38	13	32355105	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67189	52521	HGNC:1101	BRCA2	GRCh37	13	32937521	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67189	52521	HGNC:1101	BRCA2	GRCh38	13	32363384	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67323	52655	HGNC:1101	BRCA2	GRCh37	13	32950842	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67323	52655	HGNC:1101	BRCA2	GRCh38	13	32376705	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67486	52818	HGNC:1101	BRCA2	GRCh37	13	32968919	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+67486	52818	HGNC:1101	BRCA2	GRCh38	13	32394782	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+67631	52963	HGNC:6294	KCNQ1	GRCh37	11	2606538	G	T	not provided	no assertion provided
+67631	52963	HGNC:6294	KCNQ1	GRCh38	11	2585308	G	T	not provided	no assertion provided
+67637	52969	HGNC:6294	KCNQ1	GRCh37	11	2608849	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67637	52969	HGNC:6294	KCNQ1	GRCh38	11	2587619	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+67707	53039	HGNC:6294	KCNQ1	GRCh37	11	2466693	G	A	Pathogenic	criteria provided, single submitter
+67707	53039	HGNC:6294	KCNQ1	GRCh38	11	2445463	G	A	Pathogenic	criteria provided, single submitter
+67732	53064	HGNC:6294	KCNQ1	GRCh37	11	2591931	A	C	Pathogenic	criteria provided, single submitter
+67732	53064	HGNC:6294	KCNQ1	GRCh38	11	2570701	A	C	Pathogenic	criteria provided, single submitter
+67736	53068	HGNC:6294	KCNQ1	GRCh37	11	2591946	G	A	not provided	no assertion provided
+67736	53068	HGNC:6294	KCNQ1	GRCh38	11	2570716	G	A	not provided	no assertion provided
+67776	53108	HGNC:6294	KCNQ1	GRCh37	11	2594092	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+67776	53108	HGNC:6294	KCNQ1	GRCh38	11	2572862	T	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+68009	53341	HGNC:1884	CFTR	GRCh37	7	117230411	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+68009	53341	HGNC:1884	CFTR	GRCh38	7	117590357	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+68272	53604	HGNC:1884	CFTR	GRCh37	7	117246758	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+68272	53604	HGNC:1884	CFTR	GRCh38	7	117606704	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+68280	53612	HGNC:1884	CFTR	GRCh37	7	117246800	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+68280	53612	HGNC:1884	CFTR	GRCh38	7	117606746	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+68315	53647	HGNC:1884	CFTR	GRCh37	7	117250667	T	G	Uncertain significance	criteria provided, single submitter
+68315	53647	HGNC:1884	CFTR	GRCh38	7	117610613	T	G	Uncertain significance	criteria provided, single submitter
+68531	53864	HGNC:1884	CFTR	GRCh37	7	117304739	C	G	Pathogenic	criteria provided, single submitter
+68531	53864	HGNC:1884	CFTR	GRCh38	7	117664685	C	G	Pathogenic	criteria provided, single submitter
+68580	53913	HGNC:1884	CFTR	GRCh37	7	117305566	T	A	Uncertain significance	criteria provided, single submitter
+68580	53913	HGNC:1884	CFTR	GRCh38	7	117665512	T	A	Uncertain significance	criteria provided, single submitter
+68591	53924	HGNC:1884	CFTR	GRCh37	7	117171101	C	A	Likely pathogenic	criteria provided, single submitter
+68591	53924	HGNC:1884	CFTR	GRCh38	7	117531047	C	A	Likely pathogenic	criteria provided, single submitter
+68622	53955	HGNC:1884	CFTR	GRCh37	7	117171133	A	G	Pathogenic	criteria provided, multiple submitters, no conflicts
+68622	53955	HGNC:1884	CFTR	GRCh38	7	117531079	A	G	Pathogenic	criteria provided, multiple submitters, no conflicts
+68656	53989	HGNC:1884	CFTR	GRCh37	7	117120205	A	T	Uncertain significance	criteria provided, single submitter
+68656	53989	HGNC:1884	CFTR	GRCh38	7	117480151	A	T	Uncertain significance	criteria provided, single submitter
+68719	54052	HGNC:1884	CFTR	GRCh37	7	117175466	G	C	Likely pathogenic	criteria provided, single submitter
+68719	54052	HGNC:1884	CFTR	GRCh38	7	117535412	G	C	Likely pathogenic	criteria provided, single submitter
+69059	54392	HGNC:1100	BRCA1	GRCh37	17	41245647	G	C	Uncertain significance	no assertion criteria provided
+69059	54392	HGNC:1100	BRCA1	GRCh38	17	43093630	G	C	Uncertain significance	no assertion criteria provided
+69064	54397	HGNC:1100	BRCA1	GRCh37	17	41245636	C	A	Pathogenic	reviewed by expert panel
+69064	54397	HGNC:1100	BRCA1	GRCh38	17	43093619	C	A	Pathogenic	reviewed by expert panel
+69338	54671	HGNC:1100	BRCA1	GRCh37	17	41244796	T	G	Uncertain significance	criteria provided, single submitter
+69338	54671	HGNC:1100	BRCA1	GRCh38	17	43092779	T	G	Uncertain significance	criteria provided, single submitter
+69454	54787	HGNC:1100	BRCA1	GRCh37	17	41244379	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+69454	54787	HGNC:1100	BRCA1	GRCh38	17	43092362	T	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+69511	54844	HGNC:1100	BRCA1	GRCh37	17	41256248	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+69511	54844	HGNC:1100	BRCA1	GRCh38	17	43104231	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+69567	54900	HGNC:1100	BRCA1	GRCh37	17	41244057	C	A	Uncertain significance	criteria provided, single submitter
+69567	54900	HGNC:1100	BRCA1	GRCh38	17	43092040	C	A	Uncertain significance	criteria provided, single submitter
+69742	55075	HGNC:1100	BRCA1	GRCh37	17	41243537	G	C	Uncertain significance	no assertion criteria provided
+69742	55075	HGNC:1100	BRCA1	GRCh38	17	43091520	G	C	Uncertain significance	no assertion criteria provided
+69813	55146	HGNC:1100	BRCA1	GRCh37	17	41234550	C	A	Pathogenic	reviewed by expert panel
+69813	55146	HGNC:1100	BRCA1	GRCh38	17	43082533	C	A	Pathogenic	reviewed by expert panel
+69922	55255	HGNC:1100	BRCA1	GRCh37	17	41226354	C	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+69922	55255	HGNC:1100	BRCA1	GRCh38	17	43074337	C	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+70017	55350	HGNC:1100	BRCA1	GRCh37	17	41219706	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+70017	55350	HGNC:1100	BRCA1	GRCh38	17	43067689	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+70223	55556	HGNC:1100	BRCA1	GRCh37	17	41201167	T	A	Pathogenic	reviewed by expert panel
+70223	55556	HGNC:1100	BRCA1	GRCh38	17	43049150	T	A	Pathogenic	reviewed by expert panel
+70322	55655	HGNC:1100	BRCA1	GRCh37	17	41247878	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+70322	55655	HGNC:1100	BRCA1	GRCh38	17	43095861	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+70695	56056	HGNC:4313	GLDC	GRCh37	9	6558615	G	A	Likely pathogenic	no assertion criteria provided
+70695	56056	HGNC:4313	GLDC	GRCh38	9	6558615	G	A	Likely pathogenic	no assertion criteria provided
+70771	56132	HGNC:8091	OAT	GRCh37	10	126094070	C	A	Likely pathogenic	no assertion criteria provided
+70771	56132	HGNC:8091	OAT	GRCh38	10	124405501	C	A	Likely pathogenic	no assertion criteria provided
+70791	56152	HGNC:6998	MEFV	GRCh37	16	3304205	G	T	Uncertain significance	criteria provided, single submitter
+70791	56152	HGNC:6998	MEFV	GRCh38	16	3254205	G	T	Uncertain significance	criteria provided, single submitter
+70907	56268	HGNC:2074	CLN3	GRCh37	16	28498837	A	G	Uncertain significance	criteria provided, single submitter
+70907	56268	HGNC:2074	CLN3	GRCh38	16	28487516	A	G	Uncertain significance	criteria provided, single submitter
+71120	56481	HGNC:7908	NPHS1	GRCh37	19	36333093	G	A	Likely pathogenic	criteria provided, single submitter
+71120	56481	HGNC:7908	NPHS1	GRCh38	19	35842191	G	A	Likely pathogenic	criteria provided, single submitter
+71449	56826	HGNC:14881	ZEB2	GRCh37	2	145147452	A	G	Pathogenic	no assertion criteria provided
+71449	56826	HGNC:14881	ZEB2	GRCh38	2	144389885	A	G	Pathogenic	no assertion criteria provided
+75093	60506	HGNC:10023	RIT1	GRCh37	1	155874589	G	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+75093	60506	HGNC:10023	RIT1	GRCh38	1	155904798	G	C	Pathogenic	criteria provided, multiple submitters, no conflicts
+75117	60536	HGNC:25223	COQ2	GRCh37	4	84205686	T	C	Pathogenic, risk factor	no assertion criteria provided
+75117	60536	HGNC:25223	COQ2	GRCh38	4	83284533	T	C	Pathogenic, risk factor	no assertion criteria provided
+75456	64491	HGNC:2033	CLDN10	GRCh37	13	96212673	C	A	Uncertain significance	no assertion criteria provided
+75456	64491	HGNC:2033	CLDN10	GRCh38	13	95560419	C	A	Uncertain significance	no assertion criteria provided
+75491	64526	HGNC:11075	SLC9A3R1	GRCh37	17	72759610	C	G	Uncertain significance	no assertion criteria provided
+75491	64526	HGNC:11075	SLC9A3R1	GRCh38	17	74763471	C	G	Uncertain significance	no assertion criteria provided
+75611	64676	HGNC:6502	RPSA	GRCh37	3	39450124	C	A	Pathogenic	no assertion criteria provided
+75611	64676	HGNC:6502	RPSA	GRCh38	3	39408633	C	A	Pathogenic	no assertion criteria provided
+75781	64852	HGNC:12363	TSC2	GRCh37	16	2108811	G	A	not provided	no assertion provided
+75781	64852	HGNC:12363	TSC2	GRCh38	16	2058810	G	A	not provided	no assertion provided
+75783	64854	HGNC:12363	TSC2	GRCh37	16	2129542	G	A	not provided	no assertion provided
+75783	64854	HGNC:12363	TSC2	GRCh38	16	2079541	G	A	not provided	no assertion provided
+76161	65229	HGNC:12363	TSC2	GRCh37	16	2134956	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+76161	65229	HGNC:12363	TSC2	GRCh38	16	2084955	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+76220	65288	HGNC:12363	TSC2	GRCh37	16	2129474	G	A	not provided	no assertion provided
+76220	65288	HGNC:12363	TSC2	GRCh38	16	2079473	G	A	not provided	no assertion provided
+76223	65291	HGNC:12363	TSC2	GRCh37	16	2138295	G	T	not provided	no assertion provided
+76223	65291	HGNC:12363	TSC2	GRCh38	16	2088294	G	T	not provided	no assertion provided
+76661	65753	HGNC:30521	SLC46A1	GRCh37	17	26732249	C	A	Pathogenic	no assertion criteria provided
+76661	65753	HGNC:30521	SLC46A1	GRCh38	17	28405231	C	A	Pathogenic	no assertion criteria provided
+76938	66028	HGNC:16725	LRRC6	GRCh37	8	133645077	G	A	Pathogenic	no assertion criteria provided
+76938	66028	HGNC:16725	LRRC6	GRCh38	8	132632831	G	A	Pathogenic	no assertion criteria provided
+77068	66171	HGNC:6413	KRT10	GRCh37	17	38978462	C	T	not provided	no assertion provided
+77068	66171	HGNC:6413	KRT10	GRCh38	17	40822210	C	T	not provided	no assertion provided
+77379	66482	HGNC:4235	GFAP	GRCh37	17	42992512	C	T	not provided	no assertion provided
+77379	66482	HGNC:4235	GFAP	GRCh38	17	44915144	C	T	not provided	no assertion provided
+77409	66512	HGNC:4235	GFAP	GRCh37	17	42992759	A	G	Benign	criteria provided, multiple submitters, no conflicts
+77409	66512	HGNC:4235	GFAP	GRCh38	17	44915391	A	G	Benign	criteria provided, multiple submitters, no conflicts
+77492	66595	HGNC:6443	KRT6A	GRCh37	12	52885521	C	G	not provided	no assertion provided
+77492	66595	HGNC:6443	KRT6A	GRCh38	12	52491737	C	G	not provided	no assertion provided
+77549	66652	HGNC:6412	KRT1	GRCh37	12	53073561	A	C	not provided	no assertion provided
+77549	66652	HGNC:6412	KRT1	GRCh38	12	52679777	A	C	not provided	no assertion provided
+77628	66731	HGNC:7737	NEFH	GRCh37	22	29885258	A	G	not provided	no assertion provided
+77628	66731	HGNC:7737	NEFH	GRCh38	22	29489269	A	G	not provided	no assertion provided
+77728	66831	HGNC:6636	LMNA	GRCh37	1	156106820	G	A	Pathogenic	criteria provided, single submitter
+77728	66831	HGNC:6636	LMNA	GRCh38	1	156137029	G	A	Pathogenic	criteria provided, single submitter
+77742	66845	HGNC:6636	LMNA	GRCh37	1	156106973	T	G	not provided	no assertion provided
+77742	66845	HGNC:6636	LMNA	GRCh38	1	156137182	T	G	not provided	no assertion provided
+77771	66874	HGNC:6636	LMNA	GRCh37	1	156108484	G	A	not provided	no assertion provided
+77771	66874	HGNC:6636	LMNA	GRCh38	1	156138693	G	A	not provided	no assertion provided
+77781	66884	HGNC:6636	LMNA	GRCh37	1	156084975	G	T	Pathogenic	criteria provided, single submitter
+77781	66884	HGNC:6636	LMNA	GRCh38	1	156115184	G	T	Pathogenic	criteria provided, single submitter
+77910	67014	HGNC:6294	KCNQ1	GRCh37	11	2608806	T	G	not provided	no assertion provided
+77910	67014	HGNC:6294	KCNQ1	GRCh38	11	2587576	T	G	not provided	no assertion provided
+77922	67026	HGNC:6294	KCNQ1	GRCh37	11	2610034	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+77922	67026	HGNC:6294	KCNQ1	GRCh38	11	2588804	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+77923	67027	HGNC:6294	KCNQ1	GRCh37	11	2610034	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+77923	67027	HGNC:6294	KCNQ1	GRCh38	11	2588804	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+77971	67075	HGNC:6294	KCNQ1	GRCh37	11	2549229	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+77971	67075	HGNC:6294	KCNQ1	GRCh38	11	2527999	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+78068	67172	HGNC:6251	KCNH2	GRCh37	7	150671981	A	T	not provided	no assertion provided
+78068	67172	HGNC:6251	KCNH2	GRCh38	7	150974893	A	T	not provided	no assertion provided
+78084	67188	HGNC:6251	KCNH2	GRCh37	7	150649738	C	A	not provided	no assertion provided
+78084	67188	HGNC:6251	KCNH2	GRCh38	7	150952650	C	A	not provided	no assertion provided
+78127	67231	HGNC:6251	KCNH2	GRCh37	7	150648796	T	G	not provided	no assertion provided
+78127	67231	HGNC:6251	KCNH2	GRCh38	7	150951708	T	G	not provided	no assertion provided
+78129	67233	HGNC:6251	KCNH2	GRCh37	7	150648794	A	C	not provided	no assertion provided
+78129	67233	HGNC:6251	KCNH2	GRCh38	7	150951706	A	C	not provided	no assertion provided
+78166	67270	HGNC:6251	KCNH2	GRCh37	7	150648703	A	G	Pathogenic	criteria provided, single submitter
+78166	67270	HGNC:6251	KCNH2	GRCh38	7	150951615	A	G	Pathogenic	criteria provided, single submitter
+78306	67410	HGNC:6251	KCNH2	GRCh37	7	150671853	C	G	not provided	no assertion provided
+78306	67410	HGNC:6251	KCNH2	GRCh38	7	150974765	C	G	not provided	no assertion provided
+78307	67411	HGNC:6251	KCNH2	GRCh37	7	150671852	G	A	not provided	no assertion provided
+78307	67411	HGNC:6251	KCNH2	GRCh38	7	150974764	G	A	not provided	no assertion provided
+78314	67418	HGNC:6251	KCNH2	GRCh37	7	150671846	A	G	not provided	no assertion provided
+78314	67418	HGNC:6251	KCNH2	GRCh38	7	150974758	A	G	not provided	no assertion provided
+78447	67551	HGNC:6251	KCNH2	GRCh37	7	150654540	C	T	Uncertain significance	criteria provided, single submitter
+78447	67551	HGNC:6251	KCNH2	GRCh38	7	150957452	C	T	Uncertain significance	criteria provided, single submitter
+78637	67742	HGNC:10593	SCN5A	GRCh37	3	38627416	G	T	not provided	no assertion provided
+78637	67742	HGNC:10593	SCN5A	GRCh38	3	38585925	G	T	not provided	no assertion provided
+78791	67898	HGNC:10593	SCN5A	GRCh37	3	38597211	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+78791	67898	HGNC:10593	SCN5A	GRCh38	3	38555720	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+78862	67970	HGNC:10593	SCN5A	GRCh37	3	38592624	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+78862	67970	HGNC:10593	SCN5A	GRCh38	3	38551133	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+78881	67989	HGNC:10593	SCN5A	GRCh37	3	38592494	T	C	not provided	no assertion provided
+78881	67989	HGNC:10593	SCN5A	GRCh38	3	38551003	T	C	not provided	no assertion provided
+78927	68035	HGNC:10593	SCN5A	GRCh37	3	38655249	T	C	Uncertain significance	criteria provided, single submitter
+78927	68035	HGNC:10593	SCN5A	GRCh38	3	38613758	T	C	Uncertain significance	criteria provided, single submitter
+78974	68083	HGNC:2183	VPS13B	GRCh37	8	100147902	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+78974	68083	HGNC:2183	VPS13B	GRCh38	8	99135674	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+79046	68155	HGNC:713	ARSA	GRCh37	22	51064677	C	T	Uncertain significance	criteria provided, single submitter
+79046	68155	HGNC:713	ARSA	GRCh38	22	50626249	C	T	Uncertain significance	criteria provided, single submitter
+79067	68176	HGNC:3529	F11	GRCh37	4	187192844	G	T	not provided	no assertion provided
+79067	68176	HGNC:3529	F11	GRCh38	4	186271690	G	T	not provided	no assertion provided
+79375	68483	HGNC:6294	KCNQ1	GRCh37	11	2604668	A	T	not provided	no assertion provided
+79375	68483	HGNC:6294	KCNQ1	GRCh38	11	2583438	A	T	not provided	no assertion provided
+79576	68684	HGNC:9831	RAG1	GRCh37	11	36596275	G	A	Pathogenic	criteria provided, single submitter
+79576	68684	HGNC:9831	RAG1	GRCh38	11	36574725	G	A	Pathogenic	criteria provided, single submitter
+79701	68810	HGNC:1366	ADAMTS13	GRCh37	9	136308534	T	C	not provided	no assertion provided
+79701	68810	HGNC:1366	ADAMTS13	GRCh38	9	133443413	T	C	not provided	no assertion provided
+79737	68846	HGNC:24668	CFHR5	GRCh37	1	196965190	T	A	not provided	no assertion provided
+79737	68846	HGNC:24668	CFHR5	GRCh38	1	196996060	T	A	not provided	no assertion provided
+80736	69845	HGNC:10582	SCN10A	GRCh37	3	38768526	G	A	Likely benign	criteria provided, single submitter
+80736	69845	HGNC:10582	SCN10A	GRCh38	3	38727035	G	A	Likely benign	criteria provided, single submitter
+84057	73166	HGNC:18801	POGZ	GRCh37	1	151396522	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+84057	73166	HGNC:18801	POGZ	GRCh38	1	151424046	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+85033	74142	HGNC:7720	NEB	GRCh37	2	152522801	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+85033	74142	HGNC:7720	NEB	GRCh38	2	151666287	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+86549	75658	HGNC:2950	DNAH5	GRCh37	5	13737494	G	A	Uncertain significance	criteria provided, single submitter
+86549	75658	HGNC:2950	DNAH5	GRCh38	5	13737385	G	A	Uncertain significance	criteria provided, single submitter
+88096	77205	HGNC:18746	SLURP1	GRCh37	8	143823794	G	A	Uncertain significance	criteria provided, single submitter
+88096	77205	HGNC:18746	SLURP1	GRCh38	8	142742376	G	A	Uncertain significance	criteria provided, single submitter
+88864	77973	HGNC:3438	ERCC6	GRCh37	10	50732195	G	A	Likely benign	criteria provided, single submitter
+88864	77973	HGNC:3438	ERCC6	GRCh38	10	49524149	G	A	Likely benign	criteria provided, single submitter
+93278	82387	HGNC:583	APC	GRCh37	5	112099792	A	T	other	no assertion criteria provided
+93278	82387	HGNC:583	APC	GRCh38	5	112764095	A	T	other	no assertion criteria provided
+93449	82558	HGNC:583	APC	GRCh37	5	112151567	A	C	other	no assertion criteria provided
+93449	82558	HGNC:583	APC	GRCh38	5	112815870	A	C	other	no assertion criteria provided
+93651	82760	HGNC:583	APC	GRCh37	5	112077770	A	G	other	no assertion criteria provided
+93651	82760	HGNC:583	APC	GRCh38	5	112742073	A	G	other	no assertion criteria provided
+93696	82805	HGNC:583	APC	GRCh37	5	112087945	C	A	other	no assertion criteria provided
+93696	82805	HGNC:583	APC	GRCh38	5	112752248	C	A	other	no assertion criteria provided
+93888	82997	HGNC:583	APC	GRCh37	5	112126678	A	T	other	no assertion criteria provided
+93888	82997	HGNC:583	APC	GRCh38	5	112790981	A	T	other	no assertion criteria provided
+93959	83068	HGNC:583	APC	GRCh37	5	112142834	A	G	other	no assertion criteria provided
+93959	83068	HGNC:583	APC	GRCh38	5	112807137	A	G	other	no assertion criteria provided
+94239	88651	HGNC:4217	GDF2	GRCh37	10	48416491	C	A	Pathogenic	no assertion criteria provided
+94239	88651	HGNC:4217	GDF2	GRCh38	10	47322871	G	T	Pathogenic	no assertion criteria provided
+94433	88864	HGNC:26784	C12orf65	GRCh37	12	123741492	C	T	Likely pathogenic	criteria provided, single submitter
+94433	88864	HGNC:26784	C12orf65	GRCh38	12	123256945	C	T	Likely pathogenic	criteria provided, single submitter
+94633	89159	HGNC:7329	MSH6	GRCh37	2	48010355	G	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+94633	89159	HGNC:7329	MSH6	GRCh38	2	47783216	G	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+94714	89240	HGNC:7329	MSH6	GRCh37	2	48027152	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+94714	89240	HGNC:7329	MSH6	GRCh38	2	47800013	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+94863	89389	HGNC:7329	MSH6	GRCh37	2	48032033	C	T	Benign	reviewed by expert panel
+94863	89389	HGNC:7329	MSH6	GRCh38	2	47804894	C	T	Benign	reviewed by expert panel
+94919	89445	HGNC:7329	MSH6	GRCh37	2	48033375	A	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+94919	89445	HGNC:7329	MSH6	GRCh38	2	47806236	A	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+94956	89482	HGNC:7329	MSH6	GRCh37	2	48033719	G	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+94956	89482	HGNC:7329	MSH6	GRCh38	2	47806580	G	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+95414	89940	HGNC:7127	MLH1	GRCh37	3	37090018	T	C	Uncertain significance	criteria provided, single submitter
+95414	89940	HGNC:7127	MLH1	GRCh38	3	37048527	T	C	Uncertain significance	criteria provided, single submitter
+95438	89964	HGNC:7127	MLH1	GRCh37	3	37090087	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+95438	89964	HGNC:7127	MLH1	GRCh38	3	37048596	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+95454	89980	HGNC:7127	MLH1	GRCh37	3	37090100	G	T	Pathogenic	reviewed by expert panel
+95454	89980	HGNC:7127	MLH1	GRCh38	3	37048609	G	T	Pathogenic	reviewed by expert panel
+96040	90565	HGNC:7325	MSH2	GRCh37	2	47657008	C	T	Pathogenic	reviewed by expert panel
+96040	90565	HGNC:7325	MSH2	GRCh38	2	47429869	C	T	Pathogenic	reviewed by expert panel
+96160	90685	HGNC:7325	MSH2	GRCh37	2	47690293	G	C	Uncertain significance	reviewed by expert panel
+96160	90685	HGNC:7325	MSH2	GRCh38	2	47463154	G	C	Uncertain significance	reviewed by expert panel
+96348	90873	HGNC:7325	MSH2	GRCh37	2	47703560	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+96348	90873	HGNC:7325	MSH2	GRCh38	2	47476421	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+96408	90933	HGNC:7325	MSH2	GRCh37	2	47705428	C	G	Pathogenic	reviewed by expert panel
+96408	90933	HGNC:7325	MSH2	GRCh38	2	47478289	C	G	Pathogenic	reviewed by expert panel
+96433	90958	HGNC:7325	MSH2	GRCh37	2	47705537	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+96433	90958	HGNC:7325	MSH2	GRCh38	2	47478398	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+96952	91475	HGNC:1101	BRCA2	GRCh37	13	32929344	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+96952	91475	HGNC:1101	BRCA2	GRCh38	13	32355207	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+96984	91507	HGNC:1101	BRCA2	GRCh37	13	32937672	T	A	Pathogenic	no assertion criteria provided
+96984	91507	HGNC:1101	BRCA2	GRCh38	13	32363535	T	A	Pathogenic	no assertion criteria provided
+97043	91566	HGNC:1100	BRCA1	GRCh37	17	41245704	G	A	Uncertain significance	criteria provided, single submitter
+97043	91566	HGNC:1100	BRCA1	GRCh38	17	43093687	G	A	Uncertain significance	criteria provided, single submitter
+97225	91748	HGNC:1101	BRCA2	GRCh37	13	32893262	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+97225	91748	HGNC:1101	BRCA2	GRCh38	13	32319125	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+97235	91758	HGNC:1101	BRCA2	GRCh37	13	32907420	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+97235	91758	HGNC:1101	BRCA2	GRCh38	13	32333283	G	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+97318	91841	HGNC:753	ASNS	GRCh37	7	97481609	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+97318	91841	HGNC:753	ASNS	GRCh38	7	97852297	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+97339	91862	HGNC:11769	TGFB3	GRCh37	14	76425543	C	T	Pathogenic	no assertion criteria provided
+97339	91862	HGNC:11769	TGFB3	GRCh38	14	75959200	C	T	Pathogenic	no assertion criteria provided
+97348	91872	HGNC:468	AMPD1	GRCh37	1	115218543	G	A	Likely benign	criteria provided, single submitter
+97348	91872	HGNC:468	AMPD1	GRCh38	1	114675922	G	A	Likely benign	criteria provided, single submitter
+97471	91993	HGNC:13011	ZNF219	GRCh37	14	21561396	G	A	Uncertain significance	no assertion criteria provided
+97471	91993	HGNC:13011	ZNF219	GRCh38	14	21093237	G	A	Uncertain significance	no assertion criteria provided
+97498	92020	HGNC:19895	GBP5	GRCh37	1	89726403	G	A	Uncertain significance	no assertion criteria provided
+97498	92020	HGNC:19895	GBP5	GRCh38	1	89260720	G	A	Uncertain significance	no assertion criteria provided
+98299	92388	HGNC:870	ATP7B	GRCh37	13	52516565	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+98299	92388	HGNC:870	ATP7B	GRCh38	13	51942429	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+98443	92534	HGNC:4189	GCDH	GRCh37	19	13007018	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+98443	92534	HGNC:4189	GCDH	GRCh38	19	12896204	G	A	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+98504	92596	HGNC:4801	HADHA	GRCh37	2	26455127	G	A	Benign	criteria provided, multiple submitters, no conflicts
+98504	92596	HGNC:4801	HADHA	GRCh38	2	26232259	G	A	Benign	criteria provided, multiple submitters, no conflicts
+99041	93134	HGNC:886	ATRX	GRCh37	X	76938153	G	C	Benign	criteria provided, multiple submitters, no conflicts
+99041	93134	HGNC:886	ATRX	GRCh38	X	77682661	G	C	Benign	criteria provided, multiple submitters, no conflicts
+99164	93257	HGNC:10483	RYR1	GRCh37	19	39076801	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99164	93257	HGNC:10483	RYR1	GRCh38	19	38586161	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99275	93368	HGNC:986	BCKDHA	GRCh37	19	41928085	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99275	93368	HGNC:986	BCKDHA	GRCh38	19	41422180	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99351	93444	HGNC:4177	GBA	GRCh37	1	155206200	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99351	93444	HGNC:4177	GBA	GRCh38	1	155236409	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99356	93449	HGNC:4177	GBA	GRCh37	1	155205043	A	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+99356	93449	HGNC:4177	GBA	GRCh38	1	155235252	A	C	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+99359	93454	HGNC:4177	GBA	GRCh37	1	155208081	C	T	Benign	criteria provided, single submitter
+99359	93454	HGNC:4177	GBA	GRCh38	1	155238290	C	T	Benign	criteria provided, single submitter
+99360	93455	HGNC:4177	GBA	GRCh37	1	155208061	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+99360	93455	HGNC:4177	GBA	GRCh38	1	155238270	G	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+99362	93457	HGNC:4177	GBA	GRCh37	1	155208019	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+99362	93457	HGNC:4177	GBA	GRCh38	1	155238228	A	G	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+99364	93459	HGNC:4177	GBA	GRCh37	1	155207965	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+99364	93459	HGNC:4177	GBA	GRCh38	1	155238174	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+99401	93496	HGNC:4057	G6PD	GRCh37	X	153760429	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+99401	93496	HGNC:4057	G6PD	GRCh38	X	154532214	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+99445	93540	HGNC:11634	TCF4	GRCh37	18	52924606	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+99445	93540	HGNC:11634	TCF4	GRCh38	18	55257375	C	T	Pathogenic	criteria provided, multiple submitters, no conflicts
+99467	93562	HGNC:1388	CACNA1A	GRCh37	19	13319693	A	G	Benign	criteria provided, multiple submitters, no conflicts
+99467	93562	HGNC:1388	CACNA1A	GRCh38	19	13208879	A	G	Benign	criteria provided, multiple submitters, no conflicts
+99613	93710	HGNC:2860	DHCR7	GRCh37	11	71146481	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99613	93710	HGNC:2860	DHCR7	GRCh38	11	71435435	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99687	93785	HGNC:2022	CLCN4	GRCh37	X	10180620	G	A	Uncertain significance	criteria provided, single submitter
+99687	93785	HGNC:2022	CLCN4	GRCh38	X	10212580	G	A	Uncertain significance	criteria provided, single submitter
+99720	93818	HGNC:2211	COL6A1	GRCh37	21	47417657	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99720	93818	HGNC:2211	COL6A1	GRCh38	21	45997743	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99839	93937	HGNC:2212	COL6A2	GRCh37	21	47545970	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99839	93937	HGNC:2212	COL6A2	GRCh38	21	46126056	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+99848	93946	HGNC:2212	COL6A2	GRCh37	21	47552167	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99848	93946	HGNC:2212	COL6A2	GRCh38	21	46132253	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+99863	93961	HGNC:2212	COL6A2	GRCh37	21	47535816	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+99863	93961	HGNC:2212	COL6A2	GRCh38	21	46115902	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+100015	94115	HGNC:11411	CDKL5	GRCh37	X	18528968	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100015	94115	HGNC:11411	CDKL5	GRCh38	X	18510848	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100059	94159	HGNC:7133	KMT2D	GRCh37	12	49425909	C	T	Uncertain significance	criteria provided, single submitter
+100059	94159	HGNC:7133	KMT2D	GRCh38	12	49032126	C	T	Uncertain significance	criteria provided, single submitter
+100123	94223	HGNC:7133	KMT2D	GRCh37	12	49438114	G	A	Uncertain significance	criteria provided, single submitter
+100123	94223	HGNC:7133	KMT2D	GRCh38	12	49044331	G	A	Uncertain significance	criteria provided, single submitter
+100225	94325	HGNC:3097	DYSF	GRCh37	2	71871188	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100225	94325	HGNC:3097	DYSF	GRCh38	2	71644058	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100226	94326	HGNC:3097	DYSF	GRCh37	2	71739068	G	C	Benign	criteria provided, multiple submitters, no conflicts
+100226	94326	HGNC:3097	DYSF	GRCh38	2	71511938	G	C	Benign	criteria provided, multiple submitters, no conflicts
+100268	94368	HGNC:3097	DYSF	GRCh37	2	71747899	G	A	Benign	criteria provided, multiple submitters, no conflicts
+100268	94368	HGNC:3097	DYSF	GRCh38	2	71520769	G	A	Benign	criteria provided, multiple submitters, no conflicts
+100319	94419	HGNC:2928	DMD	GRCh37	X	33229437	A	T	Benign	criteria provided, multiple submitters, no conflicts
+100319	94419	HGNC:2928	DMD	GRCh38	X	33211320	A	T	Benign	criteria provided, multiple submitters, no conflicts
+100467	681317	HGNC:2928	DMD	GRCh37	X	33146641	T	C	Benign	criteria provided, single submitter
+100467	681317	HGNC:2928	DMD	GRCh38	X	33128524	T	C	Benign	criteria provided, single submitter
+100834	94934	HGNC:2213	COL6A3	GRCh37	2	238277707	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100834	94934	HGNC:2213	COL6A3	GRCh38	2	237369064	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100841	94941	HGNC:2213	COL6A3	GRCh37	2	238277211	C	T	Benign	criteria provided, multiple submitters, no conflicts
+100841	94941	HGNC:2213	COL6A3	GRCh38	2	237368568	C	T	Benign	criteria provided, multiple submitters, no conflicts
+100903	95003	HGNC:2213	COL6A3	GRCh37	2	238249108	T	C	Benign	criteria provided, multiple submitters, no conflicts
+100903	95003	HGNC:2213	COL6A3	GRCh38	2	237340465	T	C	Benign	criteria provided, multiple submitters, no conflicts
+100956	95056	HGNC:2348	CREBBP	GRCh37	16	3779329	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100956	95056	HGNC:2348	CREBBP	GRCh38	16	3729328	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+100965	95065	HGNC:2348	CREBBP	GRCh37	16	3778363	C	T	Benign	criteria provided, multiple submitters, no conflicts
+100965	95065	HGNC:2348	CREBBP	GRCh38	16	3728362	C	T	Benign	criteria provided, multiple submitters, no conflicts
+101032	95132	HGNC:7720	NEB	GRCh37	2	152524388	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101032	95132	HGNC:7720	NEB	GRCh38	2	151667874	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101292	95393	HGNC:11021	SLC35A1	GRCh37	6	88182728	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101292	95393	HGNC:11021	SLC35A1	GRCh38	6	87473010	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101322	95423	HGNC:3974	FTCD	GRCh37	21	47558552	G	A	Benign	criteria provided, single submitter
+101322	95423	HGNC:3974	FTCD	GRCh38	21	46138638	G	A	Benign	criteria provided, single submitter
+101462	95564	HGNC:13830	CNTNAP2	GRCh37	7	147844726	C	A	Uncertain significance	criteria provided, single submitter
+101462	95564	HGNC:13830	CNTNAP2	GRCh38	7	148147634	C	A	Uncertain significance	criteria provided, single submitter
+101581	95684	HGNC:19104	NPHP4	GRCh37	1	5925224	G	A	Uncertain significance	criteria provided, single submitter
+101581	95684	HGNC:19104	NPHP4	GRCh38	1	5865164	G	A	Uncertain significance	criteria provided, single submitter
+101619	95722	HGNC:8140	OPA1	GRCh37	3	193382796	C	G	Benign	criteria provided, multiple submitters, no conflicts
+101619	95722	HGNC:8140	OPA1	GRCh38	3	193665007	C	G	Benign	criteria provided, multiple submitters, no conflicts
+101658	95761	HGNC:19139	POMGNT1	GRCh37	1	46660295	T	C	Benign	criteria provided, multiple submitters, no conflicts
+101658	95761	HGNC:19139	POMGNT1	GRCh38	1	46194623	T	C	Benign	criteria provided, multiple submitters, no conflicts
+101721	95824	HGNC:2183	VPS13B	GRCh37	8	100866361	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101721	95824	HGNC:2183	VPS13B	GRCh38	8	99854133	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101729	95832	HGNC:2183	VPS13B	GRCh37	8	100147861	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101729	95832	HGNC:2183	VPS13B	GRCh38	8	99135633	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+101754	95857	HGNC:2183	VPS13B	GRCh37	8	100654319	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+101754	95857	HGNC:2183	VPS13B	GRCh38	8	99642091	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+101934	96040	HGNC:14234	NSD1	GRCh37	5	176637192	T	C	Benign	criteria provided, multiple submitters, no conflicts
+101934	96040	HGNC:14234	NSD1	GRCh38	5	177210191	T	C	Benign	criteria provided, multiple submitters, no conflicts
+101979	96085	HGNC:24624	SIL1	GRCh37	5	138456815	T	C	Benign	criteria provided, multiple submitters, no conflicts
+101979	96085	HGNC:24624	SIL1	GRCh38	5	139121126	T	C	Benign	criteria provided, multiple submitters, no conflicts
+102008	96114	HGNC:17997	FKRP	GRCh37	19	47259403	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102008	96114	HGNC:17997	FKRP	GRCh38	19	46756146	G	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102147	96253	HGNC:7010	MEN1	GRCh37	11	64575158	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102147	96253	HGNC:7010	MEN1	GRCh38	11	64807686	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102184	96290	HGNC:12403	TTN	GRCh37	2	179484939	C	T	Uncertain significance	criteria provided, single submitter
+102184	96290	HGNC:12403	TTN	GRCh38	2	178620212	C	T	Uncertain significance	criteria provided, single submitter
+102209	96315	HGNC:12403	TTN	GRCh37	2	179411969	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+102209	96315	HGNC:12403	TTN	GRCh38	2	178547242	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+102261	96367	HGNC:9016	PKHD1	GRCh37	6	51524339	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+102261	96367	HGNC:9016	PKHD1	GRCh38	6	51659541	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+102549	96656	HGNC:30497	KIF7	GRCh37	15	90192985	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102549	96656	HGNC:30497	KIF7	GRCh38	15	89649754	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+102582	96689	HGNC:3999	FTL	GRCh37	19	49468765	A	G	Pathogenic	no assertion criteria provided
+102582	96689	HGNC:3999	FTL	GRCh38	19	48965508	A	G	Pathogenic	no assertion criteria provided
+102722	96819	HGNC:1101	BRCA2	GRCh37	13	32913827	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+102722	96819	HGNC:1101	BRCA2	GRCh38	13	32339690	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+102758	96855	HGNC:1101	BRCA2	GRCh37	13	32931889	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+102758	96855	HGNC:1101	BRCA2	GRCh38	13	32357752	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+102882	96979	HGNC:24797	FAM83H	GRCh37	8	144809381	G	A	not provided	no assertion provided
+102882	96979	HGNC:24797	FAM83H	GRCh38	8	143727211	G	A	not provided	no assertion provided
+102884	96981	HGNC:24797	FAM83H	GRCh37	8	144808865	G	A	not provided	no assertion provided
+102884	96981	HGNC:24797	FAM83H	GRCh38	8	143726695	G	A	not provided	no assertion provided
+103004	97112	HGNC:8512	OTC	GRCh37	X	38226606	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+103004	97112	HGNC:8512	OTC	GRCh38	X	38367353	A	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+103005	97113	HGNC:8512	OTC	GRCh37	X	38226606	A	T	Pathogenic	no assertion criteria provided
+103005	97113	HGNC:8512	OTC	GRCh38	X	38367353	A	T	Pathogenic	no assertion criteria provided
+103257	97365	HGNC:8512	OTC	GRCh37	X	38271190	G	T	Likely pathogenic	criteria provided, single submitter
+103257	97365	HGNC:8512	OTC	GRCh38	X	38411937	G	T	Likely pathogenic	criteria provided, single submitter
+103274	97382	HGNC:11285	SRD5A2	GRCh37	2	31806619	T	G	not provided	no assertion provided
+103274	97382	HGNC:11285	SRD5A2	GRCh38	2	31581550	T	G	not provided	no assertion provided
+103293	97401	HGNC:11285	SRD5A2	GRCh37	2	31805698	G	A	not provided	no assertion provided
+103293	97401	HGNC:11285	SRD5A2	GRCh38	2	31580628	G	A	not provided	no assertion provided
+103322	97430	HGNC:6998	MEFV	GRCh37	16	3299631	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+103322	97430	HGNC:6998	MEFV	GRCh38	16	3249631	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+103418	97526	HGNC:6998	MEFV	GRCh37	16	3304553	T	G	Uncertain significance	criteria provided, single submitter
+103418	97526	HGNC:6998	MEFV	GRCh38	16	3254553	T	G	Uncertain significance	criteria provided, single submitter
+103553	97661	HGNC:11916	TNFRSF1A	GRCh37	12	6443021	C	G	not provided	no assertion provided
+103553	97661	HGNC:11916	TNFRSF1A	GRCh38	12	6333855	C	G	not provided	no assertion provided
+103633	97741	HGNC:22947	NLRP7	GRCh37	19	55448980	A	G	not provided	no assertion provided
+103633	97741	HGNC:22947	NLRP7	GRCh38	19	54937612	A	G	not provided	no assertion provided
+103674	97782	HGNC:22947	NLRP7	GRCh37	19	55439537	C	A	not provided	no assertion provided
+103674	97782	HGNC:22947	NLRP7	GRCh38	19	54928169	C	A	not provided	no assertion provided
+103760	97868	HGNC:5331	NOD2	GRCh37	16	50757230	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+103760	97868	HGNC:5331	NOD2	GRCh38	16	50723319	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+103915	98023	HGNC:9508	PSEN1	GRCh37	14	73640351	T	C	not provided	no assertion provided
+103915	98023	HGNC:9508	PSEN1	GRCh38	14	73173643	T	C	not provided	no assertion provided
+104198	98305	HGNC:1958	CHRNA4	GRCh37	20	61981654	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+104198	98305	HGNC:1958	CHRNA4	GRCh38	20	63350302	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+104199	98306	HGNC:1958	CHRNA4	GRCh37	20	61981594	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+104199	98306	HGNC:1958	CHRNA4	GRCh38	20	63350242	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+104208	98315	HGNC:1958	CHRNA4	GRCh37	20	61981390	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+104208	98315	HGNC:1958	CHRNA4	GRCh38	20	63350038	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+104351	98458	HGNC:4585	GRIN2A	GRCh37	16	10274189	G	A	not provided	no assertion provided
+104351	98458	HGNC:4585	GRIN2A	GRCh38	16	10180332	G	A	not provided	no assertion provided
+104367	98474	HGNC:4585	GRIN2A	GRCh37	16	9934950	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+104367	98474	HGNC:4585	GRIN2A	GRCh38	16	9841093	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+104420	98527	HGNC:11283	SRC	GRCh37	20	36026125	C	T	not provided	no assertion provided
+104420	98527	HGNC:11283	SRC	GRCh38	20	37397722	C	T	not provided	no assertion provided
+104434	98541	HGNC:4689	GUCY2D	GRCh37	17	7910350	A	G	not provided	no assertion provided
+104434	98541	HGNC:4689	GUCY2D	GRCh38	17	8007032	A	G	not provided	no assertion provided
+104448	98555	HGNC:4689	GUCY2D	GRCh37	17	7915790	G	A	Uncertain significance	criteria provided, single submitter
+104448	98555	HGNC:4689	GUCY2D	GRCh38	17	8012472	G	A	Uncertain significance	criteria provided, single submitter
+104578	98688	HGNC:9942	PRPH2	GRCh37	6	42672298	G	T	not provided	no assertion provided
+104578	98688	HGNC:9942	PRPH2	GRCh38	6	42704560	G	T	not provided	no assertion provided
+104603	98713	HGNC:9942	PRPH2	GRCh37	6	42672100	T	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+104603	98713	HGNC:9942	PRPH2	GRCh38	6	42704362	T	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+104622	98732	HGNC:10295	RPGR	GRCh37	X	38158206	T	C	Likely pathogenic	criteria provided, single submitter
+104622	98732	HGNC:10295	RPGR	GRCh38	X	38298953	T	C	Likely pathogenic	criteria provided, single submitter
+104625	98735	HGNC:10295	RPGR	GRCh37	X	38182679	C	T	not provided	no assertion provided
+104625	98735	HGNC:10295	RPGR	GRCh38	X	38323426	C	T	not provided	no assertion provided
+104682	98792	HGNC:10295	RPGR	GRCh37	X	38176564	C	T	Uncertain significance	criteria provided, single submitter
+104682	98792	HGNC:10295	RPGR	GRCh38	X	38317311	C	T	Uncertain significance	criteria provided, single submitter
+104757	98867	HGNC:10294	RPE65	GRCh37	1	68910310	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+104757	98867	HGNC:10294	RPE65	GRCh38	1	68444627	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+105064	99175	HGNC:34	ABCA4	GRCh37	1	94510299	A	G	Uncertain significance	criteria provided, single submitter
+105064	99175	HGNC:34	ABCA4	GRCh38	1	94044743	A	G	Uncertain significance	criteria provided, single submitter
+105180	99291	HGNC:34	ABCA4	GRCh37	1	94495005	G	C	not provided	no assertion provided
+105180	99291	HGNC:34	ABCA4	GRCh38	1	94029449	G	C	not provided	no assertion provided
+105236	99347	HGNC:34	ABCA4	GRCh37	1	94568627	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+105236	99347	HGNC:34	ABCA4	GRCh38	1	94103071	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+105282	99393	HGNC:34	ABCA4	GRCh37	1	94476417	C	T	not provided	no assertion provided
+105282	99393	HGNC:34	ABCA4	GRCh38	1	94010861	C	T	not provided	no assertion provided
+105322	99433	HGNC:34	ABCA4	GRCh37	1	94467517	A	C	not provided	no assertion provided
+105322	99433	HGNC:34	ABCA4	GRCh38	1	94001961	A	C	not provided	no assertion provided
+105394	99505	HGNC:34	ABCA4	GRCh37	1	94564350	C	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+105394	99505	HGNC:34	ABCA4	GRCh38	1	94098794	C	A	Pathogenic	criteria provided, multiple submitters, no conflicts
+105439	99550	HGNC:12442	TYR	GRCh37	11	88911270	C	G	not provided	no assertion provided
+105439	99550	HGNC:12442	TYR	GRCh38	11	89178102	C	G	not provided	no assertion provided
+105538	99649	HGNC:4598	GRM6	GRCh37	5	178421685	G	A	not provided	no assertion provided
+105538	99649	HGNC:4598	GRM6	GRCh38	5	178994684	G	A	not provided	no assertion provided
+105550	99661	HGNC:12423	TULP1	GRCh37	6	35467891	C	T	Likely benign	criteria provided, single submitter
+105550	99661	HGNC:12423	TULP1	GRCh38	6	35500114	C	T	Likely benign	criteria provided, single submitter
+105560	99671	HGNC:12423	TULP1	GRCh37	6	35477032	A	G	Benign	criteria provided, multiple submitters, no conflicts
+105560	99671	HGNC:12423	TULP1	GRCh38	6	35509255	A	G	Benign	criteria provided, multiple submitters, no conflicts
+105612	99723	HGNC:12703	BEST1	GRCh37	11	61719325	C	T	not provided	no assertion provided
+105612	99723	HGNC:12703	BEST1	GRCh38	11	61951853	C	T	not provided	no assertion provided
+105642	99753	HGNC:12703	BEST1	GRCh37	11	61719359	C	G	not provided	no assertion provided
+105642	99753	HGNC:12703	BEST1	GRCh38	11	61951887	C	G	not provided	no assertion provided
+106151	100274	HGNC:12726	VWF	GRCh37	12	6128898	A	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+106151	100274	HGNC:12726	VWF	GRCh38	12	6019732	A	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+106242	100365	HGNC:12726	VWF	GRCh37	12	6128076	A	G	not provided	no assertion provided
+106242	100365	HGNC:12726	VWF	GRCh38	12	6018910	A	G	not provided	no assertion provided
+106263	100386	HGNC:12726	VWF	GRCh37	12	6127846	G	C	not provided	no assertion provided
+106263	100386	HGNC:12726	VWF	GRCh38	12	6018680	G	C	not provided	no assertion provided
+106565	100700	HGNC:7526	MMUT	GRCh37	6	49427196	A	T	not provided	no assertion provided
+106565	100700	HGNC:7526	MMUT	GRCh38	6	49459483	A	T	not provided	no assertion provided
+106713	100853	HGNC:16068	PCNT	GRCh37	21	47783407	C	G	Uncertain significance	no assertion criteria provided
+106713	100853	HGNC:16068	PCNT	GRCh38	21	46363492	C	G	Uncertain significance	no assertion criteria provided
+106732	100872	HGNC:17272	CENPJ	GRCh37	13	25458200	C	T	Uncertain significance	no assertion criteria provided
+106732	100872	HGNC:17272	CENPJ	GRCh38	13	24884062	C	T	Uncertain significance	no assertion criteria provided
+107026	101280	HGNC:2201	COL3A1	GRCh37	2	189858160	G	A	Pathogenic	no assertion criteria provided
+107026	101280	HGNC:2201	COL3A1	GRCh38	2	188993434	G	A	Pathogenic	no assertion criteria provided
+107055	101309	HGNC:2201	COL3A1	GRCh37	2	189870077	G	A	Pathogenic	criteria provided, single submitter
+107055	101309	HGNC:2201	COL3A1	GRCh38	2	189005351	G	A	Pathogenic	criteria provided, single submitter
+107181	101434	HGNC:2201	COL3A1	GRCh37	2	189863410	G	T	Likely pathogenic	criteria provided, single submitter
+107181	101434	HGNC:2201	COL3A1	GRCh38	2	188998684	G	T	Likely pathogenic	criteria provided, single submitter
+107216	101469	HGNC:2201	COL3A1	GRCh37	2	189854159	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+107216	101469	HGNC:2201	COL3A1	GRCh38	2	188989433	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+108291	102555	HGNC:8582	PAH	GRCh37	12	103237407	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+108291	102555	HGNC:8582	PAH	GRCh38	12	102843629	C	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+108345	102609	HGNC:8582	PAH	GRCh37	12	103306569	C	T	Uncertain significance	reviewed by expert panel
+108345	102609	HGNC:8582	PAH	GRCh38	12	102912791	C	T	Uncertain significance	reviewed by expert panel
+108358	102622	HGNC:8582	PAH	GRCh37	12	103288672	T	C	Pathogenic	criteria provided, single submitter
+108358	102622	HGNC:8582	PAH	GRCh38	12	102894894	T	C	Pathogenic	criteria provided, single submitter
+108429	102693	HGNC:8582	PAH	GRCh37	12	103260411	G	A	Pathogenic	reviewed by expert panel
+108429	102693	HGNC:8582	PAH	GRCh38	12	102866633	G	A	Pathogenic	reviewed by expert panel
+108502	102766	HGNC:8582	PAH	GRCh37	12	103248989	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+108502	102766	HGNC:8582	PAH	GRCh38	12	102855211	G	T	Pathogenic/Likely pathogenic	criteria provided, multiple submitters, no conflicts
+108526	102790	HGNC:8582	PAH	GRCh37	12	103248921	G	T	not provided	no assertion provided
+108526	102790	HGNC:8582	PAH	GRCh38	12	102855143	G	T	not provided	no assertion provided
+108552	102816	HGNC:8582	PAH	GRCh37	12	103246696	C	G	Likely pathogenic	reviewed by expert panel
+108552	102816	HGNC:8582	PAH	GRCh38	12	102852918	C	G	Likely pathogenic	reviewed by expert panel
+108561	102825	HGNC:8582	PAH	GRCh37	12	103246675	A	T	not provided	no assertion provided
+108561	102825	HGNC:8582	PAH	GRCh38	12	102852897	A	T	not provided	no assertion provided
+108611	102875	HGNC:8582	PAH	GRCh37	12	103245532	T	C	not provided	no assertion provided
+108611	102875	HGNC:8582	PAH	GRCh38	12	102851754	T	C	not provided	no assertion provided
+108708	102973	HGNC:29933	NLRC5	GRCh37	16	57022561	G	A	not provided	no assertion provided
+108708	102973	HGNC:29933	NLRC5	GRCh38	16	56988649	G	A	not provided	no assertion provided
+109031	103296	HGNC:21269	NLRP5	GRCh37	19	56511154	G	A	not provided	no assertion provided
+109031	103296	HGNC:21269	NLRP5	GRCh38	19	55999788	G	A	not provided	no assertion provided
+125795	120186	HGNC:6898	MARS1	GRCh37	12	57881886	G	A	Uncertain significance	no assertion criteria provided
+125795	120186	HGNC:6898	MARS1	GRCh38	12	57488103	G	A	Uncertain significance	no assertion criteria provided
+131012	125474	HGNC:1100	BRCA1	GRCh37	17	41276137	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+131012	125474	HGNC:1100	BRCA1	GRCh38	17	43124120	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+131624	126086	HGNC:1101	BRCA2	GRCh37	13	32914479	C	T	Uncertain significance	no assertion criteria provided
+131624	126086	HGNC:1101	BRCA2	GRCh38	13	32340342	C	T	Uncertain significance	no assertion criteria provided
+131890	126358	HGNC:11100	SMARCA4	GRCh37	19	11105593	A	G	Benign	criteria provided, multiple submitters, no conflicts
+131890	126358	HGNC:11100	SMARCA4	GRCh38	19	10994917	A	G	Benign	criteria provided, multiple submitters, no conflicts
+131940	126407	HGNC:15925	SAMHD1	GRCh37	20	35532654	T	C	Pathogenic	criteria provided, single submitter
+131940	126407	HGNC:15925	SAMHD1	GRCh38	20	36904251	T	C	Pathogenic	criteria provided, single submitter
+132034	126510	HGNC:4878	HEXA	GRCh37	15	72642919	G	A	Benign, other	criteria provided, multiple submitters, no conflicts
+132034	126510	HGNC:4878	HEXA	GRCh38	15	72350578	G	A	Benign, other	criteria provided, multiple submitters, no conflicts
+132091	126581	HGNC:26144	PALB2	GRCh37	16	23646866	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132091	126581	HGNC:26144	PALB2	GRCh38	16	23635545	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132204	126694	HGNC:26144	PALB2	GRCh37	16	23634417	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132204	126694	HGNC:26144	PALB2	GRCh38	16	23623096	T	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132250	126740	HGNC:26144	PALB2	GRCh37	16	23614913	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132250	126740	HGNC:26144	PALB2	GRCh38	16	23603592	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132374	126860	HGNC:51	ABCC1	GRCh37	16	16177687	G	A	Uncertain significance	no assertion criteria provided
+132374	126860	HGNC:51	ABCC1	GRCh38	16	16083830	G	A	Uncertain significance	no assertion criteria provided
+132413	126900	HGNC:16627	CHEK2	GRCh37	22	29108009	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132413	126900	HGNC:16627	CHEK2	GRCh38	22	28712021	G	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132458	126945	HGNC:23216	ZNF469	GRCh37	16	88501709	G	A	Uncertain significance	criteria provided, single submitter
+132458	126945	HGNC:23216	ZNF469	GRCh38	16	88435301	G	A	Uncertain significance	criteria provided, single submitter
+132524	127011	HGNC:7652	NBN	GRCh37	8	90982814	G	A	not provided	no assertion provided
+132524	127011	HGNC:7652	NBN	GRCh38	8	89970586	G	A	not provided	no assertion provided
+132532	127019	HGNC:7230	MRE11	GRCh37	11	94151515	G	A	Uncertain significance	criteria provided, single submitter
+132532	127019	HGNC:7230	MRE11	GRCh38	11	94418349	G	A	Uncertain significance	criteria provided, single submitter
+132712	127255	HGNC:22947	NLRP7	GRCh37	19	55451107	G	T	not provided	no assertion provided
+132712	127255	HGNC:22947	NLRP7	GRCh38	19	54939739	G	T	not provided	no assertion provided
+132817	127360	HGNC:795	ATM	GRCh37	11	108141831	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132817	127360	HGNC:795	ATM	GRCh38	11	108271104	C	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132922	127465	HGNC:795	ATM	GRCh37	11	108235853	G	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132922	127465	HGNC:795	ATM	GRCh38	11	108365126	G	C	Uncertain significance	criteria provided, multiple submitters, no conflicts
+132932	127475	HGNC:1058	BLM	GRCh37	15	91303918	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132932	127475	HGNC:1058	BLM	GRCh38	15	90760688	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132996	127539	HGNC:3584	FANCC	GRCh37	9	98002925	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+132996	127539	HGNC:3584	FANCC	GRCh38	9	95240643	T	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133077	127620	HGNC:7127	MLH1	GRCh37	3	37089112	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+133077	127620	HGNC:7127	MLH1	GRCh38	3	37047621	G	A	Uncertain significance	criteria provided, multiple submitters, no conflicts
+133150	127693	HGNC:9588	PTEN	GRCh37	10	89720731	T	G	Uncertain significance	reviewed by expert panel
+133150	127693	HGNC:9588	PTEN	GRCh38	10	87960974	T	G	Uncertain significance	reviewed by expert panel
+133164	127707	HGNC:11389	STK11	GRCh37	19	1221979	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133164	127707	HGNC:11389	STK11	GRCh38	19	1221980	C	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133308	127851	HGNC:11529	EPCAM	GRCh37	2	47607081	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+133308	127851	HGNC:11529	EPCAM	GRCh38	2	47379942	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+133463	128006	HGNC:9816	RAD50	GRCh37	5	131940521	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133463	128006	HGNC:9816	RAD50	GRCh38	5	132604829	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133542	128085	HGNC:16627	CHEK2	GRCh37	22	29130636	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133542	128085	HGNC:16627	CHEK2	GRCh38	22	28734648	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+133983	128535	HGNC:26784	C12orf65	GRCh37	12	123738265	G	A	Benign	criteria provided, multiple submitters, no conflicts
+133983	128535	HGNC:26784	C12orf65	GRCh38	12	123253718	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134074	128625	HGNC:28909	CCDC22	GRCh37	X	49093663	G	C	Uncertain significance	criteria provided, single submitter
+134074	128625	HGNC:28909	CCDC22	GRCh38	X	49237196	G	C	Uncertain significance	criteria provided, single submitter
+134213	128764	HGNC:1966	CHRNE	GRCh37	17	4802111	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+134213	128764	HGNC:1966	CHRNE	GRCh38	17	4898816	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+134348	128901	HGNC:2933	DMPK	GRCh37	19	46281828	C	T	Likely benign	no assertion criteria provided
+134348	128901	HGNC:2933	DMPK	GRCh38	19	45778570	C	T	Likely benign	no assertion criteria provided
+134359	128912	HGNC:26594	DOK7	GRCh37	4	3478065	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134359	128912	HGNC:26594	DOK7	GRCh38	4	3476338	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134431	128984	HGNC:3255	EIF2AK3	GRCh37	2	88882942	T	A	Benign	criteria provided, single submitter
+134431	128984	HGNC:3255	EIF2AK3	GRCh38	2	88583424	T	A	Benign	criteria provided, single submitter
+134464	129018	HGNC:3438	ERCC6	GRCh37	10	50678317	C	G	Benign	criteria provided, multiple submitters, no conflicts
+134464	129018	HGNC:3438	ERCC6	GRCh38	10	49470271	C	G	Benign	criteria provided, multiple submitters, no conflicts
+134494	129048	HGNC:3604	FBN2	GRCh37	5	127616014	A	G	Benign	criteria provided, multiple submitters, no conflicts
+134494	129048	HGNC:3604	FBN2	GRCh38	5	128280322	A	G	Benign	criteria provided, multiple submitters, no conflicts
+134791	129345	HGNC:6296	KCNQ2	GRCh37	20	62070966	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134791	129345	HGNC:6296	KCNQ2	GRCh38	20	63439613	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134803	129357	HGNC:18865	KCNT1	GRCh37	9	138669261	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134803	129357	HGNC:18865	KCNT1	GRCh38	9	135777415	G	A	Benign	criteria provided, multiple submitters, no conflicts
+134904	129458	HGNC:6494	LAMC3	GRCh37	9	133946909	G	A	Benign	criteria provided, single submitter
+134904	129458	HGNC:6494	LAMC3	GRCh38	9	131071522	G	A	Benign	criteria provided, single submitter
+135247	129801	HGNC:14906	NIN	GRCh37	14	51196251	T	C	Benign	criteria provided, single submitter
+135247	129801	HGNC:14906	NIN	GRCh38	14	50729533	T	C	Benign	criteria provided, single submitter
+135513	130067	HGNC:17063	RAB3GAP1	GRCh37	2	135911422	T	C	Benign	criteria provided, multiple submitters, no conflicts
+135513	130067	HGNC:17063	RAB3GAP1	GRCh38	2	135153852	T	C	Benign	criteria provided, multiple submitters, no conflicts
+135836	130389	HGNC:17089	SYNE1	GRCh37	6	152683397	C	T	Benign	criteria provided, multiple submitters, no conflicts
+135836	130389	HGNC:17089	SYNE1	GRCh38	6	152362262	C	T	Benign	criteria provided, multiple submitters, no conflicts
+135900	130454	HGNC:17089	SYNE1	GRCh37	6	152688435	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+135900	130454	HGNC:17089	SYNE1	GRCh38	6	152367300	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+135907	130461	HGNC:17084	SYNE2	GRCh37	14	64557734	A	C	Benign	criteria provided, multiple submitters, no conflicts
+135907	130461	HGNC:17084	SYNE2	GRCh38	14	64091016	A	C	Benign	criteria provided, multiple submitters, no conflicts
+136000	130554	HGNC:19165	TBC1D4	GRCh37	13	76055397	C	T	Likely benign	no assertion criteria provided
+136000	130554	HGNC:19165	TBC1D4	GRCh38	13	75481261	C	T	Likely benign	no assertion criteria provided
+136207	130761	HGNC:12791	WRN	GRCh37	8	31024638	C	T	Benign	criteria provided, multiple submitters, no conflicts
+136207	130761	HGNC:12791	WRN	GRCh38	8	31167122	C	T	Benign	criteria provided, multiple submitters, no conflicts
+136334	132112	HGNC:17296	RRM2B	GRCh37	8	103237240	G	A	Pathogenic	no assertion criteria provided
+136334	132112	HGNC:17296	RRM2B	GRCh38	8	102225012	G	A	Pathogenic	no assertion criteria provided
+136349	132127	HGNC:17296	RRM2B	GRCh37	8	103220465	C	A	Pathogenic	no assertion criteria provided
+136349	132127	HGNC:17296	RRM2B	GRCh38	8	102208237	C	A	Pathogenic	no assertion criteria provided
+136471	132723	HGNC:9585	PTCH1	GRCh37	9	98209591	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+136471	132723	HGNC:9585	PTCH1	GRCh38	9	95447309	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+136499	132751	HGNC:26144	PALB2	GRCh37	16	23646813	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+136499	132751	HGNC:26144	PALB2	GRCh38	16	23635492	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+136784	133036	HGNC:10483	RYR1	GRCh37	19	39051825	A	T	not provided	no assertion provided
+136784	133036	HGNC:10483	RYR1	GRCh38	19	38561185	A	T	not provided	no assertion provided
+136876	133129	HGNC:10483	RYR1	GRCh37	19	38924507	T	G	Uncertain significance	criteria provided, single submitter
+136876	133129	HGNC:10483	RYR1	GRCh38	19	38433867	T	G	Uncertain significance	criteria provided, single submitter
+136925	133178	HGNC:10483	RYR1	GRCh37	19	38990279	G	C	not provided	no assertion provided
+136925	133178	HGNC:10483	RYR1	GRCh38	19	38499639	G	C	not provided	no assertion provided
+137099	133360	HGNC:7881	NOTCH1	GRCh37	9	139397460	C	T	not provided	no assertion provided
+137099	133360	HGNC:7881	NOTCH1	GRCh38	9	136503008	C	T	not provided	no assertion provided
+137192	133453	HGNC:76	ABL1	GRCh37	9	133753949	G	A	Benign	criteria provided, single submitter
+137192	133453	HGNC:76	ABL1	GRCh38	9	130878562	G	A	Benign	criteria provided, single submitter
+137398	133659	HGNC:886	ATRX	GRCh37	X	76937207	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+137398	133659	HGNC:886	ATRX	GRCh38	X	77681715	C	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+137526	133787	HGNC:16393	CARD11	GRCh37	7	2969684	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137526	133787	HGNC:16393	CARD11	GRCh38	7	2930050	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137555	133816	HGNC:1541	CBL	GRCh37	11	119142561	C	T	not provided	no assertion provided
+137555	133816	HGNC:1541	CBL	GRCh38	11	119271851	C	T	not provided	no assertion provided
+137597	133858	HGNC:24224	CDK12	GRCh37	17	37682378	C	G	not provided	no assertion provided
+137597	133858	HGNC:24224	CDK12	GRCh38	17	39526125	C	G	not provided	no assertion provided
+137627	133888	HGNC:16627	CHEK2	GRCh37	22	29130553	A	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+137627	133888	HGNC:16627	CHEK2	GRCh38	22	28734565	A	T	Uncertain significance	criteria provided, multiple submitters, no conflicts
+137701	133962	HGNC:17098	DICER1	GRCh37	14	95599776	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137701	133962	HGNC:17098	DICER1	GRCh38	14	95133439	T	C	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137782	134043	HGNC:3373	EP300	GRCh37	22	41513727	G	A	Benign	criteria provided, multiple submitters, no conflicts
+137782	134043	HGNC:3373	EP300	GRCh38	22	41117723	G	A	Benign	criteria provided, multiple submitters, no conflicts
+137842	134103	HGNC:3434	ERCC2	GRCh37	19	45855588	C	T	not provided	no assertion provided
+137842	134103	HGNC:3434	ERCC2	GRCh38	19	45352330	C	T	not provided	no assertion provided
+137938	134199	HGNC:3512	EXT1	GRCh37	8	118847712	C	T	not provided	no assertion provided
+137938	134199	HGNC:3512	EXT1	GRCh38	8	117835473	C	T	not provided	no assertion provided
+137946	134207	HGNC:3513	EXT2	GRCh37	11	44129386	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+137946	134207	HGNC:3513	EXT2	GRCh38	11	44107836	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+137955	134216	HGNC:3513	EXT2	GRCh37	11	44151638	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137955	134216	HGNC:3513	EXT2	GRCh38	11	44130088	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+137989	134250	HGNC:3582	FANCA	GRCh37	16	89838165	T	C	Uncertain significance	criteria provided, single submitter
+137989	134250	HGNC:3582	FANCA	GRCh38	16	89771757	T	C	Uncertain significance	criteria provided, single submitter
+138016	134277	HGNC:3582	FANCA	GRCh37	16	89877455	G	A	Likely benign	criteria provided, single submitter
+138016	134277	HGNC:3582	FANCA	GRCh38	16	89811047	G	A	Likely benign	criteria provided, single submitter
+138017	134278	HGNC:3582	FANCA	GRCh37	16	89805914	T	C	Benign	criteria provided, multiple submitters, no conflicts
+138017	134278	HGNC:3582	FANCA	GRCh38	16	89739506	T	C	Benign	criteria provided, multiple submitters, no conflicts
+138077	134338	HGNC:3586	FANCE	GRCh37	6	35426199	A	C	Uncertain significance	criteria provided, single submitter
+138077	134338	HGNC:3586	FANCE	GRCh38	6	35458422	A	C	Uncertain significance	criteria provided, single submitter
+138094	134355	HGNC:3587	FANCF	GRCh37	11	22646629	C	T	Uncertain significance	criteria provided, single submitter
+138094	134355	HGNC:3587	FANCF	GRCh38	11	22625083	C	T	Uncertain significance	criteria provided, single submitter
+138237	134498	HGNC:4392	GNAS	GRCh37	20	57428516	G	A	not provided	no assertion provided
+138237	134498	HGNC:4392	GNAS	GRCh38	20	58853461	G	A	not provided	no assertion provided
+138341	134602	HGNC:6307	KDR	GRCh37	4	55973932	A	C	Benign	criteria provided, single submitter
+138341	134602	HGNC:6307	KDR	GRCh38	4	55107765	A	C	Benign	criteria provided, single submitter
+138461	134722	HGNC:7133	KMT2D	GRCh37	12	49424765	C	T	not provided	no assertion provided
+138461	134722	HGNC:7133	KMT2D	GRCh38	12	49030982	C	T	not provided	no assertion provided
+138486	134747	HGNC:13726	KMT2C	GRCh37	7	151902197	C	G	Benign	criteria provided, multiple submitters, no conflicts
+138486	134747	HGNC:13726	KMT2C	GRCh38	7	152205112	C	G	Benign	criteria provided, multiple submitters, no conflicts
+138551	134812	HGNC:13726	KMT2C	GRCh37	7	151848004	G	A	not provided	no assertion provided
+138551	134812	HGNC:13726	KMT2C	GRCh38	7	152150919	G	A	not provided	no assertion provided
+138557	134818	HGNC:13726	KMT2C	GRCh37	7	151842305	C	T	not provided	no assertion provided
+138557	134818	HGNC:13726	KMT2C	GRCh38	7	152145220	C	T	not provided	no assertion provided
+138576	134837	HGNC:7217	MPL	GRCh37	1	43812198	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+138576	134837	HGNC:7217	MPL	GRCh38	1	43346527	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+138637	134898	HGNC:7782	NFE2L2	GRCh37	2	178098918	G	A	not provided	no assertion provided
+138637	134898	HGNC:7782	NFE2L2	GRCh38	2	177234190	G	A	not provided	no assertion provided
+138717	134978	HGNC:7882	NOTCH2	GRCh37	1	120465007	T	A	Benign	criteria provided, single submitter
+138717	134978	HGNC:7882	NOTCH2	GRCh38	1	119922384	T	A	Benign	criteria provided, single submitter
+138754	135015	HGNC:8803	PDGFRA	GRCh37	4	55146556	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+138754	135015	HGNC:8803	PDGFRA	GRCh38	4	54280389	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+138884	135145	HGNC:9949	RECQL4	GRCh37	8	145737579	G	A	Uncertain significance	criteria provided, single submitter
+138884	135145	HGNC:9949	RECQL4	GRCh38	8	144512196	G	A	Uncertain significance	criteria provided, single submitter
+138893	135154	HGNC:9949	RECQL4	GRCh37	8	145737131	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+138893	135154	HGNC:9949	RECQL4	GRCh38	8	144511748	C	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139165	135426	HGNC:12791	WRN	GRCh37	8	30999075	C	T	Uncertain significance	criteria provided, single submitter
+139165	135426	HGNC:12791	WRN	GRCh38	8	31141559	C	T	Uncertain significance	criteria provided, single submitter
+139259	135520	HGNC:3430	ERBB2	GRCh37	17	37868319	C	T	not provided	no assertion provided
+139259	135520	HGNC:3430	ERBB2	GRCh38	17	39712066	C	T	not provided	no assertion provided
+139436	135724	HGNC:583	APC	GRCh37	5	112179557	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139436	135724	HGNC:583	APC	GRCh38	5	112843860	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139481	135769	HGNC:795	ATM	GRCh37	11	108188234	T	C	Likely benign	criteria provided, multiple submitters, no conflicts
+139481	135769	HGNC:795	ATM	GRCh38	11	108317507	T	C	Likely benign	criteria provided, multiple submitters, no conflicts
+139499	135787	HGNC:795	ATM	GRCh37	11	108235879	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139499	135787	HGNC:795	ATM	GRCh38	11	108365152	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139588	135876	HGNC:9585	PTCH1	GRCh37	9	98231149	G	A	Uncertain significance	no assertion criteria provided
+139588	135876	HGNC:9585	PTCH1	GRCh38	9	95468867	G	A	Uncertain significance	no assertion criteria provided
+139618	135906	HGNC:9585	PTCH1	GRCh37	9	98244424	T	C	Uncertain significance	criteria provided, single submitter
+139618	135906	HGNC:9585	PTCH1	GRCh38	9	95482142	T	C	Uncertain significance	criteria provided, single submitter
+139805	136093	HGNC:1100	BRCA1	GRCh37	17	41267796	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139805	136093	HGNC:1100	BRCA1	GRCh38	17	43115779	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139828	136116	HGNC:9967	RET	GRCh37	10	43623551	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139828	136116	HGNC:9967	RET	GRCh38	10	43128103	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+139841	136129	HGNC:26144	PALB2	GRCh37	16	23646230	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+139841	136129	HGNC:26144	PALB2	GRCh38	16	23634909	A	G	Uncertain significance	criteria provided, multiple submitters, no conflicts
+139947	136244	HGNC:48	ABCB7	GRCh37	X	74293618	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+139947	136244	HGNC:48	ABCB7	GRCh38	X	75073783	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140002	136299	HGNC:16812	COQ8A	GRCh37	1	227152814	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+140002	136299	HGNC:16812	COQ8A	GRCh38	1	226965113	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+140015	136312	HGNC:315	AFG3L2	GRCh37	18	12359920	G	A	Benign	criteria provided, multiple submitters, no conflicts
+140015	136312	HGNC:315	AFG3L2	GRCh38	18	12359921	G	A	Benign	criteria provided, multiple submitters, no conflicts
+140046	136343	HGNC:379	AKAP9	GRCh37	7	91715662	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140046	136343	HGNC:379	AKAP9	GRCh38	7	92086348	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140161	136458	HGNC:800	ATP1A2	GRCh37	1	160085604	C	G	Benign	criteria provided, multiple submitters, no conflicts
+140161	136458	HGNC:800	ATP1A2	GRCh38	1	160115814	C	G	Benign	criteria provided, multiple submitters, no conflicts
+140236	136533	HGNC:1097	BRAF	GRCh37	7	140477880	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140236	136533	HGNC:1097	BRAF	GRCh38	7	140778080	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140299	136596	HGNC:26784	C12orf65	GRCh37	12	123741490	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+140299	136596	HGNC:26784	C12orf65	GRCh38	12	123256943	A	G	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+140301	136598	HGNC:15899	NDUFAF5	GRCh37	20	13797092	C	A	Benign	criteria provided, single submitter
+140301	136598	HGNC:15899	NDUFAF5	GRCh38	20	13816446	C	A	Benign	criteria provided, single submitter
+140307	136604	HGNC:28625	NDUFAF6	GRCh37	8	96059304	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140307	136604	HGNC:28625	NDUFAF6	GRCh38	8	95047076	A	G	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140313	136610	HGNC:1390	CACNA1C	GRCh37	12	2558123	T	G	Benign	criteria provided, single submitter
+140313	136610	HGNC:1390	CACNA1C	GRCh38	12	2448957	T	G	Benign	criteria provided, single submitter
+140342	136639	HGNC:1390	CACNA1C	GRCh37	12	2791132	A	G	Benign	criteria provided, multiple submitters, no conflicts
+140342	136639	HGNC:1390	CACNA1C	GRCh38	12	2681966	A	G	Benign	criteria provided, multiple submitters, no conflicts
+140494	136791	HGNC:2074	CLN3	GRCh37	16	28495311	G	T	Benign	criteria provided, single submitter
+140494	136791	HGNC:2074	CLN3	GRCh38	16	28483990	G	T	Benign	criteria provided, single submitter
+140579	136876	HGNC:2209	COL5A1	GRCh37	9	137688741	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140579	136876	HGNC:2209	COL5A1	GRCh38	9	134796895	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140694	136991	HGNC:25302	COQ9	GRCh37	16	57494029	C	T	Benign	criteria provided, multiple submitters, no conflicts
+140694	136991	HGNC:25302	COQ9	GRCh38	16	57460117	C	T	Benign	criteria provided, multiple submitters, no conflicts
+140808	137105	HGNC:2928	DMD	GRCh37	X	31893307	T	T	Benign	criteria provided, multiple submitters, no conflicts
+140808	137105	HGNC:2928	DMD	GRCh38	X	31875190	T	T	Benign	criteria provided, multiple submitters, no conflicts
+140833	137130	HGNC:2974	DNM2	GRCh37	19	10883157	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+140833	137130	HGNC:2974	DNM2	GRCh38	19	10772481	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141094	137391	HGNC:3811	FOXG1	GRCh37	14	29237646	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141094	137391	HGNC:3811	FOXG1	GRCh38	14	28768440	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141270	137567	HGNC:5261	HSPD1	GRCh37	2	198364518	G	A	Benign	criteria provided, multiple submitters, no conflicts
+141270	137567	HGNC:5261	HSPD1	GRCh38	2	197499794	G	A	Benign	criteria provided, multiple submitters, no conflicts
+141375	137672	HGNC:14432	TMEM237	GRCh37	2	202507353	G	C	Benign	criteria provided, multiple submitters, no conflicts
+141375	137672	HGNC:14432	TMEM237	GRCh38	2	201642630	G	C	Benign	criteria provided, multiple submitters, no conflicts
+141611	137908	HGNC:24502	WDR62	GRCh37	19	36583661	C	T	Benign	criteria provided, multiple submitters, no conflicts
+141611	137908	HGNC:24502	WDR62	GRCh38	19	36092759	C	T	Benign	criteria provided, multiple submitters, no conflicts
+141620	137917	HGNC:12762	WFS1	GRCh37	4	6303574	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+141620	137917	HGNC:12762	WFS1	GRCh38	4	6301847	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+141646	137943	HGNC:14881	ZEB2	GRCh37	2	145161531	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141646	137943	HGNC:14881	ZEB2	GRCh38	2	144403964	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141705	138002	HGNC:6294	KCNQ1	GRCh37	11	2606541	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+141705	138002	HGNC:6294	KCNQ1	GRCh38	11	2585311	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+141966	138263	HGNC:7329	MSH6	GRCh37	2	48018052	C	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141966	138263	HGNC:7329	MSH6	GRCh38	2	47790913	C	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+141983	138280	HGNC:25532	MTPAP	GRCh37	10	30638028	G	A	Benign	criteria provided, single submitter
+141983	138280	HGNC:25532	MTPAP	GRCh38	10	30349099	G	A	Benign	criteria provided, single submitter
+142122	138419	HGNC:23246	MYPN	GRCh37	10	69935235	T	C	Benign	criteria provided, multiple submitters, no conflicts
+142122	138419	HGNC:23246	MYPN	GRCh38	10	68175478	T	C	Benign	criteria provided, multiple submitters, no conflicts
+142183	138480	HGNC:7707	NDUFS1	GRCh37	2	207003230	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142183	138480	HGNC:7707	NDUFS1	GRCh38	2	206138506	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142314	138611	HGNC:16068	PCNT	GRCh37	21	47852049	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142314	138611	HGNC:16068	PCNT	GRCh38	21	46432135	G	A	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142336	138633	HGNC:8785	PDE6A	GRCh37	5	149283238	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142336	138633	HGNC:8785	PDE6A	GRCh38	5	149903675	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142464	138761	HGNC:9179	POLG	GRCh37	15	89876830	C	T	Benign	criteria provided, single submitter
+142464	138761	HGNC:9179	POLG	GRCh38	15	89333599	C	T	Benign	criteria provided, single submitter
+142536	138833	HGNC:9580	PSTPIP1	GRCh37	15	77329472	C	T	Benign	criteria provided, multiple submitters, no conflicts
+142536	138833	HGNC:9580	PSTPIP1	GRCh38	15	77037131	C	T	Benign	criteria provided, multiple submitters, no conflicts
+142638	138935	HGNC:10484	RYR2	GRCh37	1	237551436	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142638	138935	HGNC:10484	RYR2	GRCh38	1	237388136	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142724	139021	HGNC:10588	SCN2A	GRCh37	2	166246073	C	T	Benign	criteria provided, multiple submitters, no conflicts
+142724	139021	HGNC:10588	SCN2A	GRCh38	2	165389563	C	T	Benign	criteria provided, multiple submitters, no conflicts
+142728	139025	HGNC:10588	SCN2A	GRCh37	2	166170232	T	C	Benign	criteria provided, single submitter
+142728	139025	HGNC:10588	SCN2A	GRCh38	2	165313722	T	C	Benign	criteria provided, single submitter
+142762	139059	HGNC:10593	SCN5A	GRCh37	3	38608080	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142762	139059	HGNC:10593	SCN5A	GRCh38	3	38566589	A	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142779	139076	HGNC:10597	SCN9A	GRCh37	2	167160735	A	G	Benign	criteria provided, multiple submitters, no conflicts
+142779	139076	HGNC:10597	SCN9A	GRCh38	2	166304225	A	G	Benign	criteria provided, multiple submitters, no conflicts
+142821	139118	HGNC:10914	SLC12A6	GRCh37	15	34546704	G	A	Benign	criteria provided, multiple submitters, no conflicts
+142821	139118	HGNC:10914	SLC12A6	GRCh38	15	34254503	G	A	Benign	criteria provided, multiple submitters, no conflicts
+142866	139163	HGNC:11005	SLC2A1	GRCh37	1	43394959	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142866	139163	HGNC:11005	SLC2A1	GRCh38	1	42929288	G	A	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+142872	139169	HGNC:13444	SLC2A10	GRCh37	20	45353912	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142872	139169	HGNC:13444	SLC2A10	GRCh38	20	46725273	C	T	Benign/Likely benign	criteria provided, multiple submitters, no conflicts
+142973	139270	HGNC:11273	SPTAN1	GRCh37	9	131343352	A	C	Benign	criteria provided, single submitter
+142973	139270	HGNC:11273	SPTAN1	GRCh38	9	128581073	A	C	Benign	criteria provided, single submitter
+143059	139356	HGNC:11444	STXBP1	GRCh37	9	130444849	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+143059	139356	HGNC:11444	STXBP1	GRCh38	9	127682570	C	T	Conflicting interpretations of pathogenicity	criteria provided, conflicting interpretations
+143091	139388	HGNC:11577	TAZ	GRCh37	X	153648024	C	T	Benign	criteria provided, single submitter
+143091	139388	HGNC:11577	TAZ	GRCh38	X	154419685	C	T	Benign	criteria provided, single submitter
+143207	139577	HGNC:17494	GJC2	GRCh37	1	228337558	A	G	Pathogenic	no assertion criteria provided
+143207	139577	HGNC:17494	GJC2	GRCh38	1	228149857	A	G	Pathogenic	no assertion criteria provided
+143218	139593	HGNC:4173	GATA4	GRCh37	8	11616338	A	C	Uncertain significance	no assertion criteria provided
+143218	139593	HGNC:4173	GATA4	GRCh38	8	11758829	A	C	Uncertain significance	no assertion criteria provided
+143244	139621	HGNC:6758	MAB21L2	GRCh37	4	151504332	C	T	Likely pathogenic	criteria provided, single submitter
+143244	139621	HGNC:6758	MAB21L2	GRCh38	4	150583180	C	T	Likely pathogenic	criteria provided, single submitter
+143249	139626	HGNC:16039	ANGPTL4	GRCh37	19	8434204	A	T	association	no assertion criteria provided
+143249	139626	HGNC:16039	ANGPTL4	GRCh38	19	8369320	A	T	association	no assertion criteria provided
+143270	139651	HGNC:26034	SDHAF2	GRCh37	11	61213555	C	T	Likely benign	criteria provided, multiple submitters, no conflicts
+143270	139651	HGNC:26034	SDHAF2	GRCh38	11	61446083	C	T	Likely benign	criteria provided, multiple submitters, no conflicts

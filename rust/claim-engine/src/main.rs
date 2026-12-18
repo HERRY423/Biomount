@@ -102,10 +102,75 @@ fn benchmark() -> Result<(), &'static str> {
     Ok(())
 }
 
+fn graph_cli() -> Result<(), &'static str> {
+    use biomount_claim_engine::graph::Graph;
+    let mut graph = Graph::default();
+    for line in io::stdin().lock().lines() {
+        let line = line.map_err(|_| "bad input")?;
+        let mut parts = line.split_ascii_whitespace();
+        let op = parts.next().ok_or("missing operation")?;
+        let args = parts
+            .map(|v| v.parse::<u32>().map_err(|_| "invalid graph argument"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let result = match (op, args.as_slice()) {
+            ("probe", [id, v, root]) => graph.probe(*id as usize, *v, *root as usize),
+            ("leaf", [v]) => graph.add(4, *v, vec![]),
+            ("read", [id]) => graph.state(*id as usize),
+            ("update", [id, v]) => {
+                graph.update(&[(*id as usize, *v)]).ok_or("invalid patch")?;
+                *v
+            }
+            (kind, values) => {
+                let code = ["all", "any", "not", "merge"]
+                    .iter()
+                    .position(|&x| x == kind)
+                    .ok_or("invalid graph op")?;
+                graph.add(code as u32, 0, values.iter().map(|&i| i as usize).collect())
+            }
+        };
+        if result > 3 {
+            return Err("invalid graph input");
+        }
+        println!("{result}");
+    }
+    Ok(())
+}
+
+fn graph_bench() -> Result<(), &'static str> {
+    use biomount_claim_engine::graph::Graph;
+    let mut g = Graph::default();
+    let start = Instant::now();
+    let n = 1_000_000;
+    for _ in 0..n {
+        g.add(4, 0, vec![]);
+    }
+    for i in 0..n {
+        g.add(0, 0, vec![i, (i + 1) % n]);
+    }
+    let build = start.elapsed().as_micros();
+    let changes: Vec<_> = (0..n).step_by(1000).map(|i| (i, 2)).collect();
+    let t = Instant::now();
+    let visited = g.update(&changes).ok_or("invalid graph")?;
+    let us = t.elapsed().as_micros();
+    if !(0..n).all(|i| {
+        g.state(n + i) == biomount_claim_engine::bm_belnap(0, g.state(i), g.state((i + 1) % n))
+    }) {
+        return Err("full scan differs");
+    }
+    println!(
+        r#"{{"synthetic":true,"leaves":{n},"roots":{n},"updates":1000,"visited":{visited},"build_us":{build},"propagation_us":{us},"full_scan_agrees":true}}"#
+    );
+    Ok(())
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let result = if args.is_empty() {
         run()
+    } else if args == ["--graph"] {
+        graph_cli()
+    } else if args == ["--benchmark-graph"] {
+        graph_bench()
     } else if args == ["--decisions"] {
         // One byte per comparison. Used to compare native, WASM and Python.
         for op in 0..=9 {

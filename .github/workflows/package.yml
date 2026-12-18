@@ -35,6 +35,8 @@ jobs:
           version=$(python -c 'import biomount; print(biomount.__version__)')
           python scripts/distribution.py build --version "$version" --out "$RUNNER_TEMP/built"
           cp -r "$RUNNER_TEMP/built/dist" dist
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/stats" biomount_reference_stats
+          python -m twine check --strict "$RUNNER_TEMP"/stats/*
       - id: subjects
         working-directory: dist
         run: echo "sha256=$(sha256sum *.whl *.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
@@ -86,6 +88,14 @@ jobs:
           lock=$(bm claim lock manuscript.md --bind review 1 VCV000598618.1 figure --out claims.lock)
           echo "PANEL_LOCK=$(jq -er .lock_id <<< "$lock")" >> "$GITHUB_ENV"
           echo "PANEL_FEED=$(jq -er .feed_id report/audit.json)" >> "$GITHUB_ENV"
+      - name: Check the optional reference engines separately from the default wheel
+        run: |
+          . "$RUNNER_TEMP/smoke/bin/activate"
+          cd "$RUNNER_TEMP/test"
+          python -I -c 'import importlib.util as u; assert u.find_spec("biomount.rna_stats") is None'
+          python -m pip install --no-index "$RUNNER_TEMP"/stats/*.whl
+          python -m pip check
+          python -I -c 'from biomount import rna_stats, spatial_analysis, rna_native; assert rna_native._script("edgeR")'
       - name: Check the Bioconda recipe, MCP manifest and candidate entry points
         env:
           PUBLISH_VERSION: ${{ inputs.publish_version }}
@@ -155,6 +165,11 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: reference-stats
+          path: ${{ runner.temp }}/stats/
+          if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: daemon-tests

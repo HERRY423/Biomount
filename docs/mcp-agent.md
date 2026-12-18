@@ -1,8 +1,12 @@
 # Review a research claim with an MCP client
 
+For automatic capture and agent handoffs, [preview a claim, confirm it and start a pinned receiver](agent-handoff.md).
+
+In the public session author workspace, call `evidence_gaps` with `{}` to [rank unresolved observations](planning.md) under the default equal-odds policy. The read-only tool returns the lock digest and both outcomes for each check. The receiving workspace still exposes only `accept_evidence`.
+
 Ask your client which condition on ClinVar record `VCV000598618` failed. In the example below, the rating rises from one star to two. One condition fails and the other still holds. Both answers come from the same pair of archived records.
 
-These commands target the current checkout. The 0.3.0 release predates the HTTP transport, task support and direct text rules.
+Use the [0.4.0 wheel](quickstart.md#using-a-released-wheel) or the current checkout for task support and direct text rules. Add the optional HTTP dependencies for remote deployments.
 
 ## Connect an MCP client
 

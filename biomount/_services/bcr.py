@@ -40,6 +40,8 @@ def _references(doc, files):
         for field, prefix in (("variation_id", "clinvar:"), ("pmid", "pubmed:"), ("transcript", "ensembl:")):
             if field in selector:
                 ids.append(prefix + str(selector[field]))
+        if selector["field"] == "workflow.cell" and entity.get("curie"):
+            ids.append(entity["curie"])
         if ids:
             references[key] = sorted(set(ids))
     return references
@@ -159,7 +161,26 @@ def _trust(args, statement, files):
     return {}
 
 
-def _run(args):
+def materialize(snaps, report, spec, issued, identity=None):
+    """Use identical statement bytes for local exports and pinned handoffs."""
+    result, files = claim_v3.evaluate(snaps, report, spec)
+    doc = json.loads(files["claims.json"])
+    if doc["redacted"] or doc["contains_sample_data"]:
+        raise ValueError("cannot export redacted claims")
+    files["rules.json"] = json_bytes(spec)
+    claim_v3.parse(files["rules.json"])
+    files[METADATA] = json_bytes(_metadata(doc, issued, bool(identity)))
+    statement = _statement(doc, files, issued, identity)
+    if "discovery" in report:
+        statement["predicate"]["discovery"] = report["discovery"]
+    files[STATEMENT] = json_bytes(statement)
+    if "discovery" in report and len(files[STATEMENT]) > claim_v3.MAX_BYTES:
+        raise ValueError("linked proof exceeds browser limits, split the study")
+    pin = digest(files[STATEMENT])
+    return result, files, statement, pin
+
+
+def _run(args, prepared=None):
     if bool(args.current) != bool(args.baseline):
         raise ValueError("use --baseline with --current, or --workspace alone")
     if args.verify and args.verify.is_symlink():
@@ -175,7 +196,9 @@ def _run(args):
         if not args.identity or not (args.key if args.out else args.allowed_signers):
             raise ValueError("use --identity with --key to sign or --allowed-signers to verify")
     issued = _issued(args)
-    if args.workspace:
+    if prepared is not None:
+        snaps, report, spec = prepared
+    elif args.workspace:
         view = Workspace(args.workspace)
         report = view.verify(replay=True)
         snaps = view.snapshots
@@ -184,21 +207,13 @@ def _run(args):
         report = drift.compare(**snaps)
     if not all(claims.public_snapshot(s) for s in snaps.values()):
         raise ValueError("public claim receipts cannot include private or sample-derived evidence")
-    spec = claims.load_rules(args.rules, snaps["baseline"].root)
+    if prepared is None:
+        spec = claims.load_rules(args.rules, snaps["baseline"].root)
     if spec["format"] != claim_v3.FORMAT:
         raise ValueError("migrate legacy rules with bm claim v3 migrate")
-    result, files = claim_v3.evaluate(snaps, report, spec)
-    doc = json.loads(files["claims.json"])
-    if doc["redacted"] or doc["contains_sample_data"]:
-        raise ValueError("cannot export redacted claims")
+    result, files, statement, pin = materialize(snaps, report, spec, issued, args.identity)
     if args.expect is not None and args.expect != result["evaluation_id"]:
         raise ValueError("claim evaluation differs from expected digest")
-    files["rules.json"] = json_bytes(spec)
-    claim_v3.parse(files["rules.json"])
-    files[METADATA] = json_bytes(_metadata(doc, issued, bool(args.identity)))
-    statement = _statement(doc, files, issued, args.identity)
-    files[STATEMENT] = json_bytes(statement)
-    pin = digest(files[STATEMENT])
     if args.expect_statement is not None and args.expect_statement != pin:
         raise ValueError("statement differs from expected digest")
     trust = _trust(args, statement, files)
@@ -206,15 +221,18 @@ def _run(args):
     return {**result, "statement_sha256": pin, "replayed": bool(args.verify), **trust}
 
 
-def main(argv):
+def main(argv, *, prepared=None):
     parser = argparse.ArgumentParser(prog="bm publish", description=__doc__, allow_abbrev=False,
         epilog="With a study lock, use bm publish --locked biomount.lock --out crate, "
                "then bm publish --locked biomount.lock --verify crate.")
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--workspace", type=Path)
-    source.add_argument("--baseline", type=Path)
-    parser.add_argument("--current", type=Path)
-    parser.add_argument("--rules", type=Path, required=True)
+    if prepared is None:
+        source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument("--workspace", type=Path)
+        source.add_argument("--baseline", type=Path)
+        parser.add_argument("--current", type=Path)
+        parser.add_argument("--rules", type=Path, required=True)
+    else:
+        parser.set_defaults(current=None, baseline=None)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--out", type=Path, help="new local RO-Crate directory")
     target.add_argument("--verify", type=Path, help="replay against both snapshots and compare every byte")
@@ -229,6 +247,6 @@ def main(argv):
     parser.add_argument("--trusted-root", type=Path, help="independently trusted Sigstore root")
     parser.add_argument("--certificate-identity", help="exact GitHub Actions signing identity")
     with policy.mount("offline"):
-        result = _run(parser.parse_args(argv))
+        result = _run(parser.parse_args(argv), prepared)
     print(json.dumps(result, indent=2))
     return 0

@@ -1,0 +1,61 @@
+{
+  "name": "paper/retraction-shield",
+  "version": "1.0.0",
+  "scope": "Review supplied citation, identifier and variant status flags. Requires dated data supplied by the reviewer.",
+  "profile": "linked",
+  "bh": false,
+  "claims": {
+    "citation-current": [
+      "==",
+      [
+        "evidence",
+        "@row",
+        "doi_state"
+      ],
+      "current"
+    ],
+    "references": [
+      "all",
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "hgnc"
+        ],
+        "approved"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "variant_record"
+        ],
+        "matched"
+      ]
+    ]
+  },
+  "controls": [
+    {
+      "doi_state": "current",
+      "hgnc": "approved",
+      "variant_record": "matched"
+    },
+    {
+      "doi_state": "retracted",
+      "hgnc": "withdrawn",
+      "variant_record": "changed"
+    }
+  ],
+  "expected": {
+    "citation-current": [
+      "supported",
+      "falsified"
+    ],
+    "references": [
+      "supported",
+      "falsified"
+    ]
+  }
+}

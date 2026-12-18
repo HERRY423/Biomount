@@ -71,12 +71,14 @@ jobs:
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
             "$(command -v python)" examples/pillars/demo.py --public-case "$RUNNER_TEMP/claim-replay" \
               --work "$RUNNER_TEMP/pillars"
-      - name: Build and test the experimental flat scalar evaluator offline
+      - name: Check both Rust evaluators and compare sparse graph updates to a full scan
         working-directory: rust/claim-engine
         run: |
           cargo test --locked --offline
           cargo build --locked --offline --release
           target/release/biomount-claim-engine --benchmark
+          target/release/biomount-claim-engine --benchmark-graph | tee "$RUNNER_TEMP/graph.json"
+          jq -e '.full_scan_agrees and .updates == 1000 and .visited == 3000' "$RUNNER_TEMP/graph.json"
       - name: Check the static guides and the public receipt viewer
         run: |
           python -m pip install 'mkdocs-material==9.8.2'

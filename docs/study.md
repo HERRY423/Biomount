@@ -1,8 +1,10 @@
 # A five-minute claim review
 
+To track new support and conflicting observations across releases, [start a discovery session](discovery.md).
+
 Compare the same condition on two versions of a record. Your colleague can repeat the check with the original evidence, your rule and one trusted digest.
 
-Install the current checkout with `python -m pip install .` in a new virtual environment. The [0.3.0 wheel](quickstart.md#using-a-released-wheel) predates these commands. Start with a fresh directory. The commands below run offline and use a small public ClinVar example.
+Install the [0.4.0 wheel](quickstart.md#using-a-released-wheel) or the current checkout with `python -m pip install .` in a new virtual environment. Start with a fresh directory. The commands below run offline and use a small public ClinVar example.
 
 ```sh
 bm init study
@@ -34,7 +36,7 @@ Place two verified snapshot directories at `baseline/` and `current/`, then writ
 - Verify the lock with `bm lock --check --expect SHA256`. Use an independently obtained digest. Add `--expect-lock SHA256` to a locked call for the same check.
 - Check a saved evaluation with `bm verify --locked biomount.lock --verify proof`. To block CI when any claim needs attention use `bm claim --locked biomount.lock --out new-proof --fail-on any`.
 - To use arbitrary paths, pass [two snapshots or a workspace](quickstart.md#test-two-conditions-on-the-same-record) instead of a study lock.
-- Use [workflow locks](workflows.md) for pipeline inputs. A [paper lock](public-feeds.md) records line and figure bindings. They have different schemas and cannot substitute for a study lock.
+- Use a [unified v2 lock](workflows.md) to evaluate workflow rows and bind paper lines in this same command path. For a snapshot-only study, add `--paper FILE --bind CLAIM LINE REFERENCE OUTPUT` to `bm lock` to include a manuscript. Standalone legacy workflow and [paper locks](public-feeds.md) remain supported by their original commands.
 - Follow a verified subscription with `bm trace --name NAME` or `bm trace --bundle DIR --expect SHA256`. See [handoff verification](verified-handoff.md).
 
 The [scope table](scope.md) explains how to handle missing evidence and classification changes.

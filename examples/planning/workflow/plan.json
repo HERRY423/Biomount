@@ -1,0 +1,7 @@
+{"name":"combined","public":true,"tables":{
+ "sites":{"role":"source","path":"sites.vcf.gz","assembly":"GRCh38","key":"allele"},
+ "de":{"role":"artifact","path":"de.tsv","key":"gene_id"}},
+"claims":{"signal":["all",["between",["de","ENSMUSG00000076613","padj"],[0,0.05]],[">",["de","ENSMUSG00000076613","log2FoldChange"],1]],
+ "review":["<",["de","ENSMUSG00000023978","padj"],0.05],
+ "site":["in",["sites","GRCh38:Y-284151-T-A","ID"],["4484081","101"]]},
+"paper":"paper.md","bindings":[["signal","1","ENSMUSG00000076613","figure-1"]]}

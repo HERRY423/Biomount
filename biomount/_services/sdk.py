@@ -244,7 +244,8 @@ def _r_call():
     import json
     import sys
 
-    functions = {"watch": watch, "evaluate_claims": evaluate_claims, "build_report": build_report}
+    from .evidence_session import table_session
+    functions = {"table_session": table_session, "watch": watch, "evaluate_claims": evaluate_claims, "build_report": build_report}
     try:
         operation, args = json.load(sys.stdin.buffer)
         result = functions[operation](**args)

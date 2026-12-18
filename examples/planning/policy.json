@@ -1,0 +1,9 @@
+{
+  "weights": {"identity":4,"dossier":3,"citation":3,"independent":2,"joint":1},
+  "actions": {
+    "identity#1": {"label":"Reconcile the archive identifier","kind":"data","p_support":0.5,"cost":0},
+    "citation#1": {"label":"Adjudicate the disputed citation","kind":"review","p_support":0.5,"cost":1},
+    "independent#1": {"label":"Check independent measurement records","kind":"measurement","p_support":0.5,"cost":4},
+    "masked#2": {"label":"Recover optional metadata","kind":"data","cost":0}
+  }
+}

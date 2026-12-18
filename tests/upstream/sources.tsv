@@ -19,3 +19,4 @@ split-vep.2.vcf	c286d2360a71514615452c0be752773de9a15a4621157600d30a21c8f75359db
 variants_2.ann.vcf	eeb309f423f452741423544d6ce8235bda70e1c83eae76db65f05ce77f7af5d4	https://raw.githubusercontent.com/PCingola/SnpEff/1db15998ea6aad93a35848aca0f6cba81cd36738/examples/variants_2.ann.vcf	SnpEff-LICENSE
 VCV000242470.1.gz	015dbe7ebf9d4ded649c444cb19cbdad7761c1ee42050fec5a154ecdc4ffce8a	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&id=VCV000242470.1	NCBI-TERMS
 VCV000003290.22.gz	aefad7d67ad177f8424e5c0a04cf20cd1ce36f147dc50914014de37d3b825ced	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=clinvar&rettype=vcv&id=VCV000003290.22	NCBI-TERMS
+treatment_mCherry_hND6_.deseq2.results.tsv	6a34dc13015c143aa885282024913917736c469e83984f44b867ea218c3c69a1	https://raw.githubusercontent.com/nf-core/test-datasets/96f0de878b5a5758e0ab5d0a461a6a00c5bf24f3/modules_testdata/treatment_mCherry_hND6_.deseq2.results.tsv	test-datasets-LICENSE

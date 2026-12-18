@@ -31,3 +31,13 @@ biomount_evaluate_claims <- function(rules, ..., python = Sys.getenv("BIOMOUNT_P
 biomount_build_report <- function(rules, ..., python = Sys.getenv("BIOMOUNT_PYTHON", "python")) {
   .biomount_call("build_report", list(rules = rules, ...), python)
 }
+
+biomount_table_session <- function(name, table, key, row, tests, ..., python = Sys.getenv("BIOMOUNT_PYTHON", "python")) {
+  .biomount_call("table_session", list(name = name, table = table, key = key, row = row, tests = tests, ...), python)
+}
+
+# A preview leaves the requested destination untouched. Pass its separately
+# reviewed proposal_sha256 as expect_proposal to biomount_table_session.
+biomount_propose_table <- function(name, table, key, row, tests, ..., python = Sys.getenv("BIOMOUNT_PYTHON", "python")) {
+  biomount_table_session(name, table, key, row, tests, ..., preview = TRUE, python = python)
+}

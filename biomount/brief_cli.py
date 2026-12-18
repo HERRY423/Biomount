@@ -10,12 +10,14 @@ ROUTES = {
     "watch": ("audit", "advisories"), "trace": ("impact", "trace"), "publish": ("publish",),
 }
 SUPPORT = {"report": ("report",), "serve": ("serve",), "data": ("data",), "pack": ("pack",)}
-COMMANDS = {**ROUTES, **SUPPORT, "x": (), "exp": ()}
+COMMANDS = {**ROUTES, **SUPPORT, "gaps": ("watch", "--gaps"), "x": (), "exp": ()}
 LOCAL = {"init", "lock", "cite", "publish", "pack"}
 
 
 def is_locked(command, args):
-    return command in {"cite", "claim", "verify", "watch", "trace", "publish"} and any(
+    if command == "watch" and args[:1] == ["--gaps"]:
+        return True
+    return command in {"cite", "claim", "verify", "watch", "trace", "publish", "serve"} and any(
         arg.partition("=")[0] == "--locked" for arg in args)
 
 
@@ -31,7 +33,7 @@ def parser():
         usage="bm [--mode MODE] COMMAND [OPTIONS]",
         allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Check which research claims still hold when evidence changes.
+        description="""Find hypotheses that gained support, failed or met conflicting evidence.
 
   bm watch --demo --text             Try a historical ClinVar update
 
@@ -40,7 +42,8 @@ def parser():
   cite     Attach verifiable tokens to report text
   claim    Evaluate conditions and save receipts
   verify   Replay proofs, check --grounded text or verify a snapshot
-  watch    Find claims affected by an update
+  watch    Review changes with bm watch --locked biomount.lock --radar
+  gaps     Rank missing evidence with bm gaps --locked biomount.lock
   trace    Follow dependencies to affected outputs
   publish  Export a local claim receipt and RO-Crate
   serve    Start MCP or a local --daemon
@@ -58,6 +61,9 @@ def parser():
 def route(command, tail):
     """Translate public routes into existing handlers without changing arguments."""
     first = tail[0] if tail else None
+    if command == "gaps":
+        # Discovery subview. Both entry points use the same offline watch route.
+        return ["watch", "--gaps", *tail]
     if is_locked(command, tail):
         return [command, *tail]
     if command in ("exp", "x"):

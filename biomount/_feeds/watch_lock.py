@@ -71,8 +71,15 @@ def command(argv):
                    action="append", required=True, help="repeat for each explicit claim and output label")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args(argv)
+    spec = bind(args.manuscript, args.bind)
+    _publish(args.out, spec)
+    print(json.dumps({"lock_id": execution.digest(spec), "bindings": len(spec["bindings"])}))
+    return 0
+
+
+def bind(manuscript, declarations):
     rows = []
-    for label, line, ref, output in args.bind:
+    for label, line, ref, output in declarations:
         if not line.isascii() or not line.isdigit() or len(line) > 12:
             raise ValueError("line numbers must be positive integers")
         if ref.lower().startswith("doi:"):
@@ -82,7 +89,7 @@ def command(argv):
     bindings = Bindings(spec)
     checksum = hashlib.sha256()
     try:
-        for number, _, refs in _references(args.manuscript, False, checksum, public_delta=True):
+        for number, _, refs in _references(manuscript, False, checksum, public_delta=True):
             for ref in refs:
                 bindings.on_reference(number, ref)
     except (OSError, UnicodeError, EOFError, zlib.error) as exc:
@@ -93,6 +100,4 @@ def command(argv):
     from .projects import json_bytes
     if len(json_bytes(spec)) > MAX_SIZE:
         raise ValueError("lock exceeds 4 MiB")
-    _publish(args.out, spec)
-    print(json.dumps({"lock_id": execution.digest(spec), "bindings": len(rows)}))
-    return 0
+    return spec

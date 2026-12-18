@@ -1,10 +1,11 @@
 # Weekly public observations
 
-The [candidate workflow](../.github/workflows/observatory.yml) is disabled by default.
-It can run on Saturday at 07:37 UTC or manually on the official main branch.
-It needs no persistent runner. Keep public observation jobs separate from
-private studies. Enable only after reviewing provider terms and the repository's
-artifact visibility. Set `BIOMOUNT_OBSERVATORY_ENABLED` to `true` for that deployment.
+The [candidate workflow](../.github/workflows/observatory.yml) runs on Saturday at
+07:37 UTC or manually on the official main branch. Set the repository variable
+`BIOMOUNT_OBSERVATORY_ENABLED=false` to pause collection. Before deploying,
+review provider terms and artifact visibility. Keep the public runner separate
+from private studies. The first run establishes a checkpoint. A second observation
+is needed to compute differences. Candidates are unsigned review artifacts.
 Publication is a [separate protected workflow](observatory-publishing.md).
 
 ## Rehearse without network or publication

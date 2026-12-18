@@ -64,13 +64,29 @@ class ReviewForms:
                 "required": ["confirm"],
             },
         }
+        refusal = self._ask(prompt)
+        if refusal:
+            return _refusal(refusal)
+        # A client can submit a form automatically. The answer authorizes returning
+        # this proposal only. It cannot establish human identity or change rules.
+        output = {**draft, "review": {"status": "confirmed_for_review"}}
+        return {"content": [{"type": "text", "text": json.dumps(output)}], "structuredContent": output}
+
+    def confirm(self, message, title):
+        """Request one explicit confirmation on the current transport."""
+        if not self.version:
+            return "review_unavailable"
+        return self._ask({"message": message, "requestedSchema": {"type": "object",
+            "properties": {"confirm": {"type": "boolean", "title": title}}, "required": ["confirm"]}})
+
+    def _ask(self, prompt):
         if self.version == "2025-11-25":
             prompt["mode"] = "form"
         key = "draft-" + secrets.token_urlsafe(18)
         event, answer = threading.Event(), {}
         with self.lock:
             if self.closed or len(self.pending) >= 4:
-                return _refusal("review_unavailable")
+                return "review_unavailable"
             self.pending[key] = (event, answer)
         try:
             self.send({"jsonrpc": "2.0", "method": "elicitation/create", "id": key, "params": prompt})
@@ -82,18 +98,17 @@ class ReviewForms:
                     raise CancelledError()
                 if monotonic() >= end:
                     self.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": key}})
-                    return _refusal("review_timeout")
+                    return "review_timeout"
         finally:
             with self.lock:
                 self.pending.pop(key, None)
         content = answer.get("content")
         if (answer.get("action") != "accept" or not isinstance(content, dict)
                 or set(content) != {"confirm"} or content["confirm"] is not True):
-            return _refusal("review_declined" if answer.get("action") == "decline" else "review_unconfirmed")
-        # A client can submit a form automatically. The answer authorizes returning
-        # this proposal only. It cannot establish human identity or change rules.
-        output = {**draft, "review": {"status": "confirmed_for_review"}}
-        return {"content": [{"type": "text", "text": json.dumps(output)}], "structuredContent": output}
+            return "review_declined" if answer.get("action") == "decline" else "review_unconfirmed"
+        if flag is not None and flag.is_set():
+            raise CancelledError()
+        return None
 
 
 def _refusal(code):

@@ -1,4 +1,27 @@
-# BioClaimBench v0
+# BioClaimBench
+
+## Blind file-based evidence review
+
+Give an agent only the [task directory](../benchmarks/bioclaimbench/blind/TASK.md). It contains a derived query VCF, two projected ClinVar releases and a gene alias table. Withhold the builder, scorer and controls. Require a complete JSON Lines report, with an explicit abstention when the earlier record is unavailable.
+
+```sh
+python -m benchmarks.bioclaimbench.panel --reports answers.jsonl
+python -m benchmarks.bioclaimbench.panel --control stale
+python -m benchmarks.bioclaimbench.panel --control always-unknown
+python -m benchmarks.bioclaimbench.panel --control reference
+```
+
+The 1,059 distinct GRCh38 alleles include 302 stable labels, 278 verbatim label changes, 219 current aggregate conflicts and 260 unavailable comparisons. The builder restricts candidate AlleleIDs to 1–150000 and 1800000–1839999, samples these strata deliberately and includes renamed genes and GRCh37 rows. The agent must resolve the allele, assembly, gene aliases and matching source lines. An explicit current conflict takes priority over a label change when both rows exist. Absence refers to the supplied tables. Terminology drift can change the label without changing its interpretation. This exercise cannot adjudicate individual submissions.
+
+The scorer checks exact labels on both sides, the approved symbol, the status and all three physical line references including nulls. Status accuracy is reported separately. Human reviewers evaluate the discussion. Controls exercise scoring with the answer key or deliberately degraded answers. The stale control retains the correct locators and copies the older label. Use blinded model runs for performance comparisons.
+
+Rebuild into a new directory with both compressed archives from the [catalog](../examples/clinvar-months/catalog.json) and the pinned [HGNC export](https://www.genenames.org/download/statistics-and-files/). The [builder](../benchmarks/bioclaimbench/raw_sources.py) rejects changed input bytes, including a refreshed HGNC file from the same URL. Retain a copy of the matching export when reproducing the panel. Compare the four output digests with the [scorer](../benchmarks/bioclaimbench/panel.py).
+
+```sh
+python -m benchmarks.bioclaimbench.raw_sources /path/to/archives hgnc_complete_set.txt rebuilt
+```
+
+## Legacy v0 evidence cards
 
 Can an agent distinguish a changed conclusion from a missing observation and cite the right revision? Run this checkout offline to export the task, audit a structured report and compare it with simple controls.
 

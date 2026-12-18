@@ -70,6 +70,15 @@ def call_tool(name: str, arguments: dict, deadline: float | None, project=None) 
 
 
 def _call_tool(name, arguments, deadline, project):
+    from .evidence_session import record_tool
+    result = _execute_tool(name, arguments, deadline, project)
+    try:
+        return record_tool(name, arguments, result)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return _tool_error("could not record session evidence")
+
+
+def _execute_tool(name, arguments, deadline, project):
     tool = TOOLS.get(name)
     if tool is None:
         raise RpcError(-32602, f"unknown tool: {name}")
@@ -248,6 +257,8 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
 
 
 def _handle(method, params, client_version, snapshot, project, subscriptions, dynamic):
+    if hasattr(snapshot, "handle_bus"):
+        return snapshot.handle_bus(method, params, client_version)
     compiler = getattr(snapshot, "report_compiler", None)
     if method == "initialize":
         requested = params.get("protocolVersion")
@@ -524,6 +535,13 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
     # allowlist gates discovery and invocation, including manually named calls.
     focused = not (full_catalog or snapshot or project)
     enabled = GENERAL_TOOLS if focused else TOOLS.keys()
+    from . import evidence_session
+    active = evidence_session._ACTIVE.get() if not snapshot else None
+    session_tools = []
+    if active is not None and not active.public:
+        from . import session_proposals
+        session_tools = session_proposals.schemas()
+    session_names = {t["name"] for t in session_tools}
     reviews = ReviewForms(send)
     tasks = Tasks(send, output_lock=out_lock)
     subscriptions = Subscriptions(project, send)
@@ -551,7 +569,7 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
             if not isinstance(method, str) or not isinstance(params, dict):
                 raise RpcError(-32602, "expected a method and parameter object")
             name = params.get("name")
-            if method == "tools/call" and focused and (not isinstance(name, str) or name not in enabled):
+            if method == "tools/call" and focused and (not isinstance(name, str) or name not in enabled and name not in session_names):
                 raise RpcError(-32602, "tool unavailable in the default catalog")
             if method == "tools/list" and focused and params.get("cursor") is not None:
                 raise RpcError(-32602, "invalid tool cursor")
@@ -570,7 +588,11 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
                     reply["result"] = tasks.create(params, lambda: call_tool(name, args, None, project))
                     send(reply)
                 return
-            if method.startswith("tasks/"):
+            if method == "tools/call" and isinstance(name, str) and name in session_names:
+                if "task" in params:
+                    raise RpcError(-32602, "session reviews are synchronous")
+                reply["result"] = session_proposals.call(active, name, params.get("arguments", {}), reviews)
+            elif method.startswith("tasks/"):
                 if not supports_tasks:
                     raise RpcError(-32601, "tasks unavailable on this connection")
                 reply["result"] = tasks.handle(method, params)
@@ -582,13 +604,18 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
                         if task_session():
                             result["capabilities"]["tasks"] = CAPABILITIES
                             result["instructions"] += " Use task={} for slow tools marked taskSupport=optional."
-                        if getattr(snapshot, "report_compiler", None):
+                        if session_tools:
+                            result["instructions"] += (" Use the evidence handle in tool metadata with session_fields. "
+                                "propose_claim requires client confirmation to register a private local claim.")
+                        if session_tools or getattr(snapshot, "report_compiler", None):
                             reviews.negotiate(client_version[0], params.get("capabilities"))
                     elif method == "tools/list" and not snapshot:
                         if focused:
                             result = {"tools": [t for t in result["tools"] if t["name"] in enabled]}
                         if supports_tasks:
                             task_listing(result)
+                        if session_tools and params.get("cursor") is None:
+                            result["tools"].extend(session_tools)
                     elif method == "tools/call" and name == "draft_claim" and reviews.version:
                         result = reviews.review(result, snapshot.report_compiler)
                     reply["result"] = result
@@ -638,7 +665,7 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
             work(req)
             return
         slow_tool = method == "tasks/result" or (method == "tools/call" and isinstance(params.get("name"), str)
-                                                and (params["name"] in SLOW_TOOLS or params["name"] == "draft_claim"))
+                                                and (params["name"] in SLOW_TOOLS or params["name"] in ("draft_claim", "propose_claim")))
         slow_resource = method == "resources/read" and not snapshot and str(params.get("uri")).startswith(
             ("bio://gene/", "bio://project/", "bio://about/releases.json"))
         # Keep cancelled queue entries counted until a worker consumes them.

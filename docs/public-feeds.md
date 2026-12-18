@@ -34,7 +34,20 @@ The reviewer verifies all signed shards before reading study inputs. It replays 
 2. The same advisory matches a locked manuscript reference for that rule.
 3. Local evaluation proves the rule was true before the update and is now false.
 
-A lead alone cannot invalidate a conclusion. An empty directory can signal missing coverage. Review the returned status counts and unresolved dependencies. For each qualifying claim the JSON draft includes a Mermaid diagram and all matching output labels. Labels describe declared dependencies. They do not authenticate a figure's bytes or establish causation. Keep drafts private. A future integration can search existing issues for the marker in the body before requesting approval. Replaying the same release, lock, evaluation and claim yields the same key across new directories. This checkout never opens an issue.
+A lead alone cannot invalidate a conclusion. An empty directory can signal missing coverage. Review the returned status counts and unresolved dependencies. For each qualifying claim the JSON draft includes a Mermaid diagram and all matching output labels. Labels describe declared dependencies. They do not authenticate a figure's bytes or establish causation. Keep drafts private. Replaying the same release, lock, evaluation and claim yields the same key across new directories.
+
+## Review an optional delivery plan
+
+Run the [delivery helper](../scripts/review_delivery.py) with a full Sigstore release. The default invocation verifies the evidence again offline, prints the exact proposed destination, titles, bodies and approval digest, and sends nothing.
+
+```bash
+python -m scripts.review_delivery "${feed[@]}" --repository OWNER/REPOSITORY \
+  --paper paper.md --lock paper.lock --expect-lock "$LOCK_ID" \
+  --baseline before --current after --rules results.claim \
+  --expect-evaluation "$EVALUATION_ID"
+```
+
+Check that every label, reference and figure name can be disclosed to that repository. Sending requires separate authorization, `BIOMOUNT_MODE=open`, an authenticated GitHub CLI and the exact reviewed digest supplied via `--approve`. The helper rebuilds the plan, accepts at most twenty issues and skips markers already present in open or closed issues. Serialize deliveries for a given repository. Concurrent processes could both see a missing marker. The weekly candidate workflow never invokes the sender.
 
 ## Rehearse offline
 

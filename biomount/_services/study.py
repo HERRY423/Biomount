@@ -71,14 +71,30 @@ def _study(root):
 def lock(argv):
     parser = argparse.ArgumentParser(prog="bm lock", allow_abbrev=False,
         description="Bind baseline/, current/ and review.claim to biomount.lock.",
-        epilog="For pipeline parameters use bm lock --workflow PIPELINE --help. "
-               "Use bm claim lock for manuscript line bindings.")
+        epilog="Use --session NAME --help for capture or --workflow PIPELINE --help for pipeline parameters. "
+               "For manuscript bindings add --paper FILE --bind CLAIM LINE REFERENCE OUTPUT.")
     parser.add_argument("directory", type=Path, nargs="?", default=Path("."))
     parser.add_argument("--check", action="store_true", help="replay an existing lock")
     parser.add_argument("--expect", help="independent SHA-256 of biomount.lock")
+    parser.add_argument("--paper", type=Path)
+    parser.add_argument("--bind", nargs=4, action="append", metavar=("CLAIM", "LINE", "REFERENCE", "OUTPUT"))
     opts = parser.parse_args(argv)
     root = opts.directory.resolve()
     path = safe_path(root, "biomount.lock")
+    if opts.bind or opts.paper:
+        from . import unified
+        opts.out, opts.root = path, root
+        return unified.create(opts)
+    if opts.check and (raw := _v2(path, opts.expect)):
+        if is_session(raw):
+            from . import session_review
+            review = session_review.load(path, sha256(raw).hexdigest())
+            print(json.dumps({"sha256": review.pin, "format": review.doc["format"], "reads": len(review.events)}))
+            return 0
+        from . import unified
+        doc, _ = unified.replay(path, raw)
+        print(json.dumps({"sha256": sha256(raw).hexdigest(), "format": doc["format"]}))
+        return 0
     spec, _, _ = _study(root)
     pin = sha256(json_bytes(spec)).hexdigest()
     if opts.expect is not None and pin != opts.expect:
@@ -97,8 +113,34 @@ def _check(path, expected):
         raise ValueError("lock differs from current evidence or rules")
 
 
+def _v2(path, expected):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular lock")
+    with path.open("rb") as stream:
+        raw = stream.read(claim_v3.MAX_BYTES + 1)
+    if len(raw) > claim_v3.MAX_BYTES or expected is not None and sha256(raw).hexdigest() != expected:
+        raise ValueError("oversize lock or unexpected lock digest")
+    try:
+        data = claims._decode(raw)
+        if isinstance(data, dict) and data.get("format") == "https://biomount.dev/lock/v2":
+            return raw
+    except RecursionError as exc:
+        raise ValueError("invalid lock") from exc
+
+
+def is_session(raw):
+    inputs = claims._decode(raw).get("inputs")
+    return isinstance(inputs, dict) and "session" in inputs
+
+
 def locked(command, argv):
-    """Reconstruct from fixed siblings. Never follow file names supplied inside a lock."""
+    """Reconstruct from fixed siblings for v1 or confined relative paths for v2."""
+    gaps = command == "watch" and argv[:1] == ["--gaps"]
+    if gaps:
+        from . import gap_planner
+        argv = argv[1:]
+        if not any(s.partition("=")[0] == "--locked" for s in argv):
+            return gap_planner.command(None, None, argv)
     p = argparse.ArgumentParser(prog=f"bm {command}", allow_abbrev=False, add_help=False)
     p.add_argument("--locked", type=Path, required=True)
     p.add_argument("--expect-lock")
@@ -107,18 +149,44 @@ def locked(command, argv):
             or sum(a.partition("=")[0] == "--expect-lock" for a in argv) > 1):
         p.error("provide exactly one --locked FILE")
     root = opts.locked.parent.resolve()
+    raw = _v2(opts.locked, opts.expect_lock)
+    if raw and is_session(raw):
+        from . import session_review
+        if command == "serve" and not opts.expect_lock:
+            p.error("evidence handoff requires --expect-lock from an independent channel")
+        model = session_review.load(opts.locked, sha256(raw).hexdigest())
+        if gaps:
+            return gap_planner.command(model, model.pin, tail)
+        return session_review.execute(command, model, tail)
+    if command == "serve":
+        p.error("use a named evidence session for the handoff server")
+    if raw:
+        from . import unified
+        if gaps:
+            return gap_planner.command(unified.replay(opts.locked, raw)[1], sha256(raw).hexdigest(), tail)
+        if command == "watch" and tail == ["--radar"]:
+            from . import belnap
+            print(json.dumps(belnap.from_verified(unified.replay(opts.locked, raw)[1])))
+            return 0
+        return unified.execute(command, opts.locked, raw, tail, p)
     lockfile, snaps, spec = _study(root)
     _check(opts.locked, lockfile)
     if opts.expect_lock is not None and opts.expect_lock != sha256(json_bytes(lockfile)).hexdigest():
         raise ValueError("unexpected lock digest")
     scope = claims.study_pins.set(lockfile)
     try:
+        if gaps:
+            return gap_planner.command((snaps, drift.compare(**snaps), spec), sha256(json_bytes(lockfile)).hexdigest(), tail)
         return _execute(command, root, snaps, spec, tail, p)
     finally:
         claims.study_pins.reset(scope)
 
 
 def _execute(command, root, snaps, spec, tail, p):
+    if command == "watch" and tail == ["--radar"]:
+        from . import belnap
+        print(json.dumps(belnap.from_verified((snaps, drift.compare(**snaps), spec))))
+        return 0
     if command in ("watch", "trace"):
         if tail:
             p.error("use --locked FILE alone or with --expect-lock SHA256")
@@ -150,6 +218,12 @@ def dispatch(command, argv):
         print(f"Created {path}. Keep .review-key private. Run bm lock inside this directory.")
         return 0
     if command == "lock":
+        if any(a.partition("=")[0] == "--plan" for a in argv):
+            from . import linked_study
+            return linked_study.command(argv)
+        if any(a.partition("=")[0] == "--session" for a in argv):
+            from . import evidence_session
+            return evidence_session.command(argv)
         if any(a.partition("=")[0] == "--workflow" for a in argv):
             from . import workflow_adapter
             return workflow_adapter.main(argv)

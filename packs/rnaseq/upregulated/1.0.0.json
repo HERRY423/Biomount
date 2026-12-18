@@ -1,0 +1,52 @@
+{
+  "expected": {
+    "upregulated": "still_holds"
+  },
+  "fields": [
+    "workflow.cell"
+  ],
+  "graph": {
+    "claims": [
+      {
+        "id": "upregulated",
+        "root": "rule"
+      }
+    ],
+    "format": "biomount.claim.v3",
+    "nodes": {
+      "log2FoldChange": {
+        "column": "log2FoldChange",
+        "field": "workflow.cell",
+        "key": "gene_id",
+        "op": ">",
+        "record": "workflow/selection.json",
+        "row_id": "@row",
+        "value": 1
+      },
+      "padj": {
+        "column": "padj",
+        "field": "workflow.cell",
+        "key": "gene_id",
+        "op": "<",
+        "record": "workflow/selection.json",
+        "row_id": "@row",
+        "value": 0.05
+      },
+      "rule": {
+        "all": [
+          "padj",
+          "log2FoldChange"
+        ]
+      }
+    }
+  },
+  "maintainers": [
+    "HERRY423"
+  ],
+  "name": "rnaseq/upregulated",
+  "snapshots": [
+    "984b74e84da4b0825b38ab909b2be5d7d44e7049f90d9585ac5589705b56f288",
+    "e88496c062d60136dc28d9d765a5b10025c30a9482c5a847ff0eb0108ae0b80f"
+  ],
+  "version": "1.0.0"
+}

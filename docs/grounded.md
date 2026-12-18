@@ -1,6 +1,8 @@
 # Require receipts before an agent can return measurements
 
-Use this gate when a writing agent might copy a correct number onto the wrong variant. The host issues one controlled sentence per declared premise. Each subject and current value carries its own receipt token. The host checks the complete set before releasing the text. Try changing a single digit or adding an uncited p-value.
+[Draft a discovery report](discovery.md#write-a-report) with explicit citation placeholders and export a verified HTML page.
+
+Use this gate when a writing agent might copy a correct number onto the wrong variant. Choose authenticated spans for an editable report or keep the default controlled sentences. In the default layout each subject and current value carries its own receipt token. The host checks the complete set before releasing the text. Try changing a single digit or adding an uncited p-value.
 
 ## Check a report offline
 
@@ -24,6 +26,29 @@ bm verify --grounded "${inputs[@]}" "$work/checked.txt"
 ```
 
 The second check exits 1. Expect four of seven entities grounded. Reports with changed numbers, wrong keys, duplicated sentences, missing premises or extra prose fail. Exit 2 signals an input or evidence error. Preserve the original UTF-8 bytes. Verify stdin with `-`. The limit is 65,536 bytes. For an existing [comparison](quickstart.md#test-two-conditions-on-the-same-record) use `--rules FILE` and either `--workspace DIR` or `--baseline DIR --current DIR` in place of `--locked FILE`. Supply an independent key file containing 32 random bytes.
+
+## Write a discussion with evidence spans
+
+Use the same host and key as above. The three spans in each row identify the subject, the measurement on both sides and the outcome of the whole claim. Keep each group in that order on one physical line. Move whole groups, write connective prose between spans, or put them in Markdown table cells.
+
+```bash
+bm cite "${inputs[@]}" --prose --json > "$work/spans.json"
+{
+  echo '## Results'
+  echo 'The archived evidence supports the following comparison.'
+  echo '| Observation |'
+  echo '| --- |'
+  bm cite "${inputs[@]}" --prose | sed 's/^/| /;s/$/ |/'
+  echo '⟦hyp:untested|A revised submission may explain the difference.⟧'
+} > "$work/report.md"
+bm verify --grounded --prose "${inputs[@]}" "$work/report.md"
+```
+
+To separate the earlier and later readings, use the ordered `id`, `before`, `after` and `claim` slots from the same premise. [Run a full handoff](agent-handoff.md#write-and-check-a-report) with exact placeholders, `--repair`, linked HTML and optional PDF. On failure the host returns one-based Unicode positions and up to 32 issues. Presentation does not promote a hypothesis to a receipt.
+
+For the two-snapshot MCP workspace use `report_template` with `{"layout":"prose"}`, then `verify_report` with the exact returned or edited `template`, `require_receipts: true` and `prose: true`. In Python supply `prose=True` to both issuance and verification. Require the reviewed evaluation ID, `verified: true` and `scope: authenticated_spans`. Keep the original text for review.
+
+Each premise must appear exactly once. A changed value, borrowed span, extra unbound number, missing group or hidden formatting control fails. Use the one-based line and column and the suggested repair to request a revision. A standalone hypothesis line is explicitly unverified. The lexical filter flags likely bare identifiers, classifications and statistics, and can miss paraphrases or reject legitimate abbreviations. A reviewer must check negation, causal language, context, hypotheses and conclusions outside the authenticated spans. Use the default strict layout when every word must be controlled.
 
 ## Connect an agent
 
@@ -81,4 +106,6 @@ The SDK's `TOKEN_BUDGETS` table assigns 1,536 to 4,096 tokens per tool. The seri
 
 The compiler replays the selected public evidence, checks complete field receipts and binds each slot to the report digest using HMAC-SHA-256. A token authenticates a role in a specific report under a shared secret. Anyone with the key can issue tokens. Keep it outside model access and published artifacts. Use signed evidence packages for independent review. A successful gate checks the measurements even when the rule itself is false. Keep interpretation and human endorsement separate.
 
-Each entirely matched line contributes two grounded entities. Ordering and empty lines are immaterial. For failures, the denominator adds the larger of two counts, two entities per missing premise or the number of detected unbound entities across rejected lines with a minimum of one per line. Diagnostics identify probable variants, identifiers, classifications, numbers and p/q values. These are lexical hints and may miscount arbitrary prose. Every unrecognized line fails regardless of those hints. Only the first 32 problem lines are listed. The host should require the boolean verdict, since a displayed percentage can round up.
+With `--prose` the numerator counts authenticated spans in complete groups. The denominator also counts three required slots per absent premise and one penalty per detected error. The verifier checks the entire issued set. A score of one measures authenticated span coverage under this scanner. It does not measure all scientific assertions in arbitrary text. Require `verified` and review the surrounding prose.
+
+In the default sentence layout each entirely matched line contributes two grounded entities. Ordering and empty lines are immaterial. For failures, the denominator adds the larger of two counts, two entities per missing premise or the number of detected unbound entities across rejected lines with a minimum of one per line. Diagnostics identify probable variants, identifiers, classifications, numbers and p/q values. These are lexical hints and may miscount arbitrary prose. Every unrecognized line fails regardless of those hints. Only the first 32 problem lines are listed. The host should require the boolean verdict, since a displayed percentage can round up.

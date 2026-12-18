@@ -50,13 +50,15 @@ def schemas(view):
     tools = view.report_compiler.tool_schemas()
     for tool in tools:
         if tool["name"] == "report_template":
-            tool["description"] += " Choose receipts for authenticated current values."
+            tool["description"] += " Use prose for Markdown spans."
             for side in ("inputSchema", "outputSchema"):
-                tool[side]["properties"]["layout"]["enum"].append("receipts")
+                tool[side]["properties"]["layout"]["enum"].extend(["receipts", "prose"])
         elif tool["name"] == "verify_report":
-            tool["description"] += " Set require_receipts to check authenticated text."
+            tool["description"] += " For prose use require_receipts and prose."
             tool["inputSchema"]["properties"]["require_receipts"] = {"type": "boolean", "const": True}
+            tool["inputSchema"]["properties"]["prose"] = {"const": True}
             tool["outputSchema"]["properties"].update(
+                scope={"enum": ["machine_grounded_fields", "authenticated_spans"]}, hypotheses=INTEGER,
                 verified={"const": True}, grounded_entities=INTEGER, total_entities=INTEGER,
                 grounding_coverage={"const": 1}, text_sha256=STRING)
     claim = record_schema(id=STRING, status={"enum": list(claims.STATUSES)}, unresolved_premises=INTEGER)
@@ -161,7 +163,7 @@ def _draft(compiler, args):
 def call(view, name, args):
     compiler = view.report_compiler
     receipts = isinstance(args, dict) and (
-        name == "report_template" and args.get("layout") == "receipts" or
+        name == "report_template" and args.get("layout") in ("receipts", "prose") or
         name == "verify_report" and "require_receipts" in args)
     if name in ("list_claims", "report_template", "verify_report") and not receipts:
         return compiler.call(args, name=name)
@@ -176,14 +178,15 @@ def call(view, name, args):
             if name == "report_template":
                 if set(args) != {"layout"}:
                     raise Refusal("invalid_layout")
-                proof = grounded.cite(compiler, key)
+                proof = grounded.cite(compiler, key, prose=args["layout"] == "prose")
                 result = {"rules_sha256": proof["rules_sha256"], "total_premises": len(proof["citations"]),
-                          "template": proof["text"], "layout": "receipts"}
+                          "template": proof["text"], "layout": args["layout"]}
             else:
-                if (set(args) - {"require_receipts", "template", "anchored"}
+                if (set(args) - {"require_receipts", "template", "anchored", "prose"}
+                        or args.get("prose", True) is not True
                         or args["require_receipts"] is not True or args.get("anchored", True) is not True):
                     raise Refusal("strict_mode_required")
-                result = grounded.verify_report(compiler, key, args.get("template"))
+                result = grounded.verify_report(compiler, key, args.get("template"), prose="prose" in args)
                 if not result["verified"]:
                     raise Refusal("unbound_report", **{k: result[k] for k in (
                         "grounding_coverage", "grounded_entities", "total_entities", "issues", "missing_premises")})

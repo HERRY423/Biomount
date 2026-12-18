@@ -1,9 +1,8 @@
 # Local Python and R clients
 
-The current source checkout provides three offline entry points. They run
-without a mount, a daemon or an MCP client. The published 0.3.0 wheel predates
-this API. The development wheel ships the Python annotations, a `py.typed`
-marker and the R bridge.
+[Bind tables or AnnData with a named session](discovery.md#capture-a-study) to keep evidence and rules together across runs.
+
+The [0.4.0 wheel](quickstart.md#using-a-released-wheel) provides three offline entry points. They run without a mount, a daemon or an MCP client. The wheel includes Python annotations, a `py.typed` marker and the R bridge.
 
 ## Review a study
 

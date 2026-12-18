@@ -1,7 +1,52 @@
 {
+  "acmg/clingen-bayesian": {
+    "deprecated": false,
+    "sha256": "8986aeb18061f4ec2f079a816b0512239d175d556b76f19b8c5f147eee0947b2",
+    "version": "1.0.0"
+  },
   "clinvar/review-stars": {
-    "version": "1.0.0",
+    "deprecated": false,
     "sha256": "e9301dd731a861947c3fd210c94ec732858ce977c4fd5a9795fec53d826050da",
-    "deprecated": false
+    "version": "1.0.0"
+  },
+  "clinvar/uncertain": {
+    "deprecated": false,
+    "sha256": "9b6ce6beeae7b86c5b449176ec05dee51d44e9ee8a49f6cbda38480150748eba",
+    "version": "1.0.0"
+  },
+  "paper/retraction-shield": {
+    "deprecated": false,
+    "sha256": "58286399e3bf43068311d54fe4b0412584970bc81e7f634d4038119bcee1ad7f",
+    "version": "1.0.0"
+  },
+  "protein/design-evidence": {
+    "deprecated": false,
+    "sha256": "03a05d5a1eb85e07a0cce90d5ed7da76cb08fb6dcb92279a40a27a343049df8d",
+    "version": "1.0.0"
+  },
+  "rnaseq/donor-review": {
+    "deprecated": false,
+    "sha256": "2b399ed9ff0b495f069d5d4019eed1dbc4ca4d1b94e16112a92c6fbc6e88d91d",
+    "version": "1.0.0"
+  },
+  "rnaseq/robust-de": {
+    "deprecated": false,
+    "sha256": "99a66f151dcec9bc38843ba2a784632b96059f8750e8978235b463333c92d612",
+    "version": "1.0.0"
+  },
+  "rnaseq/upregulated": {
+    "deprecated": false,
+    "sha256": "300d5e6ecfa5126a3452ae4e0b4f9a4b0d2ea6c46b4d258d812be2bcb158ceb9",
+    "version": "1.0.0"
+  },
+  "target/validation-dossier": {
+    "deprecated": false,
+    "sha256": "c794f337587f5a1f2e123b3e34af7cb9df74d329af57a4c73739176af225dcb3",
+    "version": "1.0.0"
+  },
+  "variant/frequency-filter": {
+    "deprecated": false,
+    "sha256": "95d4620107d684d516c3a98a841712911399e4c862fbc6c71d076e0e53fdcdf0",
+    "version": "1.0.0"
   }
 }

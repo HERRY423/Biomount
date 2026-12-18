@@ -8,7 +8,7 @@ from functools import lru_cache
 from importlib import resources
 from typing import NamedTuple
 
-from . import _SOURCE_DIRS, __version__, policy
+from . import _STATS, _SOURCE_DIRS, __version__, policy
 from .config import CONFIG
 from .drift_schema import PROJECT_FIELDS, VERSION
 
@@ -66,13 +66,19 @@ def _installed():
                 if name in files:
                     raise ValueError(f"duplicate runtime source {name}")
                 files[name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    if (_STATS / "__init__.py").is_file():
+        for item in _STATS.iterdir():
+            if item.is_file() and item.suffix in (".py", ".R") and item.name != "__init__.py":
+                if item.name in files:
+                    raise ValueError("duplicate optional implementation source")
+                files[item.name] = hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     return files
 
 
 @lru_cache(maxsize=1)
 def implementation():
     files = _installed()
-    return Implementation(digest(files), digest({name: files[name] for name in RULE_FILES}))
+    return Implementation(digest(files), digest({name: files.get(name) for name in RULE_FILES}))
 
 
 def _kernel(files, names):

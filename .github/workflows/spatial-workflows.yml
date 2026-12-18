@@ -36,6 +36,9 @@ jobs:
         run: |
           sudo env PATH="$PATH" JAVA_HOME="$JAVA_HOME" NXF_HOME="$RUNNER_TEMP/nxf-home" \
             unshare --net -- python tests/spatial_workflow_smoke.py --engine "$ENGINE" --work "$RUNNER_TEMP/spatial controls"
+      - name: Seal declared workflow outputs and reject incomplete runs
+        if: matrix.engine == 'nextflow'
+        run: bash integrations/workflows/check-plan.sh
       - name: Verify the public HumanPilot section against its released metrics
         if: matrix.engine == 'nextflow'
         run: |

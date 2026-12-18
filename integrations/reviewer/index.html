@@ -13,35 +13,117 @@ label{display:block;font-weight:650}input{padding:12px;font:14px monospace;color
 #drop{border:2px dashed #7f9c91;padding:16px}button{cursor:pointer;background:#11594e;color:white;font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 20px}
 output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0 0;font:16px/1.6 monospace}
 small{color:#45645c}button:focus,input:focus{outline:3px solid #a97d22}
+select{width:100%;font:inherit;color:inherit;padding:.6rem;border-radius:6px;border:1px solid #9fbbb3}
+#tree details{padding:.45rem 0 .45rem .8rem;border-left:2px solid #c1d6cf;margin:.5rem 0}
+#tree details.conflict{border-color:#b46326;background:#fff8ec}summary{cursor:pointer;font-weight:600}
+#tree{overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.82rem}.scenario{background:#eef5ee;padding:12px}
+#result{max-height:23rem;overflow:auto}
 </style>
 <main>
 <header>BIOMOUNT &nbsp; / &nbsp; OFFLINE REVIEW</header>
-<h1>Which claims still hold?</h1>
-<p>Check the statement digest and six files in a public receipt. Replay ClinVar review-star rules on the recorded values with WebAssembly.</p>
+<h1>Which claims changed?</h1>
+<p>Check the statement digest and six files in a public receipt. Replay classifications, frequencies, RNA effects and workflow decisions with WebAssembly.</p>
 <section>
 <label for="pin">1 &nbsp; Trusted SHA-256 of statement.json</label>
 <input id="pin" autocomplete="off" spellcheck="false" placeholder="Paste the digest from an independent source">
 <label for="drop">2 &nbsp; Select or drop all seven JSON files from the crate</label>
-<input id="drop" type="file" multiple accept=".json">
+<input id="drop" type="file" multiple accept=".json,.sig">
+<details><summary>Signed receipt · include statement.sig</summary>
+<label for="principal">Expected signer</label><input id="principal" autocomplete="off">
+<label for="key">Trusted Ed25519 public key</label><input id="key" autocomplete="off" placeholder="ssh-ed25519 …">
+</details>
 <button id="run">Replay claims</button>
 <output id="result" aria-live="polite"></output>
 </section>
-<small>Files stay on this device. For signature checks, missing evidence, other fields or comparison with the original snapshots, use bm publish --verify.</small>
+<section id="graph" hidden>
+<label for="claim">Explore the proof</label><select id="claim"></select>
+<div id="tree"></div>
+</section>
+<small>Files stay on this device. Use bm publish --verify with the source evidence for full replay or Sigstore validation.</small>
 </main>
 <script>
 /* REPLAY */
 const byId = id => document.getElementById(id);
+function inspectEvidence(rows) {
+  const box = byId("graph"), select = byId("claim"), tree = byId("tree");
+  const proof = rows.evidence, old = rows.legacy;
+  select.replaceChildren();
+  const add = (parent,tag,text,style) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (style) el.className = style;
+    parent.append(el);
+    return el;
+  };
+  const labels = proof ? rows.discovery : rows;
+  for (const r of labels) add(select,"option",r.id + " · " + (r.event || r.status)).value = r.id;
+  select.onchange = () => {
+    tree.replaceChildren();
+    const name = select.value;
+    const root = proof ? proof.roots.get(name) : old.graph.claims.find(x=>x.id===name).root;
+    const seen = new Set();
+    const branch = (parent,i,depth) => {
+      const raw = proof ? proof.graph[i] : old.proof.proof_tree[i];
+      const op = proof ? raw.op : raw.operator;
+      const state = side => proof ? raw[side] : raw.logical[side] ?? "unknown";
+      const spec = proof ? raw.test : raw.selector;
+      const title = spec ? (spec.inputs ? spec.inputs.map(v=>v.handle+" · "+v.path.join(" / ")).join(", ") : spec.field) : op.toUpperCase();
+      if (seen.has(i)) { add(parent,"small","Shared premise · "+title); return; }
+      seen.add(i);
+      const section = add(parent,"details","",state("current")==="conflicted" ? "conflict" : "branch");
+      section.open = depth<2;
+      add(section,"summary",title+" · "+state("baseline")+" → "+state("current"));
+      if (spec) {
+        const readings = proof ? raw.readings : raw;
+        const value = side => proof ? readings[side].observations.map(v=>v.actual ?? "missing").join(", ")
+                                    : raw[side]?.actual ?? "missing";
+        add(section,"p",value("baseline")+" → "+value("current"));
+        const details = add(section,"details","");
+        add(details,"summary","Predicate and observations");
+        add(details,"pre",JSON.stringify({spec,readings},null,2));
+      }
+      if (proof && raw.action) {
+        const a=proof.probe(i,1,root), b=proof.probe(i,2,root);
+        add(section,"p","What if this "+(op==="merge"?"dispute":"premise")+" were resolved? If supported → "+a+
+            ". If refuted → "+b+". All other inputs stay fixed.","scenario");
+      }
+      for (const j of raw.children) branch(section,j,depth+1);
+    };
+    for (const b of proof?.bindings?.bindings || []) if (b.claim===name)
+        add(tree,"p","Line "+b.line+" · "+b.reference+" → "+b.output);
+    branch(tree,root,0);
+  };
+  select.onchange();
+  box.hidden = false;
+}
 let rev = 0;
-for (const input of [byId("pin"),byId("drop")]) input.oninput = () => { ++rev; byId("result").textContent = ""; };
+for (const input of [byId("pin"),byId("drop"),byId("principal"),byId("key")]) input.oninput = () => { ++rev; byId("graph").hidden = true; byId("result").textContent = ""; };
 byId("run").onclick = async () => {
   const current = ++rev, result = byId("result");
+  byId("graph").hidden = true;
   result.textContent = "Checking…";
   try {
     const bytes = Uint8Array.from(atob("WASM_BYTES"), c => c.charCodeAt(0));
     const {instance} = await WebAssembly.instantiate(bytes);
-    const rows = await replay(byId("drop").files, byId("pin").value.trim(), instance.exports.bm_decide);
-    if (current === rev) result.textContent = "Digest matched · " + rows.length + " rules replayed\n" +
-      rows.map(r => r.id + "   " + r.status).join("\n");
+    const key = byId("key").value.trim(), identity = byId("principal").value.trim();
+    const rows = await replay(byId("drop").files, byId("pin").value.trim(), instance.exports,
+      key || identity ? {key,identity} : null);
+    if (current !== rev) return;
+    inspectEvidence(rows);
+    const label = key ? "Signature verified · " : "Digest matched · ";
+    if (rows.discovery) {
+      const changes = rows.discovery.filter(r => r.event !== "unchanged");
+      const steady = rows.discovery.filter(r => r.event === "unchanged");
+      result.textContent = label + changes.length + " of " + rows.discovery.length + " claims changed\n" +
+        [...changes, ...steady].map(r => r.id + "   " + r.baseline + " → " + r.current + " · " + r.event).join("\n") +
+        (rows.evidence ? "\n\nReplayed typed observations. " + rows.evidence.changed +
+                         " premise states changed. Updated " + rows.evidence.visited + " of " +
+                         rows.evidence.graph.length + " nodes. Inspect a claim below." :
+                         "\n\nReplayed support and refutation bits. Check the source rows with the study lock.");
+    } else {
+      result.textContent = label + rows.length + " rules replayed\n" +
+        rows.map(r => r.id + "   " + r.status + "   " + [r.logical.baseline,r.logical.current].map(x => x ?? "?").join(" → ") + (r.gaps.length ? "  " + r.gaps.join(", ") : "")).join("\n");
+    }
   } catch (e) {
     if (current === rev) result.textContent = "Review blocked. " + e.message;
   }

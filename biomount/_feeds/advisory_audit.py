@@ -17,7 +17,8 @@ from .projects import json_bytes
 GUARDS = ("clinvar.membership", "clinvar.variation_id")
 MENTION = re.compile(
     r"(?<![A-Za-z0-9_])(?:VCV[0-9]{9,12}(?:\.[0-9]+)?|HGNC:[0-9]+|"
-    r"PMID:\s*[0-9]+|ENSG[0-9]{11}(?:\.[0-9]+)?|ga4gh:VA\.[A-Za-z0-9_-]{32})(?![A-Za-z0-9_]|[.][0-9])"
+    r"PMID:\s*[0-9]+|ENS(?:MUS|DAR)?G[0-9]{11}(?:\.[0-9]+)?|MGI:[1-9][0-9]*|"
+    r"ZDB-GENE-[0-9]+-[0-9]+|AT[1-5MC]G[0-9]{5}|ga4gh:VA\.[A-Za-z0-9_-]{32})(?![A-Za-z0-9_]|[.][0-9])"
 )
 
 

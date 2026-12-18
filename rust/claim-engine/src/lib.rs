@@ -1,4 +1,5 @@
 //! Stateful conjunctions over prevalidated scalar observations, with sparse invalidation.
+pub mod graph;
 
 use std::mem::discriminant;
 
@@ -240,6 +241,39 @@ mod tests {
     }
 }
 
+/// Evidence bits are 1 for support and 2 for refutation, independently.
+/// Keep this ABI separate from the three-valued BCR v1 decisions.
+#[no_mangle]
+pub extern "C" fn bm_belnap(op: u32, a: u32, b: u32) -> u32 {
+    if a > 3 || b > 3 {
+        return 255;
+    }
+    match op {
+        0 => (a & b & 1) | ((a | b) & 2), // truth conjunction
+        1 => ((a | b) & 1) | (a & b & 2), // truth disjunction
+        2 => ((a & 1) << 1) | (a >> 1),   // negation
+        3 => a | b,                       // information join
+        4 if a == b => 0,                 // unchanged
+        4 if b == 1 => 1,                 // now_supported
+        4 if b == 3 => 2,                 // conflicted
+        4 if b == 0 => 5,                 // lost_evidence
+        4 if a == 1 => 3,                 // now_false
+        4 => 4,                           // now_falsified
+        _ => 255,
+    }
+}
+
+#[test]
+fn contradiction_and_uncertainty() {
+    assert_eq!(bm_belnap(0, 1, 2), 2);
+    assert_eq!(bm_belnap(3, 1, 2), 3);
+    assert_eq!(bm_belnap(3, 0, 0), 0);
+    assert_eq!(bm_belnap(2, 3, 0), 3);
+    assert_eq!(bm_belnap(4, 0, 1), 1);
+    assert_eq!(bm_belnap(4, 1, 2), 3);
+    assert_eq!(bm_belnap(4, 2, 4), 255);
+}
+
 /// Scalar kernel for the browser profile. No allocations or host callbacks.
 /// Operations 0..5 compare review stars. 6..8 use 0=false, 1=true, 2=unknown.
 /// Status 9 maps a pair to false/holds/undetermined/baseline_false.
@@ -289,4 +323,49 @@ mod browser {
         assert_eq!(bm_decide(9, 0, 1), 3);
         assert_eq!(bm_decide(0, 5, 5), 255);
     }
+}
+
+/// Browser and native FFI for signed effects, probabilities, exact counts and
+/// interned nominal categories. Missingness is explicit, never encoded as NaN.
+#[no_mangle]
+pub extern "C" fn bm_compare(kind: u32, op: u32, a: f64, b: f64) -> u32 {
+    let convert = |x: f64| match kind {
+        0 if x.is_finite() => Some(Value::Real(x)),
+        1 if (0.0..=1.0).contains(&x) => Some(Value::Frequency(x)),
+        2 | 3 if (0.0..=9007199254740991.0).contains(&x) && x.fract() == 0.0 => {
+            Some(Value::Int(x as u64))
+        }
+        _ => None,
+    };
+    if kind == 4 && op <= 5 {
+        return 2;
+    }
+    let (Some(actual), Some(target)) = (convert(a), convert(b)) else {
+        return 255;
+    };
+    if kind == 3 && op > 1 {
+        return 255;
+    }
+    let test = match op {
+        0 => Test::Equal(target),
+        1 => Test::NotEqual(target),
+        2 => Test::Less(target),
+        3 => Test::AtMost(target),
+        4 => Test::Greater(target),
+        5 => Test::AtLeast(target),
+        _ => return 255,
+    };
+    test.matches(actual).into()
+}
+
+#[test]
+fn typed_browser_decisions() {
+    assert_eq!(bm_compare(0, 2, -1.25, -1.0), 1);
+    assert_eq!(bm_compare(1, 2, 0.05, 0.05), 0);
+    assert_eq!(bm_compare(1, 2, -0.1, 0.05), 255);
+    assert_eq!(bm_compare(0, 0, f64::NAN, 0.0), 255);
+    assert_eq!(bm_compare(2, 0, 6.2, 6.2), 255);
+    assert_eq!(bm_compare(3, 1, 4.0, 6.0), 1);
+    assert_eq!(bm_compare(3, 4, 4.0, 6.0), 255);
+    assert_eq!(bm_compare(4, 0, 0.0, 0.0), 2);
 }

@@ -57,7 +57,7 @@ class Sensitivity:
         self.info = record["sensitivity"]
         self.features, self.reuse = features, reuse
         self.options = self.info["settings"]
-        self.code = resources.files("biomount").joinpath("_analysis").joinpath("rna_sensitivity.py").read_text(encoding="utf-8")
+        self.code = resources.files("biomount_reference_stats").joinpath("rna_sensitivity.py").read_text(encoding="utf-8")
         context = _model_context(record, record["qc"]["thresholds"], features)
         self.fit_context = execution.digest([self.code, context, features])
         self.tables = {k: io.StringIO() for k in TABLES}

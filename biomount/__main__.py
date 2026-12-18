@@ -105,6 +105,11 @@ def main(argv: list[str] | None = None) -> int:
                 argv = rest
         with policy.mount(mode, project, legacy):
             return _main(cmd, argv, project, prefix)
+    except ModuleNotFoundError as exc:
+        if not (exc.name or "").startswith(("biomount.rna_", "biomount.spatial_")):
+            raise
+        print("Install the matching biomount-reference-stats package for this analysis.", file=sys.stderr)
+        return 2
     except policy.PolicyDenied as exc:
         print(str(exc), file=sys.stderr)
         return 77
@@ -300,6 +305,7 @@ def _main(cmd, argv, selected_project, prefix):
             parser.add_argument("--http-port", type=int, help="loopback port behind an HTTPS proxy (default 8765)")
             parser.add_argument("--dynamic", action="store_true", help="offline, lazy resource templates")
             parser.add_argument("--live", action="store_true", help="follow changes to local release selections")
+            parser.add_argument("--session", metavar="DIR", help="record successful tool reads in a new local session")
             parser.add_argument("--report-rules", help="enable read-only report compilation on a public --workspace")
             parser.add_argument("--watch-observatory", help="audit the current public workspace snapshot at startup")
             parser.add_argument("--watch-expect", help="independent Observatory release ID pin")
@@ -349,6 +355,8 @@ def _main(cmd, argv, selected_project, prefix):
             if project_path and snapshot_path:
                 raise ValueError("select one of BIOMOUNT_PROJECT and BIOMOUNT_SNAPSHOT")
             if cmd in ("serve", "stdio"):
+                if opts.session and (workspace_path or snapshot_path or opts.report_rules or opts.http_config):
+                    raise ValueError("capture sessions require a local stdio data server")
                 if opts.http_config is not None:
                     if (cmd == "stdio" or not opts.report_rules or not workspace_path or opts.full_catalog
                             or opts.watch_allow_sample or opts.live or opts.dynamic):
@@ -411,8 +419,13 @@ def _main(cmd, argv, selected_project, prefix):
                     sys.stdout.write(body.decode("utf-8"))
             else:
                 from .server import serve_stdio
-                serve_stdio(snapshot=snapshot, project=project, live=opts.live, dynamic=opts.dynamic,
-                            full_catalog=opts.full_catalog)
+                from contextlib import nullcontext
+                from . import session
+                with session("stdio", root=opts.session) if opts.session else nullcontext() as observed:
+                    serve_stdio(snapshot=snapshot, project=project, live=opts.live, dynamic=opts.dynamic,
+                                full_catalog=opts.full_catalog)
+                if observed:
+                    print(json.dumps(observed.receipt), file=sys.stderr)
             return 0
         except (ValueError, OSError, KeyError, UpstreamError, TypeError, RecursionError, OverflowError) as exc:
             if getattr(opts, "report_rules", None) is not None:

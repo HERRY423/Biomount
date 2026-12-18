@@ -12,6 +12,11 @@ from typing import TYPE_CHECKING
 _CORE_DIRS = ("_analysis", "_catalog", "_evidence", "_feeds", "_review", "_services")
 _SOURCE_DIRS = (*_CORE_DIRS, "experimental")
 __path__.extend(str(_Path(__file__).parent / name) for name in _CORE_DIRS)
+# Only the sibling distribution is eligible. Never search the working directory.
+_STATS = _Path(__file__).parent.parent / "biomount_reference_stats"
+if (_STATS / "__init__.py").is_file():
+    __path__.append(str(_STATS))
+
 _LEGACY_EXPERIMENTS = (
     "action_cache", "action_oci", "adjudication", "backing", "badges", "claim_rna_cache",
     "clinvar_history", "domain_evidence", "fragility", "incremental", "omics",
@@ -35,10 +40,23 @@ else:
         from importlib import import_module
         return import_module(".experimental." + name, __name__)
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 
-def session(*, out=None, observed=None, trace=None):
+def session(name=None, *, root=None, public=False, out=None, observed=None, trace=None):
     """Scope local artifact capture, optionally with a VFS observation journal."""
+    if name is not None:
+        if any(x is not None for x in (out, observed, trace)):
+            raise ValueError("named evidence and legacy artifact sessions use separate options")
+        from .evidence_session import Session
+        return Session(name, root=root, public=public)
+    if root is not None or public:
+        raise ValueError("expected a session name")
     from .capture import session as scoped_session
     return scoped_session(out=out, observed=observed, trace=trace)
+
+
+def open_session(lock, *, expect_lock):
+    """Rebuild an evidence session against a separately trusted lock digest."""
+    from .session_review import load
+    return load(_Path(lock), expect_lock)

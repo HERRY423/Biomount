@@ -1,4 +1,8 @@
-# Which claims still hold?
+# Which hypotheses are worth reopening?
+
+[Replay a discovery session](discovery.md) to find new support, conflicting evidence and conditions that stopped holding. Run five checks against archived ClinVar labels and reported gene expression. Follow a result back to its row or send it to a second agent for independent replay.
+
+## Trace a sentence
 
 Your agent cited one ClinVar review star for `VCV000598618`.
 The next record shows two stars and the same classification.
@@ -16,7 +20,12 @@ python -m biomount watch --demo --text --html review.html
 
 | You have | Run | What to inspect |
 | --- | --- | --- |
+| Several open claims and a limited budget | [`bm gaps`](planning.md) | Which observations change a decision, require a second check or have no effect |
 | A VCF, manuscript or bibliography | [`bm watch`](quickstart.md#check-your-own-vcf-or-manuscript) | Matching fields, leads to review and missing coverage |
+| An nf-core result table | [`bm lock --workflow`](workflows.md) | A selected row, thresholds and a claim linked to the manuscript |
+| A writer and a receiving agent | [Run the offline handoff](agent-handoff.md) | Which conclusions reach the downstream context and why |
+| An agent writing Markdown | [`bm cite --prose`](grounded.md) | Authenticated identifiers, values and claim outcomes inside editable prose |
+| A public claim receipt | [Offline browser review](browser-review.md) | Replayed decisions, evidence gaps and optional Ed25519 signature |
 | Two frozen versions of a study | [`bm claim`](quickstart.md#test-two-conditions-on-the-same-record) | Conditions that failed, with the values on both sides |
 | A colleague's report | [`bm report verify`](report-compiler-v2.md) | Recomputed measurements and differences from the original |
 | A reviewer who wants a single file | [`bm report build`](report-browser.md) | A portable HTML review with the evidence and provenance |

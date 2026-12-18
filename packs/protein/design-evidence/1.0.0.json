@@ -1,0 +1,92 @@
+{
+  "name": "protein/design-evidence",
+  "version": "1.0.0",
+  "scope": "Coverage and range checks on reported prediction metrics and validation records only.",
+  "profile": "linked",
+  "bh": false,
+  "claims": {
+    "metric-ranges": [
+      "all",
+      [
+        "between",
+        [
+          "evidence",
+          "@row",
+          "plddt"
+        ],
+        [
+          0,
+          100
+        ]
+      ],
+      [
+        "between",
+        [
+          "evidence",
+          "@row",
+          "iptm"
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      [
+        ">=",
+        [
+          "evidence",
+          "@row",
+          "pae"
+        ],
+        0
+      ]
+    ],
+    "reported-validation": [
+      "all",
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "measured"
+        ],
+        "reported"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "model_identity"
+        ],
+        "matched"
+      ]
+    ]
+  },
+  "controls": [
+    {
+      "plddt": 71,
+      "iptm": 0.7,
+      "pae": 12,
+      "measured": "reported",
+      "model_identity": "matched"
+    },
+    {
+      "plddt": 101,
+      "iptm": 0.7,
+      "pae": 12,
+      "measured": "missing",
+      "model_identity": "matched"
+    }
+  ],
+  "expected": {
+    "metric-ranges": [
+      "supported",
+      "falsified"
+    ],
+    "reported-validation": [
+      "supported",
+      "falsified"
+    ]
+  }
+}

@@ -39,7 +39,19 @@ def validate(term):
         if term["transform"] != "abs" or field not in ABS_FIELDS:
             raise ValueError("abs requires a signed effect or mis_z")
         term = {k: v for k, v in term.items() if k != "transform"}
-    if field in COUNTS:
+    if field == "workflow.cell":
+        target, op = term.get("value"), term.get("op")
+        if (set(term) != {"field", "record", "key", "row_id", "column", "op", "value"}
+                or path != "workflow/selection.json" or term["column"] == term["key"]
+                or not all(isinstance(v, str) and v.isprintable() and 0 < len(v) <= 256 and
+                           not set(v).intersection("⟦⟧|{}") for v in (term["key"], term["row_id"], term["column"]))
+                or not isinstance(op, str) or op not in OPS.values()
+                or not (claims.VALID["rna.differential.log2fc"](target)
+                        or (op in ("==", "!=") and _valid(field, target)))):
+            raise ValueError("expected a finite workflow threshold or literal equality")
+        if term["column"] in ("pvalue", "padj", "q_value", "FDR", "AF") and not claims.VALID[claims.AF](target):
+            raise ValueError("expected probability threshold")
+    elif field in COUNTS:
         if ("template" in term or type(term.get("value")) is not int or not 0 <= term["value"] <= 2**53
                 or term.get("op") == "in"):
             raise ValueError("expected a nonnegative count comparison")
@@ -178,6 +190,20 @@ class Comparison(claims._Comparison):
 
     def observation(self, term, claim):
         field = term["field"]
+        if field == "workflow.cell":
+            result = {}
+            for side, reads in self.reads.items():
+                record = getattr(reads.snapshot, "artifact", None)
+                if not record or (term["key"], term["row_id"]) != (record["key"], record["row"]):
+                    return _missing("missing_workflow_row")
+                name = term["column"]
+                if record["cells"].get(name) is None:
+                    return _missing("missing_workflow_cell")
+                pointer = "/cells/" + name.replace("~", "~0").replace("/", "~1")
+                value, receipt = reads.measure(term["record"], pointer, claim)
+                result[side] = {"actual": value, "receipt": receipt, "pointer": pointer,
+                                "table_sha256": record["table_sha256"], "row_sha256": record["row_sha256"]}
+            return result
         if field in FREQUENCY_FIELDS:
             return self._frequency(term, claim)
         if field not in TABLES and field not in DIRECT:

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biomount"
-version = "0.3.0"
-description = "Verify frozen biological evidence and check research claims for changes offline, via CLI, MCP or mcpfs"
+version = "0.4.0"
+description = "Track biological hypotheses across evidence releases and verify agent handoffs offline with CLI and MCP"
 readme = "README.md"
 authors = [{name = "Biomount contributors"}]
 keywords = ["bioinformatics", "clinvar", "vcf", "mcp", "reproducibility", "genomics"]
@@ -22,6 +22,8 @@ license-files = ["LICENSE", "NOTICE"]
 dependencies = []  # standard library only
 
 [project.optional-dependencies]
+frames = ["pandas>=2.2,<4"]
+pdf = ["weasyprint>=66,<71"]
 http = ["uvicorn>=0.34,<1", "PyJWT[crypto]>=2.10.1,<3"]
 columnar = ["pyarrow>=17", "duckdb>=1.2,<2"]
 h5 = ["h5py>=3.8"]

@@ -12,7 +12,7 @@ import tempfile
 
 def _script(mode):
     # A change to the Seurat reader must not invalidate a fitted bulk model, or vice versa.
-    package = resources.files("biomount")
+    package = resources.files("biomount_reference_stats")
     adapter = "rna_seurat.R" if mode == "seurat" else "rna_native.R"
     return b"".join(package.joinpath(name).read_bytes().replace(b"\r\n", b"\n")
                     for name in ("rna_versions.R", adapter))

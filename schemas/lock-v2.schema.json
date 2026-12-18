@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biomount.dev/lock/v2",
+  "title": "Biomount workflow and manuscript study",
+  "description": "Structural envelope. Validate workflow rules with claim-v3 and any embedded study with lock-v1. Run bm lock --check for confined paths, exact bytes, identity, bindings and graph semantics.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "inputs", "sources", "artifacts", "bindings", "graph_sha256"],
+  "properties": {
+    "format": {"const": "https://biomount.dev/lock/v2"},
+    "graph_sha256": {"$ref": "#/$defs/hash"},
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workflow", "paper", "bindings"],
+      "properties": {
+        "workflow": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/workflow"}]},
+        "session": {"$ref": "#/$defs/session"},
+        "paper": {"$ref": "#/$defs/optionalPath"},
+        "bindings": {
+          "type": "array", "maxItems": 10000,
+          "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "sources": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {
+        "tables": {"$ref": "#/$defs/tables"},
+        "session": {
+          "type": "object", "additionalProperties": false,
+          "required": ["reader_sha256", "radar_sha256", "reads"],
+          "properties": {
+            "reader_sha256": {"$ref": "#/$defs/hash"}, "radar_sha256": {"$ref": "#/$defs/hash"},
+            "reads": {"type": "integer", "minimum": 0, "maximum": 4096}
+          }
+        },
+        "study": {
+          "type": "object", "required": ["format", "baseline", "current", "source_sha256", "graph_sha256", "claims"],
+          "properties": {"format": {"const": "https://biomount.dev/lock/v1"}}
+        },
+        "pipeline": {
+          "type": "object",
+          "required": ["workflow", "revision", "labels", "references", "parameters_sha256", "reader_sha256"],
+          "properties": {
+            "parameters_sha256": {"$ref": "#/$defs/hash"},
+            "reader_sha256": {"$ref": "#/$defs/hash"},
+            "labels": {"type": "object"}, "references": {"type": "object"}
+          }
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"tables": {"$ref": "#/$defs/tables"}, "baseline": {"$ref": "#/$defs/row"}, "current": {"$ref": "#/$defs/row"}}
+    },
+    "bindings": {
+      "type": ["null", "object"], "additionalProperties": false,
+      "required": ["format", "manuscript_sha256", "bindings"],
+      "properties": {
+        "format": {"const": "biomount.manuscript-lock.v1"},
+        "manuscript_sha256": {"$ref": "#/$defs/hash"},
+        "bindings": {
+          "type": "array", "minItems": 1, "maxItems": 10000,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["claim", "line", "reference", "output"],
+            "properties": {
+              "claim": {"type": "string"}, "line": {"type": "integer", "minimum": 1},
+              "reference": {"type": "string"}, "output": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"inputs": {"required": ["session"]}}},
+      "then": {
+        "properties": {"sources": {"required": ["session"], "not": {"required": ["study"]}},
+          "inputs": {"properties": {"workflow": {"type": "null"}}}},
+        "if": {"properties": {"inputs": {"properties": {"session": {"required": ["links"]}}}}},
+        "then": {"properties": {"artifacts": {"propertyNames": {"const": "tables"}}}},
+        "else": {"properties": {"sources": {"maxProperties": 1}, "artifacts": {"maxProperties": 0},
+          "inputs": {"properties": {"paper": {"type": "null"}}}}}
+      },
+      "else": {
+        "properties": {"sources": {"not": {"required": ["session"]}}},
+        "if": {"properties": {"inputs": {"properties": {"workflow": {"type": "null"}}}}},
+        "then": {"properties": {"artifacts": {"maxProperties": 0}, "sources": {"required": ["study"], "maxProperties": 1}}},
+        "else": {"properties": {"artifacts": {"required": ["baseline", "current"]}, "sources": {"required": ["pipeline"]}}}
+      }
+    },
+    {
+      "if": {"properties": {"inputs": {"properties": {"paper": {"type": "null"}}}}},
+      "then": {"properties": {"bindings": {"type": "null"}, "inputs": {"properties": {"bindings": {"maxItems": 0}}}}},
+      "else": {"properties": {"bindings": {"type": "object"}, "inputs": {"properties": {"bindings": {"minItems": 1}}}}}
+    }
+  ],
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "path": {"type": "string", "minLength": 1, "pattern": "^(?!/|[A-Za-z]:|.*(?:^|/)\\.\\.?(?:/|$))[^\\\\]+$"},
+    "tables": {
+      "type": "object", "minProperties": 1, "maxProperties": 128,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["handle", "key", "baseline", "current"],
+        "properties": {"handle": {"type": "string", "pattern": "^@e[1-9][0-9]*$"}, "key": {"type": "string"},
+          "baseline": {"$ref": "#/$defs/hash"}, "current": {"$ref": "#/$defs/hash"}, "family_sha256": {"$ref": "#/$defs/hash"}}
+      }
+    },
+    "session": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "public", "date", "nodes", "roots", "ledger_sha256"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"},
+        "links": {"type": "object", "additionalProperties": false, "required": ["plan", "flow", "source_pin"],
+          "properties": {"plan": {"$ref": "#/$defs/path"}, "flow": {"type": "object"}, "source_pin": {"$ref": "#/$defs/hash"}}},
+        "previous_lock": {"$ref": "#/$defs/hash"},
+        "reviewed": {
+          "type": "object", "maxProperties": 2048, "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["proposal_sha256", "via"],
+            "properties": {"proposal_sha256": {"$ref": "#/$defs/hash"}, "via": {"enum": ["python", "mcp_form", "table_bridge"]}}
+          }
+        },
+        "public": {"type": "boolean"}, "date": {"type": "string", "format": "date"},
+        "nodes": {"type": "object", "maxProperties": 4096, "additionalProperties": {"type": "object"}},
+        "roots": {"type": "object", "maxProperties": 2048, "additionalProperties": {"type": "string"}},
+        "ledger_sha256": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "optionalPath": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/path"}]},
+    "workflow": {
+      "type": "object", "additionalProperties": false,
+      "required": ["workflow", "revision", "params", "trace", "table", "before", "bh_family", "taxon", "assembly", "public_table", "with_study", "rules"],
+      "properties": {
+        "workflow": {"enum": ["nf-core/rnaseq", "nf-core/differentialabundance", "nf-core/raredisease", "nf-core/sarek", "nf-core/scrnaseq"]},
+        "revision": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$"},
+        "params": {"$ref": "#/$defs/path"}, "table": {"$ref": "#/$defs/path"},
+        "before": {"$ref": "#/$defs/optionalPath"}, "trace": {"$ref": "#/$defs/optionalPath"},
+        "bh_family": {"$ref": "#/$defs/optionalPath"},
+        "taxon": {"enum": [null, "9606", "10090", "7955", "3702"]},
+        "assembly": {"enum": [null, "GRCh37", "GRCh38"]},
+        "public_table": {"type": "boolean"}, "with_study": {"type": "boolean"},
+        "rules": {
+          "type": "object", "required": ["format", "nodes", "claims"],
+          "properties": {"format": {"const": "biomount.claim.v3"}}
+        }
+      }
+    },
+    "row": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "column", "row", "cells", "row_sha256", "table_sha256", "size"],
+      "properties": {
+        "key": {"type": "string"}, "column": {"type": "string"}, "row": {"type": "string"},
+        "row_sha256": {"$ref": "#/$defs/hash"}, "table_sha256": {"$ref": "#/$defs/hash"},
+        "size": {"type": "integer", "minimum": 1}, "identity": {"type": "object"}, "bh": {"type": "object"},
+        "cells": {"type": "object", "minProperties": 1, "maxProperties": 128, "additionalProperties": {"type": ["number", "string", "null"]}}
+      }
+    }
+  }
+}

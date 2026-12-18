@@ -1,0 +1,62 @@
+{
+  "expected": {
+    "frequency-filter": "now_false"
+  },
+  "fields": [
+    "workflow.cell"
+  ],
+  "graph": {
+    "claims": [
+      {
+        "id": "frequency-filter",
+        "root": "rule"
+      }
+    ],
+    "format": "biomount.claim.v3",
+    "nodes": {
+      "AF": {
+        "column": "AF",
+        "field": "workflow.cell",
+        "key": "allele",
+        "op": "<",
+        "record": "workflow/selection.json",
+        "row_id": "@row",
+        "value": 0.001
+      },
+      "AN": {
+        "column": "AN",
+        "field": "workflow.cell",
+        "key": "allele",
+        "op": ">=",
+        "record": "workflow/selection.json",
+        "row_id": "@row",
+        "value": 10000
+      },
+      "filter": {
+        "column": "filter",
+        "field": "workflow.cell",
+        "key": "allele",
+        "op": "==",
+        "record": "workflow/selection.json",
+        "row_id": "@row",
+        "value": "PASS"
+      },
+      "rule": {
+        "all": [
+          "AF",
+          "AN",
+          "filter"
+        ]
+      }
+    }
+  },
+  "maintainers": [
+    "HERRY423"
+  ],
+  "name": "variant/frequency-filter",
+  "snapshots": [
+    "2c4581426b78d8ee2eeabd0acd105a3124443595b5a788e4d13f99bad84a6a97",
+    "c69cc692486c58a7a65d87e80c984ec559b6f857045670410b7a4faadad365f2"
+  ],
+  "version": "1.0.0"
+}

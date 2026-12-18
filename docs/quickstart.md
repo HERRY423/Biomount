@@ -14,23 +14,23 @@ Open `review.html`. Expect **3 matches and 4 uncovered fields**. Between ClinVar
 
 ### Using a released wheel
 
-Download the [0.3.0 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/biomount-0.3.0-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.3.0/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
+Download the [0.4.0 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.4.0/biomount-0.4.0-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.4.0/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
 
 ```sh
-python -m pip install --no-index --no-deps ./biomount-0.3.0-py3-none-any.whl
+python -m pip install --no-index --no-deps ./biomount-0.4.0-py3-none-any.whl
 bm watch --demo --text --out exercise
 bm report build exercise --out exercise.html
 ```
 
 Open `exercise.html` locally. Each run needs a fresh output path. The `exercise` folder contains `README.md`, `SUMMARY.txt`, `findings.tsv` and `audit.json`. This demo checks pinned public records without installing a feed. For local signature verification use the [signed practice file](demo/README.md).
 
-In 0.3.0, omit `--text` for JSON. Current sources show a summary in a terminal and write JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
+Biomount 0.4.0 shows a summary in a terminal and writes JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
 
 ## Test two conditions on the same record
 
 A review star can change without invalidating every claim about the record. Try the threshold from the [README](../README.md) alongside a second condition on the same field. The first fails while the second still holds.
 
-Run this Bash example from the current repository root. The example uses the standard library. Install the checkout with `python -m pip install .` in a separate virtual environment to get `bm`, or substitute `python -m biomount` for `bm` below. The released 0.3.0 CLI predates direct `.claim` evaluation.
+Run this Bash example from the current repository root. The example uses the standard library. Install the checkout with `python -m pip install .` in a separate virtual environment to get `bm`, or substitute `python -m biomount` for `bm` below.
 
 ```bash
 work=$(mktemp -d)
@@ -62,7 +62,7 @@ To share the same pair of public snapshots with an MCP client, [prepare one comp
 
 ## Check your own VCF or manuscript
 
-Use an independently trusted feed and keep study files in controlled storage. If your team has yet to install a feed, try the [four-source sample](#check-a-four-source-observatory-release) from a checkout. The 0.3.0 wheel does not include a hosted weekly feed.
+Use an independently trusted feed and keep study files in controlled storage. If your team has yet to install a feed, try the [four-source sample](#check-a-four-source-observatory-release) from a checkout. The 0.4.0 wheel does not include a hosted weekly feed.
 
 ### Install a local advisory
 
@@ -94,7 +94,7 @@ For your own data, [check a full Parquet release](observatory-sources.md#check-a
 bm watch paper.md --observatory release --trusted-root trusted_root.json --text
 ```
 
-The **current source checkout** also provides a local installer for a full, officially signed `observatory.zip`. This example needs Cosign 3, an independently trusted release ID and a Sigstore root. It reads an existing archive and makes no network requests. The default maximum age is 14 days. This command requires a compatible publisher archive and is unavailable in the 0.3.0 wheel.
+The **current source checkout** also provides a local installer for a full, officially signed `observatory.zip`. This example needs Cosign 3, an independently trusted release ID and a Sigstore root. It reads an existing archive and makes no network requests. The default maximum age is 14 days. This command requires a compatible publisher archive and is unavailable in the 0.4.0 wheel.
 
 ```sh
 bm --mode offline data feed sync incoming/observatory.zip \

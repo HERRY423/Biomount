@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs/maintenance.md"
 CODE = {".py", ".rs", ".R", ".pl", ".sh"}
 FROZEN = re.compile(r"^(?:sandbox|omics(?:_.*)?|spatial(?:_.*)?|rna(?:_.*)?|pathways|tenx|domain_evidence|fragility)\.(?:py|R)$")
-FROZEN_DIGEST = "6a5d846d901dd870ef8251acb7d68339d43868ce28b2b6f03e92396520acd28a"
+FROZEN_DIGEST = "b3d7547c46c885ba1e25deaccc0939ecce7764320b0a55b90d9b77635d310be5"
 FORMAT = re.compile(rb"\bbiomount\.[A-Za-z0-9_.-]+\.v[0-9]+\b")
 
 
@@ -46,7 +46,7 @@ def commands(data):
 
 
 def metrics(files):
-    runtime = [p for p in files if p.startswith(("biomount/", "rust/"))]
+    runtime = [p for p in files if p.startswith(("biomount/", "rust/", "biomount_reference_stats/"))]
     code = {p: (ROOT / p).read_bytes().replace(b"\r\n", b"\n") for p in files if Path(p).suffix in CODE}
     formats = {v for p in runtime if p in code for v in FORMAT.findall(code[p])}
     modules = [p for p in runtime if re.fullmatch(r"biomount/[^/]+\.py", p)]
@@ -73,9 +73,12 @@ def metrics(files):
         raise SystemExit("Keep README.md under 150 lines")
     lines = {p: len(data.splitlines()) for p, data in code.items()}
     return {"Repository files": len(files), "Runtime source lines": sum(lines.get(p, 0) for p in runtime),
+            "Core Python lines": sum(n for p, n in lines.items() if p.startswith("biomount/") and p.endswith(".py")),
+            "Optional statistics lines": sum(n for p, n in lines.items() if p.startswith("biomount_reference_stats/")),
             "All source lines": sum(lines.values()), "Top-level package modules": len(modules),
             "Runtime versioned identifiers": len(formats), "Long CLI commands": len(cmds),
             "Public bm routes": len(routes), "Claim operations": len(operations),
+            "mcpfs workspace files": sum(p.startswith("rust/mcpfs/") for p in files),
             "mcpfs patches": len(patches), "mcpfs patch lines": sum(len((ROOT / p).read_bytes().splitlines()) for p in patches)}
 
 
@@ -184,7 +187,7 @@ def compare(base, files):
     changed = set(git("diff", "--name-only", base, "--").decode().splitlines()) | (set(files) - original)
     parser = re.compile(
         r"(?:biomount|scripts)/(?:[^/]+/)*(?:(?:adapters|parsers|providers)/.+|\w*(?:adapter|parser|provider)\w*|"
-        r"watch_vcf|advisory_audit|capture|(?:workflow|nextflow|nfcore|snakemake)\w*|variants|reference|domain_evidence|omics\w*|"
+        r"unified|linked_study|observed_facts|evidence_session|session_review|watch_vcf|advisory_audit|capture|(?:workflow|nextflow|nfcore|snakemake)\w*|variants|reference|domain_evidence|omics\w*|"
         r"rna\w*|pathways|tenx|sites|spatial\w*|observatory(?:_sources|_inputs)?|columnar|clinvar_\w*|"
         r"vcv_\w*|mane|hgnc|gnomad|vep|assemblies|local_knowledge|sources|pubmed|indexes|callability|"
         r"arrays|catalog|inciteful_capture|literature|projections|updates|vep_worker)\.(?:py|R|pl)")

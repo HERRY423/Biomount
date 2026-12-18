@@ -1,0 +1,85 @@
+{
+  "name": "acmg/clingen-bayesian",
+  "version": "1.0.0",
+  "scope": "Research exercise only. Independent supplied likelihood ratios and illustrative prior. No ACMG classification.",
+  "profile": "linked",
+  "bh": false,
+  "claims": {
+    "odds-review": [
+      "posterior",
+      [
+        [
+          "evidence",
+          "@row",
+          "prediction_bf"
+        ],
+        [
+          "evidence",
+          "@row",
+          "curated_bf"
+        ]
+      ],
+      0.1,
+      0.6
+    ],
+    "source-review": [
+      "all",
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "clinvar"
+        ],
+        "checked"
+      ],
+      [
+        "==",
+        [
+          "evidence",
+          "@row",
+          "vep_mane"
+        ],
+        "matched"
+      ],
+      [
+        "between",
+        [
+          "evidence",
+          "@row",
+          "gnomad_faf95"
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    ]
+  },
+  "controls": [
+    {
+      "vep_mane": "matched",
+      "gnomad_faf95": 0.001,
+      "clinvar": "checked",
+      "prediction_bf": 2,
+      "curated_bf": 10
+    },
+    {
+      "vep_mane": "mismatch",
+      "gnomad_faf95": 0.001,
+      "clinvar": "checked",
+      "prediction_bf": 2,
+      "curated_bf": 0.2
+    }
+  ],
+  "expected": {
+    "odds-review": [
+      "supported",
+      "falsified"
+    ],
+    "source-review": [
+      "supported",
+      "falsified"
+    ]
+  }
+}
