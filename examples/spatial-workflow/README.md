@@ -9,7 +9,7 @@
 在仓库根目录安装 Biomount。Nextflow 与 Snakemake 可分别安装在执行节点，两者都通过 PATH 上的 `biomount` 读取证据。本例实测 Nextflow 25.10.4、Java 21 和 Snakemake 9.13.7。下面的 shell 命令使用 jq。
 
 ```bash
-python -m pip install .
+python -m pip install . ./biomount_reference_stats
 example=examples/spatial-workflow
 python "$example/prepare.py" --work /tmp/spatial-mask --case mask > /tmp/spatial-mask.json
 view=$(jq -r .workspace /tmp/spatial-mask.json)

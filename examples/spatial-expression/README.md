@@ -4,7 +4,7 @@
 
 ## 离线运行一对示例
 
-在已安装 Biomount 的仓库根目录使用 Bash。脚本在独立数据目录中构建两次冻结和一份工作区，当前活动发布为 `current`。数据和条码均为合成数据，基因符号仅用于演示。
+在仓库根目录运行 `python -m pip install . ./biomount_reference_stats` 安装核心包与配套统计引擎，再使用 Bash。脚本在独立数据目录中构建两次冻结和一份工作区，当前活动发布为 `current`。数据和条码均为合成数据，基因符号仅用于演示。
 
 ~~~bash
 example=examples/spatial-expression

@@ -14,7 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install .
+      - name: Install the core and the matching spatial reference engines
+        run: python -m pip install . ./biomount_reference_stats
       - if: matrix.engine == 'snakemake'
         run: python -m pip install snakemake==9.13.7
       - if: matrix.engine == 'nextflow'
