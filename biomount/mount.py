@@ -289,7 +289,8 @@ def run(argv, prefix):
         env.update(MCPFS_BACKING_SOCKET=str(opts.backing_socket), MCPFS_BACKING_EXPECT=opts.backing_expect)
     if opts.backing_add:
         env["MCPFS_BACKING_FILES"] = json.dumps(opts.backing_add, separators=(",", ":"))
-    core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve"]
+    # mcpfs projects individual named tools and resources into the mount.
+    core = [sys.executable, "-m", "biomount", *prefix, "--mode", mode, "serve", "--classic"]
     if opts.dynamic:
         env["MCPFS_DYNAMIC"] = "1"
         core.append("--dynamic")

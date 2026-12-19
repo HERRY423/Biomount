@@ -35,6 +35,7 @@ def test_lazy_no_preload_and_no_inherited_ambient_authority(tmp_path, monkeypatc
     for key in keys:
         monkeypatch.setenv(key, "other-mount")
     cmd, env = launch(tmp_path / "m")
+    assert cmd[-2:] == ["serve", "--classic"]
     assert not set(keys).intersection(env) and "--dynamic" not in cmd
     assert cmd[2:4] == ["--catalog-budget-mib", "256"]
     assert (env["MCPFS_REQUEST_IDLE_MS"], env["MCPFS_REQUEST_MAX_MS"]) == ("5000", "30000")
@@ -44,7 +45,7 @@ def test_lazy_no_preload_and_no_inherited_ambient_authority(tmp_path, monkeypatc
                       "--backing-socket", "/private/records", "--backing-expect", "a"*64,
                       "--ctl-sock", "/private/ctl", "--max-nodes", "2500")
     assert cmd[2:7] == ["--ctl-sock", "/private/ctl", "--max-nodes", "2500", "stdio://"]
-    assert "--catalog-budget-mib" not in cmd and cmd[-4:] == ["--mode", "offline", "serve", "--dynamic"]
+    assert "--catalog-budget-mib" not in cmd and cmd[-5:] == ["--mode", "offline", "serve", "--classic", "--dynamic"]
     assert env["MCPFS_BACKING_EXPECT"] == "a"*64 and env["MCPFS_BACKING_SOCKET"] == "/private/records"
     assert env["MCPFS_OBSERVE"] == env["MCPFS_DYNAMIC"] == "1" and "MCPFS_CTL_SOCK" not in env
     assert env["MCPFS_REQUEST_IDLE_MS"] == "4000" and "MCPFS_REQUEST_MAX_MS" not in env

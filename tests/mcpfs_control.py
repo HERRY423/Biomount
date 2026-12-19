@@ -99,7 +99,7 @@ def run(binary):
         endpoint = Path(work) / "ctl"
         listen = [binary, "serve", "--ctl-sock", endpoint]
         serve = [*listen, "--catalog-budget-mib", "64", "--max-nodes", "262144", "--initialize-first",
-                 "--", sys.executable, "-m", "biomount", "--mode", "offline", "serve"]
+                 "--", sys.executable, "-m", "biomount", "--mode", "offline", "serve", "--classic"]
         invoke = [binary, "invoke", "--ctl-sock", endpoint, TOOL]
 
         def cli(command, *, success=True, data=None, extra=None):
