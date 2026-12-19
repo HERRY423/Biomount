@@ -59,7 +59,7 @@ def schemas(view):
             tool["inputSchema"]["properties"]["prose"] = {"const": True}
             tool["outputSchema"]["properties"].update(
                 scope={"enum": ["machine_grounded_fields", "authenticated_spans"]}, hypotheses=INTEGER,
-                verified={"const": True}, grounded_entities=INTEGER, total_entities=INTEGER,
+                verified={"const": True}, narrative_verified={"const": False}, grounded_entities=INTEGER, total_entities=INTEGER,
                 grounding_coverage={"const": 1}, text_sha256=STRING)
     claim = record_schema(id=STRING, status={"enum": list(claims.STATUSES)}, unresolved_premises=INTEGER)
     tools.extend([

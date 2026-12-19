@@ -11,6 +11,10 @@ on:
         description: Independently reviewed release ID (64 lowercase hex digits)
         required: true
         type: string
+      radar_sha256:
+        description: Reviewed radar.json SHA-256 to include range assets. Leave blank for the historical format.
+        required: false
+        type: string
 
 permissions: {}
 concurrency:
@@ -48,6 +52,7 @@ jobs:
         env:
           ARTIFACT_ID: ${{ inputs.artifact_id }}
           RELEASE_ID: ${{ inputs.release_id }}
+          RADAR_SHA256: ${{ inputs.radar_sha256 }}
           GH_TOKEN: ${{ github.token }}
           DOCKER_CONFIG: ${{ runner.temp }}/oras-auth
           GIT_TERMINAL_PROMPT: '0'

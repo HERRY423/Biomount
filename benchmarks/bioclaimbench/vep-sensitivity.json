@@ -1,0 +1,13 @@
+{
+  "stage": "Exploratory second look after finding an rs-only ALT mismatch. Keep the first panel unchanged.",
+  "source_plan_sha256": "f0a90553ce8fe546809c9d27a68d41f8fe621038c05cc52a03651378edf6f7ad",
+  "date_utc": "2026-12-18",
+  "unit": "The same 20 PCSK9 and 60 stratified SNVs. Never replace a missing match.",
+  "method": "VEP region request with explicit ALT. Check assembly, strand, chromosome, REF, POS, ALT and submitted input. Use the same scoring projection as for rs lookup.",
+  "outcomes": [
+    "exact allele coverage",
+    "agreement on versioned MANE, consequence and REVEL for common site-ALT pairs",
+    "new exact matches with explicit ALT, separate from rs results",
+    "screen counts with original controls"
+  ]
+}

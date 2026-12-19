@@ -18,6 +18,7 @@ pub struct Graph {
     edges: usize,
     pending: Vec<usize>,
     visited: usize,
+    pub(crate) changed: Vec<usize>,
 }
 
 impl Graph {
@@ -32,6 +33,10 @@ impl Graph {
 
     /// Op 4 adds an observed leaf. 0..3 match bm_belnap.
     pub fn add(&mut self, op: u32, value: u32, inputs: Vec<usize>) -> u32 {
+        self.insert(op, value, inputs, false)
+    }
+
+    pub(crate) fn insert(&mut self, op: u32, value: u32, inputs: Vec<usize>, restore: bool) -> u32 {
         let index = self.nodes.len();
         if op > 4
             || value > 3
@@ -43,7 +48,7 @@ impl Graph {
         {
             return BAD;
         }
-        let state = if op == 4 {
+        let state = if op == 4 || restore {
             value
         } else {
             self.eval(op, &inputs)
@@ -63,9 +68,11 @@ impl Graph {
 
     fn propagate(&mut self, changes: &[(usize, u32)]) {
         let mut dirty = BTreeSet::new();
+        self.changed.clear();
         self.visited = changes.len();
         for &(i, value) in changes {
             if value != self.nodes[i].state {
+                self.changed.push(i);
                 self.nodes[i].state = value;
                 dirty.extend(self.nodes[i].users.iter().copied());
             }
@@ -76,12 +83,14 @@ impl Graph {
             let new = self.eval(node.op, &node.inputs);
             if new != node.state {
                 dirty.extend(node.users.iter().copied());
+                self.changed.push(i);
                 self.nodes[i].state = new;
             }
         }
     }
 
     pub fn update(&mut self, changes: &[(usize, u32)]) -> Option<usize> {
+        self.changed.clear();
         let mut ids = BTreeSet::new();
         if changes
             .iter()
@@ -254,20 +263,52 @@ pub extern "C" fn bm_stat(op: u32, parameter: f64) -> f64 {
                     z / (1. + z)
                 }
             }
-            4 => {
+            4 | 5 => {
+                // Operation 4 preserves exact historical BH checks. Operation 5
+                // carries the visible significant digits of the two columns.
+                let digits = if op == 5 { parameter as u32 } else { 0 };
+                let (dp, dq) = (digits / 100, digits % 100);
+                if op == 5
+                    && (digits as f64 != parameter
+                        || [dp, dq].iter().any(|n| *n != 0 && !(6..=15).contains(n)))
+                {
+                    return f64::NAN;
+                }
+                let radius = |v: f64, d: u32| {
+                    if v <= 0. || d == 0 {
+                        0.
+                    } else {
+                        0.5 * 10f64.powi(v.log10().floor() as i32 - d as i32 + 1)
+                    }
+                };
                 let mut family = data.clone();
                 family.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)));
-                let mut q = 1.0f64;
+                let (mut low, mut high) = (1.0f64, 1.0f64);
                 for (i, &(p, measured)) in family.iter().enumerate() {
                     if !(0.0..=1.0).contains(&p) || !(p..=1.0).contains(&measured) {
                         return f64::NAN;
                     }
-                    q = q.min(p * family.len() as f64 / (family.len() - i) as f64);
-                    if (q - measured).abs() > 1e-12 * q.max(measured) {
+                    let scale = |v: f64| v * family.len() as f64 / (family.len() - i) as f64;
+                    low = low.min(scale(p - radius(p, dp)));
+                    high = high.min(scale(p + radius(p, dp)));
+                    let slack = 1e-12 * high.max(measured) + radius(measured, dq);
+                    let mismatch = if op == 4 {
+                        (high - measured).abs() > slack
+                    } else {
+                        measured < low - slack || measured > high + slack
+                    };
+                    if mismatch {
                         return 0.;
                     }
                 }
                 1.
+            }
+            6 if data.iter().all(|&(v, _)| v > 0.) => {
+                if data.iter().any(|&(v, _)| v >= 10.) && data.iter().any(|&(v, _)| v <= 0.1) {
+                    1.
+                } else {
+                    0.
+                }
             }
             _ => f64::NAN,
         }
@@ -277,6 +318,20 @@ pub extern "C" fn bm_stat(op: u32, parameter: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quantitative_rounding_and_conflicts() {
+        bm_data_reset();
+        bm_push(0.01234567, 0.02469135);
+        bm_push(0.1234567, 0.1234567);
+        assert_eq!(bm_stat(4, 0.), 0.);
+        assert_eq!(bm_stat(5, 707.), 1.);
+        assert!(bm_stat(5, 207.).is_nan());
+        bm_data_reset();
+        bm_push(10., 0.);
+        assert_eq!(bm_stat(6, 0.), 0.);
+        bm_push(0.1, 0.);
+        assert_eq!(bm_stat(6, 0.), 1.);
+    }
     #[test]
     fn shared_proof_and_atomic_patch() {
         let mut g = Graph::default();

@@ -3,9 +3,12 @@
 import argparse
 from collections import defaultdict
 from contextlib import ExitStack, closing, contextmanager
+import csv
 from datetime import date
 from functools import partial
+import gzip
 import hashlib
+import io
 from itertools import zip_longest
 import json
 from pathlib import Path
@@ -33,6 +36,35 @@ MAX_MANIFEST = 4 * 1024**2
 
 def _compact(fields):
     return json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _temporary_removals(path, expected):
+    """Project one exact reason code from the same Watch file as the notice records."""
+    _regular(path)
+    stamp = local._stamp(path)
+    _check(local._hash(path) == "sha256:" + expected, "wrong source for removal reasons")
+    result = set()
+    with path.open("rb") as raw:
+        stream = gzip.GzipFile(fileobj=raw) if raw.peek(2)[:2] == b"\x1f\x8b" else raw
+        with io.TextIOWrapper(stream, encoding="utf-8-sig", newline="") as text:
+            rows = csv.reader(text, strict=True)
+            header = [v.strip() for v in next(rows, [])]
+            if header:
+                header[0] = header[0].removeprefix("#")
+            if "Reason" not in header:
+                _check(local._stamp(path) == stamp, "Watch source changed during reason check")
+                return None
+            _check(header.count("Reason") == header.count("Record ID") == 1, "invalid Watch columns")
+            ident, reason = header.index("Record ID"), header.index("Reason")
+            for row in rows:
+                _check(len(row) > max(ident, reason), "truncated Watch row")
+                if "Temporary Removal" in {token.strip() for token in row[reason].split(";")}:
+                    key = row[ident].strip()
+                    _check(observatory_sources.NUMBER.fullmatch(key) and key not in result,
+                           "ambiguous temporary removal")
+                    result.add(key)
+    _check(local._stamp(path) == stamp, "Watch source changed during reason check")
+    return sorted(result)
 
 
 def _check(condition, message):
@@ -112,12 +144,16 @@ def _diff_rows(left, right, source, counts, current_events=True):
 
 @contextmanager
 def _comparison(source, baseline, current, scope, *, current_events=True, reference_windows=False,
-                legacy_clinvar=False):
+                legacy_clinvar=False, removal_context=True):
     with _index() as db:
         info = {"baseline": _load(db, "baseline", source, baseline, scope, legacy_clinvar=legacy_clinvar),
                 "current": _load(db, "current", source, current, scope, legacy_clinvar=legacy_clinvar),
                 "counts": dict.fromkeys(KINDS, 0)}
         rows = _changes(db, source, info["counts"], current_events)
+        if source == "retractions" and current_events and removal_context:
+            keys = _temporary_removals(current / INPUTS[source], info["current"]["sha256"])
+            if keys is not None:
+                info["temporary_removals"] = keys
         if source == "clinvar" and reference_windows:
             info["reference_windows"] = True
             rows = observatory_sources.with_reference_windows(rows)
@@ -219,6 +255,12 @@ def _manifest(root, expect, require_full):
             expected.add("allele_projection")
         if source == "retractions" and info.get("current_events") is True:
             expected.add("current_events")
+            if "temporary_removals" in info:
+                expected.add("temporary_removals")
+                keys = info["temporary_removals"]
+                _check(isinstance(keys, list)
+                       and all(isinstance(k, str) and observatory_sources.NUMBER.fullmatch(k) for k in keys)
+                       and keys == sorted(set(keys)), "invalid temporary removal identifiers")
         if "allele_projection" in expected and info.get("reference_windows") is True:
             expected.add("reference_windows")
         _keys(info, expected)
@@ -312,6 +354,7 @@ def _window_evidence(scope):
 
 
 def _verified_rows(root, source, info, *, decode=False, observe=None):
+    unverified = set(info.get("temporary_removals", ()))
     previous = ""
     counts = dict.fromkeys(KINDS, 0)
     for obj in info["objects"]:
@@ -321,6 +364,8 @@ def _verified_rows(root, source, info, *, decode=False, observe=None):
                    (a != b or (info.get("current_events") and a is not None)), "invalid or unordered observation")
             previous = key
             kind = "current_only" if a is None else "baseline_only" if b is None else "changed"
+            if b is not None:
+                unverified.discard(key)
             if a == b:
                 kind = "unchanged"
             _check(kind == row["change"], "wrong change type")
@@ -341,6 +386,7 @@ def _verified_rows(root, source, info, *, decode=False, observe=None):
                         row[side] = fields
             counts[kind] += 1
             yield row
+    _check(not unverified, "temporary removal missing from the current Watch snapshot")
     if not info.get("current_events"):
         counts["unchanged"] = info["counts"]["unchanged"]
     _check(counts == info["counts"], "delta counts do not match Parquet")
@@ -608,8 +654,10 @@ def verify(root, *, expect=None, require_full=False, sigstore_bundle=None, trust
                 with _comparison(source, baseline, current, manifest["scope"],
                                  legacy_clinvar=source == "clinvar" and not info.get("allele_projection"),
                                  current_events=info.get("current_events", False),
+                                 removal_context="temporary_removals" in info,
                                  reference_windows=info.get("reference_windows", False)) as (replay, expected):
-                    _check(all(a == b for a, b in zip_longest(rows, expected)) and
+                    _check(replay.get("temporary_removals") == info.get("temporary_removals") and
+                           all(a == b for a, b in zip_longest(rows, expected)) and
                            all(replay[k] == info[k] for k in replay), f"{source} differs from input replay")
             else:
                 for _ in rows:

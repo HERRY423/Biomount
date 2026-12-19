@@ -257,6 +257,8 @@ def handle(method: str, params: dict, client_version: list, *, snapshot=None, pr
 
 
 def _handle(method, params, client_version, snapshot, project, subscriptions, dynamic):
+    if getattr(snapshot, "code_mode", False):
+        return snapshot.handle_bus(method, params, client_version, subscriptions=subscriptions)
     if hasattr(snapshot, "handle_bus"):
         return snapshot.handle_bus(method, params, client_version)
     compiler = getattr(snapshot, "report_compiler", None)
@@ -494,9 +496,10 @@ def serve_stdio(*, snapshot=None, project=None, live=False, dynamic=False, full_
     if snapshot and live:
         raise ValueError("--live cannot follow updates on a snapshot or workspace")
     sources = nullcontext()
-    if not snapshot:
+    data_lookup = not snapshot or getattr(snapshot, "lookup", False)
+    if data_lookup:
         sources = catalog.pin(follow_updates=True) if live else pin_sources(("GRCh37", "GRCh38"))
-    feeds = nullcontext() if snapshot or project or live or dynamic else advisory_store.pin()
+    feeds = nullcontext() if not data_lookup or project or live or dynamic else advisory_store.pin()
     with policy.mount(project=project), sources, feeds:
         _serve(snapshot, project, dynamic, full_catalog=full_catalog)
 
@@ -506,12 +509,18 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
     from .mcp_tasks import CAPABILITIES, Tasks
     from .local import vep
     startup = None
-    if not snapshot and not dynamic and (project is None or project.variants):
+    code = getattr(snapshot, "code_mode", False)
+    if code:
+        from .predicate_core import _decode as parse_request
+    else:
+        parse_request = json.loads
+    data_lookup = not snapshot or code and snapshot.lookup
+    if data_lookup and not dynamic and (project is None or project.variants):
         assemblies = (project.assembly,) if project else ("GRCh37", "GRCh38")
         startup = threading.Thread(target=copy_context().run, args=(vep.prewarm, assemblies),
                                    name="biomount-vep-prewarm", daemon=True)
         startup.start()
-    if CONFIG.restricted and not snapshot and not dynamic:
+    if CONFIG.restricted and data_lookup and not dynamic:
         from .local_knowledge import prepare
         prepare()
     for stream in (sys.stdin, sys.stdout):
@@ -543,6 +552,8 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
         session_tools = session_proposals.schemas()
     session_names = {t["name"] for t in session_tools}
     reviews = ReviewForms(send)
+    if code:
+        snapshot.reviews = reviews
     tasks = Tasks(send, output_lock=out_lock)
     subscriptions = Subscriptions(project, send)
     progress = _Progress(send, output_lock=out_lock)
@@ -560,7 +571,7 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
                     pending.pop(req["id"], None)
 
     def task_session():
-        return client_version[0] == "2025-11-25" and not snapshot
+        return client_version[0] == "2025-11-25" and (not snapshot or code)
 
     def respond(req, flag):
         reply = {"jsonrpc": "2.0", "id": req["id"]}
@@ -578,14 +589,15 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
             supports_tasks = task_session()
             if supports_tasks and method == "tools/call" and "task" in params:
                 args = params.get("arguments", {})
-                if not isinstance(name, str) or name not in GENERAL_TOOLS:
+                if not isinstance(name, str) or name not in (("epistemic_exec",) if code else GENERAL_TOOLS):
                     raise RpcError(-32601, "task execution unavailable for this tool")
                 if not isinstance(args, dict):
                     raise RpcError(-32602, "expected an argument object")
                 # The task manager supplies a separate cancellation flag at expiry.
                 # Do not apply the tiny synchronous mount deadline to task work.
                 with out_lock:
-                    reply["result"] = tasks.create(params, lambda: call_tool(name, args, None, project))
+                    reply["result"] = tasks.create(params, lambda: (
+                        snapshot.call(name, args, asynchronous=True) if code else call_tool(name, args, None, project)))
                     send(reply)
                 return
             if method == "tools/call" and isinstance(name, str) and name in session_names:
@@ -607,8 +619,10 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
                         if session_tools:
                             result["instructions"] += (" Use the evidence handle in tool metadata with session_fields. "
                                 "propose_claim requires client confirmation to register a private local claim.")
-                        if session_tools or getattr(snapshot, "report_compiler", None):
+                        if session_tools or getattr(snapshot, "report_compiler", None) or code and snapshot.interactive:
                             reviews.negotiate(client_version[0], params.get("capabilities"))
+                    elif method == "tools/list" and code and supports_tasks:
+                        result["tools"][1]["execution"] = {"taskSupport": "optional"}
                     elif method == "tools/list" and not snapshot:
                         if focused:
                             result = {"tools": [t for t in result["tools"] if t["name"] in enabled]}
@@ -691,8 +705,10 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
             if not line:
                 continue
             try:
-                req = json.loads(line)
-            except json.JSONDecodeError:
+                if code and len(line) > 1 << 20:
+                    raise ValueError("oversized request")
+                req = parse_request(line)
+            except (ValueError, RecursionError):
                 send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
                 continue
             if isinstance(req, list):  # batches are not used by mcpfs; answer each element
@@ -709,5 +725,5 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
         progress.close()
         if startup:
             startup.join()
-        if not snapshot:
+        if data_lookup:
             vep.stop_workers()

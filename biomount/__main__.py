@@ -6,10 +6,8 @@ import argparse
 import json
 import math
 import os
-import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 
 def _parse_tool_args(argv: list[str], schema: dict) -> dict:
@@ -79,10 +77,29 @@ def main(argv: list[str] | None = None) -> int:
     if mode:
         prefix.extend(("--mode", mode))
     try:
+        if cmd == "watch" and argv[:1] == ["--scan"]:
+            from . import radar
+            with policy.mount(mode, None, legacy):
+                return radar.command(argv[1:])
+        if cmd in ("serve", "stdio"):
+            explicit = any(v.partition("=")[0] in ("--code", "--profile") for v in argv)
+            classic = "--classic" in argv
+            if classic and explicit:
+                raise ValueError("choose --classic or --code")
+            if classic:
+                argv.remove("--classic")
+            bound = os.environ.get("BIOMOUNT_PROJECT") or os.environ.get("BIOMOUNT_SNAPSHOT")
+            if explicit or not (argv or classic or bound):
+                from . import code_host
+                with policy.mount(mode, None, legacy):
+                    return code_host.command(argv)
         if (cmd in brief_cli.LOCAL or brief_cli.is_locked(cmd, argv)
                 or (cmd, argv[:1]) in (("serve", ["--daemon"]), ("verify", ["--grounded"]))):
-            from . import study
             with policy.mount(mode, None, legacy), policy.mount("offline"):
+                if cmd == "watch" and argv[:1] == ["--triage"]:
+                    from . import triage
+                    return triage.command(argv[1:])
+                from . import study
                 if brief_cli.is_locked(cmd, argv):
                     return study.locked(cmd, argv)
                 return study.dispatch(cmd, argv)
@@ -125,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
 def _main(cmd, argv, selected_project, prefix):
     from . import policy
     if cmd in ("report", "domain", "omics"):
+        if cmd == "report" and argv[:1] == ["compile"]:
+            from .living_report import command
+            with policy.mount("offline"):
+                return command(argv[1:])
         if cmd == "report" and argv[:1] == ["verify"]:
             from .report import command
             return command(argv[1:])
@@ -189,6 +210,7 @@ def _main(cmd, argv, selected_project, prefix):
         limit.add_argument("--wait", type=float)
         wait, argv = limit.parse_known_args(argv)
         if wait.wait is not None:
+            import subprocess
             if not math.isfinite(wait.wait) or wait.wait <= 0:
                 limit.error("--wait must be a finite, positive number of seconds")
             # A Python interpreter joins its HTTP workers on exit. Supervise the CLI
@@ -298,6 +320,9 @@ def _main(cmd, argv, selected_project, prefix):
                  "serve": "Use bm serve --daemon DIR to start a private local session."}
         parser = argparse.ArgumentParser(prog=f"biomount {cmd}", epilog=extra.get(cmd))
         if cmd in ("serve", "stdio"):
+            parser.add_argument("--code", action="store_true", help="two-tool default, use --code --help for sources")
+            parser.add_argument("--profile", help="combine Code Mode sources in a host-owned JSON file")
+            parser.add_argument("--classic", action="store_true", help="use the previous catalog and wire format")
             parser.add_argument("--full-catalog", action="store_true",
                                 help="include local study, spatial and literature network tools on stdio")
             parser.add_argument("--http-config", metavar="FILE",
@@ -514,6 +539,7 @@ def _main(cmd, argv, selected_project, prefix):
             return kind, key, status, time.monotonic() - t, int(status != "ok")
 
         code = 0
+        from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=4) as pool:
             from contextvars import copy_context
             jobs = [pool.submit(copy_context().run, one, group) for group in work]

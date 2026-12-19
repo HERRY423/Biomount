@@ -201,7 +201,7 @@ def test_sdk_task_returns_the_same_evidence_as_a_sync_lookup(tmp_path):
 
     async def run():
         program = mcp.StdioServerParameters(
-            command=sys.executable, args=["-m", "biomount", "--mode", "offline", "serve"],
+            command=sys.executable, args=["-m", "biomount", "--mode", "offline", "serve", "--classic"],
             env={"BIOMOUNT_DATA_DIR": str(tmp_path / "data"), "BIOMOUNT_CACHE_DIR": str(tmp_path / "cache")})
         async with stdio_client(program) as (reader, writer):
             async with mcp.ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=15)) as client:
@@ -219,4 +219,90 @@ def test_sdk_task_returns_the_same_evidence_as_a_sync_lookup(tmp_path):
                 assert result.structuredContent["entrez_id"] == first.structuredContent["entrez_id"] == 3043
                 assert (await tasks.get_task(key)).status == "completed"
                 assert [t.taskId for t in (await tasks.list_tasks()).tasks] == [key]
+    asyncio.run(run())
+
+
+def test_code_http_oauth_has_only_public_read_operations(endpoint, tmp_path):
+    from biomount import code_channel, session, open_session
+    classic, headers = endpoint
+    path = tmp_path / "data.tsv"
+    path.write_text("id\tx\nK\t2\n")
+    with session("paper", root=tmp_path / "paper", public=True) as s:
+        table = s.bind_table(path, key="id")
+        s.claim("positive", table["K"].x > 0)
+    view = open_session(s.lock, expect_lock=s.receipt["sha256"])
+    for opts in (dict(lookup=True), dict(daemon=tmp_path)):
+        with pytest.raises(ValueError):
+            mcp_http.Endpoint(code_channel.CodeChannel(review=view, **opts), classic.resource)
+    app = mcp_http.Endpoint(code_channel.CodeChannel(review=view, workspace=classic.view), classic.resource)
+
+    async def run():
+        url = app.resource.resource
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as http:
+            ping = dict(jsonrpc="2.0", id=1, method="tools/list")
+            assert (await http.post(url, headers={"Accept": "application/json, text/event-stream"}, json=ping)).status_code == 401
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), headers=headers) as http:
+            async with transport.streamable_http_client(url, http_client=http) as streams:
+                async with mcp.ClientSession(*streams[:2], read_timeout_seconds=timedelta(seconds=20)) as client:
+                    await client.initialize()
+                    tools = (await client.list_tools()).tools
+                    assert [t.name for t in tools] == ["schema_search", "epistemic_exec"]
+                    assert all(t.annotations.readOnlyHint and not t.annotations.openWorldHint for t in tools)
+                    reply = await client.call_tool("epistemic_exec", {"script": [
+                        dict(op="batch", table="@e1", rule=[">", "x", 0]),
+                        dict(op="workspace", name="list_claims"),
+                        dict(op="report", template="Figure 1 @status:positive")]})
+                    a, b, c = reply.structuredContent["results"]
+                    assert a["current"]["supported"] == 1 and b["claims"] and c["markdown"] == "Figure 1 supported"
+                    for step in (dict(op="workspace", name="draft_claim", arguments={"id": KEY, "premise": 1}),
+                                 dict(op="lookup", name="gene_lookup"), dict(op="propose"),
+                                 dict(op="daemon", uri="file://no"), dict(op="receive")):
+                        assert (await client.call_tool("epistemic_exec", {"script": [step]})).isError
+    asyncio.run(run())
+
+
+def test_signed_delivery_and_oauth_reads_share_a_replica_not_credentials(endpoint, tmp_path):
+    pytest.importorskip("rfc8785")
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from biomount import a2a_facts as wire, code_channel, fact_bus, fact_signer, fact_transport
+    from examples.discovery.facts import AS_OF, PACK, SCOPE, make_editions
+
+    classic, oauth = endpoint
+    sender, host = "https://issuer.example/a2a", "https://bio.example.org"
+    private, recipient = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    signer = fact_signer(sender, private)
+    card = fact_signer(host + "/a2a", recipient).card
+    bus = fact_bus({sender: private.public_key()}, packs=[PACK], scope=SCOPE, as_of=AS_OF, require_bh=True)
+    a2a = fact_transport.Endpoint(bus, card, recipient.public_key())
+    channel = code_channel.CodeChannel(receiver=bus, a2a=a2a)
+    app = mcp_http.Endpoint(channel, classic.resource)
+    assert "receive" not in channel.operations
+    yes, no = [signer.issue(v, "signal", entity="HGNC:6407", scope=SCOPE, pack=PACK)
+               for v in make_editions(tmp_path)]
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=host) as http:
+            assert (await http.get(fact_transport.DISCOVERY)).json() == card
+            async def submit(part):
+                params = signer.delivery(card, recipient.public_key(), [part])
+                req = dict(jsonrpc="2.0", method="SendMessage", id=42, params=params)
+                response = await http.post("/a2a", json=req)
+                return response.json()["result"]["message"]["parts"][0]["data"]
+            async def invoke(step, credentials):
+                params = dict(name="epistemic_exec", arguments={"script": [step]})
+                req = dict(jsonrpc="2.0", method="tools/call", id=1, params=params)
+                return await http.post("/mcp", headers={**credentials, "Accept": "application/json, text/event-stream"},
+                                       json=req)
+            unsigned = dict(jsonrpc="2.0", method="SendMessage", id=42, params={"message": wire.message(yes)})
+            assert "error" in (await http.post("/a2a", headers=oauth, json=unsigned)).json()
+            assert not bus.inventory()
+            first = await submit(yes)
+            check = dict(op="decision", proposition=first["results"][0]["group"]["proposition"])
+            assert (await invoke(check, {})).status_code == 401
+            assert (await invoke(check, oauth)).json()["result"]["structuredContent"]["results"][0]["authorized"]
+            refused = await invoke(dict(op="receive", card=signer.card, message=wire.message(no)), oauth)
+            assert refused.json()["result"]["isError"] and len(bus.inventory()) == 1
+            assert not (await submit(no))["authorized"]
+            final = (await invoke(check, oauth)).json()["result"]["structuredContent"]["results"][0]
+            assert final["status"] == "conflicted" and not final["authorized"] and final["facts"] == 2
     asyncio.run(run())

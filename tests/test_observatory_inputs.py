@@ -127,9 +127,12 @@ def test_ephemeral_runner_matches_raw_replay_and_rejects_corrupt_checkpoint(tmp_
     pytest.importorskip("pyarrow")
     inputs(tmp_path)
     for side in ("baseline", "current"):
-        with (tmp_path / side / "retractions.csv").open("a", encoding="utf-8") as out:
+        path = tmp_path / side / "retractions.csv"
+        header, fixed, changed = path.read_text(encoding="utf-8").splitlines()
+        with path.open("w", encoding="utf-8") as out:
+            out.write(f"{header},Reason\n{fixed},\n{changed},Other; Temporary Removal;\n")
             for k in range(1100, 1105):
-                out.write(f"{k},10.0000/demo{k},,Correction,2025-01-01\n")
+                out.write(f"{k},10.0000/demo{k},,Correction,2025-01-01,Temporary Removal Proposed\n")
     monkeypatch.setattr(observatory, "FLOORS", dict.fromkeys(task.FILES, 1))
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
@@ -155,6 +158,11 @@ def test_ephemeral_runner_matches_raw_replay_and_rejects_corrupt_checkpoint(tmp_
     assert task.capture(second, "20-1", date(2026, 12, 19)) == "10-2"
     candidate = second / "candidate"
     release = task.prepare(second, "20-1", candidate)
+    manifest = json.loads((candidate / "manifest.json").read_bytes())
+    assert manifest["sources"]["retractions"]["temporary_removals"] == ["1002"]
+    for name, key in (("10-2", "1001"), ("checkpoint", "1002")):
+        meta = json.loads((second / name / "capture.json").read_bytes())
+        assert meta["sources"]["retractions"]["temporary_removals"] == [key]
     result = observatory.verify(candidate, require_full=True, expect=release["release_id"],
                                 baseline=first / "10-2", current=second / "20-1")
     assert result["replayed"]
@@ -249,6 +257,74 @@ def _bootstrap(first, second, monkeypatch, folder):
         assert set(z.namelist()) == task.CHECKPOINT
     task._unpack(second, archive, "1-1", "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest())
     mock_hosts(monkeypatch, folder / "current")
+
+
+def test_recreate_both_pinned_checkpoints_without_promoting(tmp_path, monkeypatch):
+    from scripts import replay_checkpoint as archive
+
+    pytest.importorskip("pyarrow")
+    first, second = _weekly_pair(tmp_path, monkeypatch)
+    _bootstrap(first, second, monkeypatch, tmp_path)
+    folder = second / "candidate"
+    release = task.weekly(second, "2-1", date(2026, 12, 19), folder)["release_id"]
+    old, new = second / "1-1", second / "checkpoint"
+    original = (second / "active.json").read_bytes()
+    pair = tmp_path / "recovery.json"
+    pin = archive.record(folder, old, new, pair, expect=release)["receipt_sha256"]
+    assert pin == hashlib.sha256(pair.read_bytes()).hexdigest()
+    a, b = tmp_path / "restored-1", tmp_path / "restored-2"
+    with pytest.raises(ValueError, match="unexpected replay receipt"):
+        archive.recover(folder, new, pair, a, to="baseline", expect="0" * 64)
+    with pytest.raises(ValueError, match="retained capture"):
+        archive.recover(folder, old, pair, a, to="baseline", expect=pin)
+    assert not a.exists()
+    archive.recover(folder, new, pair, a, to="baseline", expect=pin)
+    archive.recover(folder, a, pair, b, to="current", expect=pin)
+    with pytest.raises(ValueError, match="output must be new"):
+        archive.recover(folder, b, pair, a, to="baseline", expect=pin)
+    for restored, reference in ((a, old), (b, new)):
+        assert {f.name for f in restored.iterdir()} == task.CHECKPOINT
+        for name in task.CHECKPOINT:
+            assert (restored / name).read_bytes() == (reference / name).read_bytes()
+
+    # Corrupt the final source so earlier staged files must also disappear.
+    broken = tmp_path / "incomplete"
+    with (b / "retractions.tsv.gz").open("ab") as f:
+        f.write(b"invalid")
+    with pytest.raises(ValueError, match="corrupt weekly"):
+        archive.recover(folder, b, pair, broken, to="baseline", expect=pin)
+    assert not broken.exists() and (second / "active.json").read_bytes() == original
+    wrong = json.loads(pair.read_bytes())
+    target = json.loads(wrong["baseline"])
+    target["sources"]["retractions"]["compressed_sha256"] = "sha256:" + "0" * 64
+    wrong["baseline"] = json.dumps(target)
+    raw = json.dumps(wrong).encode()
+    bad = tmp_path / "other.json"
+    bad.write_bytes(raw)
+    with pytest.raises(ValueError, match="restored bytes differ"):
+        archive.recover(folder, new, bad, broken, to="baseline", expect=hashlib.sha256(raw).hexdigest())
+    assert not broken.exists() and (second / "active.json").read_bytes() == original
+
+
+def test_stream_delta_checks_absence_and_exact_prior_rows():
+    from scripts.replay_checkpoint import _merge
+
+    def merge(start, left, right, to="current"):
+        change = dict(key="b", before=left, after=right)
+        return list(_merge(iter(start), iter([change]), to))
+
+    original = [("a", "1"), ("c", "3")]
+    expanded = [("a", "1"), ("b", "2"), ("c", "3")]
+    assert merge(original, None, "2") == expanded
+    assert merge(expanded, None, "2", "baseline") == original
+    assert merge(expanded, "2", None) == original
+    assert merge(original, "2", None, "baseline") == expanded
+    assert merge(expanded, "2", "4")[1] == ("b", "4")
+    for start, left in ((original, "2"), (expanded, None), (expanded, "1")):
+        with pytest.raises(ValueError, match="source mismatch"):
+            merge(start, left, "4")
+    with pytest.raises(ValueError, match="missing final notice"):
+        list(_merge(iter(original), iter([]), "current", complete=True))
 
 
 def test_ephemeral_weekly_keeps_public_receipts_and_flags_gaps(tmp_path, monkeypatch, upstream):

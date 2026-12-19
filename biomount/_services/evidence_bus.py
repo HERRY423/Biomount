@@ -196,7 +196,109 @@ def receive(review, incoming, *, require_claim=None, expect_statement=None, **op
     return Inbox([(review, name)], statements=pins, **policy).accept(incoming)
 
 
-class Channel:
+def _triage_tool():
+    obj = {"type": "object"}
+    sections = ["skip_settled", "skip_inert", "conflicts", "review", "defer", "proceed"]
+    cursor = {**views.record_schema(section={"enum": sections}, offset={"type": "integer", "minimum": 0},
+                                   check={"type": "string", "pattern": "^[0-9a-f]{64}$"}),
+              "additionalProperties": False}
+    return views.workspace_tool("evidence_triage", "Prioritize checks without running them. Pass a next_pages "
+        "entry as cursor with unchanged arguments to continue that section under the same budget.",
+        {"limit": {"type": "integer", "minimum": 0, "maximum": 10},
+         "budget": {"type": "number", "minimum": 0}, "policy": obj, "cursor": cursor},
+        views.record_schema(optional=("page",), counts=obj, lock_sha256=views.STRING, policy_sha256=views.STRING,
+                            selected_cost={"type": "number"}, cost_unit=views.STRING,
+                            page=cursor, next_pages=views.array_of(cursor), truncated=views.array_of({"enum": sections}),
+                            advisory_only={"const": True}, **{k: views.array_of(obj) for k in sections}))
+
+
+def _triage_args(args):
+    if (args.keys() - {"policy", "limit", "budget", "cursor"} or not isinstance(args.get("policy", {}), dict)
+            or not isinstance(args.get("cursor", {}), dict)
+            or "limit" in args and (type(args["limit"]) is not int or not 0 <= args["limit"] <= 10)
+            or "budget" in args and args["budget"] is None):
+        raise ValueError("invalid preflight parameters")
+    return dict(args, preview=10)
+
+
+class _Tools:
+    instructions = "Pass only a verified envelope to the next agent. Treat every refusal as a block."
+
+    def handle_bus(self, method, params, versions):
+        from .server import RpcError, SUPPORTED
+        from . import __version__
+        if method == "initialize":
+            requested = params.get("protocolVersion")
+            versions[0] = requested if requested in SUPPORTED else SUPPORTED[0]
+            return {"protocolVersion": versions[0], "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "biomount", "version": __version__},
+                    "instructions": self.instructions}
+        if method == "ping":
+            return {}
+        if method == "tools/list" and params.get("cursor") is None:
+            return {"tools": self.tools}
+        name = params.get("name")
+        if method != "tools/call" or not isinstance(name, str) or name not in {t["name"] for t in self.tools}:
+            raise RpcError(-32601, "unsupported handoff operation")
+        try:
+            args = params.get("arguments", {})
+            if not isinstance(args, dict):
+                raise ValueError
+            result = self._call(name, args)
+            encoded = json.dumps(result, allow_nan=False)
+            if len(encoded) > 65536:
+                raise ValueError
+            if name == "evidence_triage":
+                encoded = json.dumps(result["counts"])
+            elif name == "evidence_query":
+                encoded = json.dumps({k: result[k] for k in ("state", "decision", "level")})
+            return {"content": [{"type": "text", "text": encoded}], "structuredContent": result,
+                    "isError": result.get("accepted", result.get("verified", True)) is False}
+        except (ValueError, KeyError, TypeError, OSError, Refusal, OverflowError, RecursionError):
+            return {"isError": True, "content": [{"type": "text", "text": "Evidence unavailable or invalid request."}]}
+
+
+class PlanningChannel(_Tools):
+    """A fixed offline edition, with a read-only SQLite connection per MCP worker."""
+
+    prefix = "biomount frozen evidence"
+    instructions = ("This is a frozen public edition. Use the pinned snapshot for planning only. "
+                    "A miss, a conflict or a truncated section needs review. No action runs here.")
+
+    def __init__(self, path, snapshot, lock, *, native=None):
+        from threading import local
+        from .epistemic_cache import EvidenceCache
+        self.path, self.snapshot, self.lock, self.native = path, snapshot, lock, native
+        self.workers = local()
+        if not lock:
+            raise ValueError("provide an independent lock digest")
+        with EvidenceCache(path, readonly=True, native=native) as cache:
+            cache.open(snapshot, expect_lock=lock)
+        obj = {"type": "object"}
+        self.tools = [
+            views.workspace_tool("evidence_query", "Look up a predicate in the pinned edition. "
+                                 "Use [operator, [handle, row, field], literal] or combine with all, any, not, merge.",
+                                 {"expression": {"type": "array", "minItems": 2}},
+                                 views.record_schema(level={"enum": ["L1", "L2", "miss"]}, state=views.NULLABLE_STRING,
+                                     decision={"enum": ["skip", "review", "defer"]}, proofs=views.array_of(obj),
+                                     misses=views.array_of({"type": "array"}), snapshot_sha256=views.STRING,
+                                     lock_sha256=views.STRING, advisory_only={"const": True}), required=["expression"]),
+            _triage_tool(),
+        ]
+
+    def _call(self, name, args):
+        from .epistemic_cache import EvidenceCache
+        if not hasattr(self.workers, "cache"):
+            self.workers.cache = EvidenceCache(self.path, readonly=True, native=self.native)
+        cache = self.workers.cache
+        if name == "evidence_query" and set(args) == {"expression"}:
+            return cache.query(self.snapshot, args["expression"], expect_lock=self.lock)
+        if name == "evidence_triage":
+            return cache.triage(self.snapshot, expect_lock=self.lock, **_triage_args(args))
+        raise ValueError("expected a query or a triage request")
+
+
+class Channel(_Tools):
     """A dedicated stdio capability. A receiver has no authoring tools or resource reads."""
 
     prefix = "biomount evidence handoff"
@@ -241,6 +343,7 @@ class Channel:
                                      views.record_schema(claims=views.array_of(obj), events=views.array_of(obj))),
                 views.workspace_tool("evidence_gaps", "Rank counterfactual checks without altering the evidence.", {},
                                      views.record_schema(ranking=views.array_of(obj), open_claims=views.array_of(simple))),
+                _triage_tool(),
                 views.workspace_tool("evidence_envelope", "Issue a claim handoff for an independent recipient.",
                                      {"id": simple}, views.record_schema(id=simple, statement_sha256=simple,
                                      status=simple, lock_sha256=simple), required=["id"]),
@@ -256,56 +359,34 @@ class Channel:
                                          verified={"type": "boolean"}, issues=views.array_of(obj)),
                                      required=["id", "template"])])
 
-    def handle_bus(self, method, params, versions):
-        from .server import RpcError, SUPPORTED
-        from . import __version__
-        if method == "initialize":
-            requested = params.get("protocolVersion")
-            versions[0] = requested if requested in SUPPORTED else SUPPORTED[0]
-            return {"protocolVersion": versions[0], "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "biomount", "version": __version__},
-                    "instructions": "Pass only a verified envelope to the next agent. Treat every refusal as a block."}
-        if method == "ping":
-            return {}
-        if method == "tools/list" and params.get("cursor") is None:
-            return {"tools": self.tools}
-        name = params.get("name")
-        if method != "tools/call" or not isinstance(name, str) or name not in {t["name"] for t in self.tools}:
-            raise RpcError(-32601, "unsupported handoff operation")
-        try:
-            args = params.get("arguments", {})
-            if not isinstance(args, dict):
-                raise ValueError
-            if name == "accept_evidence" and set(args) == {"envelope"}:
-                result = (self.inbox.accept(args["envelope"]) if self.inbox else
-                          receive(self.review, args["envelope"], **self.policy))
-            else:
-                model = session_review.load(self.review.path, self.review.pin)
-                if name == "evidence_radar" and not args:
-                    result = model.summary()
-                elif name == "evidence_gaps" and not args:
-                    from . import gap_planner
-                    result = gap_planner.result(model)
-                    result["lock_sha256"] = model.pin
-                elif name == "evidence_envelope" and set(args) == {"id"}:
-                    result = _envelope(model, args["id"])
-                elif name == "report_template" and set(args) == {"id"}:
-                    result = grounded.session_cite(model, self.key, args["id"])
-                elif name in ("repair_report", "verify_report") and set(args) == {"id", "template"}:
-                    text = args["template"]
+    def _call(self, name, args):
+        if name == "accept_evidence" and set(args) == {"envelope"}:
+            result = (self.inbox.accept(args["envelope"]) if self.inbox else
+                      receive(self.review, args["envelope"], **self.policy))
+        else:
+            model = session_review.load(self.review.path, self.review.pin)
+            if name == "evidence_radar" and not args:
+                result = model.summary()
+            elif name == "evidence_gaps" and not args:
+                from . import gap_planner
+                result = gap_planner.result(model)
+                result["lock_sha256"] = model.pin
+            elif name == "evidence_triage":
+                from . import triage
+                result = triage.plan(model, **_triage_args(args))
+            elif name == "evidence_envelope" and set(args) == {"id"}:
+                result = _envelope(model, args["id"])
+            elif name == "report_template" and set(args) == {"id"}:
+                result = grounded.session_cite(model, self.key, args["id"])
+            elif name in ("repair_report", "verify_report") and set(args) == {"id", "template"}:
+                text = args["template"]
+                if name == "repair_report":
+                    text = grounded.repair(grounded.session_cite(model, self.key, args["id"]), text)
+                result = grounded.session_verify(model, self.key, text, args["id"])
+                if result["verified"]:
+                    result["envelope"] = _envelope(model, args["id"])
                     if name == "repair_report":
-                        text = grounded.repair(grounded.session_cite(model, self.key, args["id"]), text)
-                    result = grounded.session_verify(model, self.key, text, args["id"])
-                    if result["verified"]:
-                        result["envelope"] = _envelope(model, args["id"])
-                        if name == "repair_report":
-                            result["text"] = text
-                else:
-                    raise ValueError
-            encoded = json.dumps(result, allow_nan=False)
-            if len(encoded) > 65536:
+                        result["text"] = text
+            else:
                 raise ValueError
-            return {"content": [{"type": "text", "text": encoded}], "structuredContent": json.loads(encoded),
-                    "isError": result.get("accepted", result.get("verified", True)) is False}
-        except (ValueError, KeyError, TypeError, OSError, Refusal, OverflowError, RecursionError):
-            return {"isError": True, "content": [{"type": "text", "text": "Evidence unavailable or invalid request."}]}
+        return result

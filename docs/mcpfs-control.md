@@ -20,7 +20,7 @@ This subshell starts the service in a private temporary directory, queries the l
   run=$(mktemp -d /tmp/biomount.XXXXXXXX)
   sock="$run/tools.sock"
   BIOMOUNT_GENES=HBB "$bin" serve --ctl-sock "$sock" --initialize-first -- \
-    python -m biomount --mode offline serve &
+    python -m biomount --mode offline serve --classic &
   pid=$!
   cleanup() {
     kill "$pid" 2>/dev/null || true

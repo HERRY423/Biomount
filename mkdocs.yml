@@ -15,7 +15,10 @@ hooks:
 nav:
   - Get started:
       - Overview: README.md
+      - Scan local files: radar.md
       - Discovery radar: discovery.md
+      - Living Markdown reports: living-reports.md
+      - Signed facts between agents: signed-facts.md
       - Agent handoffs: agent-handoff.md
       - Rank missing evidence: planning.md
       - Three quick examples: stories.md
@@ -33,7 +36,9 @@ nav:
       - Agents: mcp-agent.md
       - Pipelines: workflows.md
       - Papers: living-paper.md
-      - Benchmarks: bioclaimbench.md
+      - BioClaimBench 2.0: bioclaimbench-v2.md
+      - Local benchmark results: bioclaimbench-results.md
+      - Historical benchmarks: bioclaimbench.md
       - Rule packs: claim-packs.md
   - 中文手册: zh/manual.md
 exclude_docs: |

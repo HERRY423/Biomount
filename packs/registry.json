@@ -4,6 +4,11 @@
     "sha256": "8986aeb18061f4ec2f079a816b0512239d175d556b76f19b8c5f147eee0947b2",
     "version": "1.0.0"
   },
+  "acmg/clingen-svi-bayesian": {
+    "deprecated": false,
+    "sha256": "83322cf30709487e6cd08c2681278347fc3b0a33058ac0e9986810c6f7bd99e5",
+    "version": "1.0.0"
+  },
   "clinvar/review-stars": {
     "deprecated": false,
     "sha256": "e9301dd731a861947c3fd210c94ec732858ce977c4fd5a9795fec53d826050da",
@@ -14,9 +19,19 @@
     "sha256": "9b6ce6beeae7b86c5b449176ec05dee51d44e9ee8a49f6cbda38480150748eba",
     "version": "1.0.0"
   },
+  "paper/live-shield": {
+    "deprecated": false,
+    "sha256": "770b6aa8b061bb601f953d80cc542fa175b660c1a6e502b33dc8a102f5f90b05",
+    "version": "1.0.0"
+  },
   "paper/retraction-shield": {
     "deprecated": false,
     "sha256": "58286399e3bf43068311d54fe4b0412584970bc81e7f634d4038119bcee1ad7f",
+    "version": "1.0.0"
+  },
+  "protein/af3-design": {
+    "deprecated": false,
+    "sha256": "e1650f0d70df547da6fa44ffc53655679a2f45d361f3951a405c0e873245457a",
     "version": "1.0.0"
   },
   "protein/design-evidence": {
@@ -29,6 +44,11 @@
     "sha256": "2b399ed9ff0b495f069d5d4019eed1dbc4ca4d1b94e16112a92c6fbc6e88d91d",
     "version": "1.0.0"
   },
+  "rnaseq/nf-core-de": {
+    "deprecated": false,
+    "sha256": "444c2743cd30b6d1a86f1923f27d7470c0e6cc6e39688146ba42ae5897db9f16",
+    "version": "1.0.0"
+  },
   "rnaseq/robust-de": {
     "deprecated": false,
     "sha256": "99a66f151dcec9bc38843ba2a784632b96059f8750e8978235b463333c92d612",
@@ -37,6 +57,11 @@
   "rnaseq/upregulated": {
     "deprecated": false,
     "sha256": "300d5e6ecfa5126a3452ae4e0b4f9a4b0d2ea6c46b4d258d812be2bcb158ceb9",
+    "version": "1.0.0"
+  },
+  "target/evidence-graph": {
+    "deprecated": false,
+    "sha256": "60ab01cf7cd54ce70337fe269e487708f713422b48f818d3e801dc65be02be01",
     "version": "1.0.0"
   },
   "target/validation-dossier": {

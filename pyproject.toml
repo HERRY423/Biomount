@@ -22,11 +22,16 @@ license-files = ["LICENSE", "NOTICE"]
 dependencies = []  # standard library only
 
 [project.optional-dependencies]
+dev = ["pytest>=8,<10", "build>=1.2", "twine>=6", "setuptools>=77.0.3", "wheel"]
+mcp = ["mcp>=1.12,<2"]
+schema = ["jsonschema>=4.21,<5"]
+agents = ["cryptography>=42", "rfc8785>=0.1.4,<1"]
 frames = ["pandas>=2.2,<4"]
 pdf = ["weasyprint>=66,<71"]
 http = ["uvicorn>=0.34,<1", "PyJWT[crypto]>=2.10.1,<3"]
 columnar = ["pyarrow>=17", "duckdb>=1.2,<2"]
 h5 = ["h5py>=3.8"]
+tabix = ["pysam>=0.23,<0.25"]
 anndata = ["anndata>=0.11", "scipy>=1.10", "h5py>=3.8"]
 omics = ["anndata>=0.12.3,<0.13", "scipy>=1.10", "h5py>=3.8", "zarr>=3.1,<4"]
 spatialdata = ["spatialdata>=0.7.3,<0.8", "anndata>=0.12.3,<0.13", "pandas>=2.2,<3", "zarr>=3.1,<4"]
@@ -46,9 +51,14 @@ Documentation = "https://github.com/HERRY423/Biomount/blob/main/docs/quickstart.
 packages = [
     "biomount", "biomount.local", "biomount._analysis", "biomount._catalog",
     "biomount._evidence", "biomount._feeds", "biomount._review", "biomount._services",
-    "biomount.experimental",
+    "biomount.experimental", "biomount.packs",
 ]
+package-dir = {"biomount.packs" = "packs"}
 include-package-data = false  # Include runtime assets explicitly below.
 
 [tool.setuptools.package-data]
-biomount = ["py.typed", "*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "data/study.zip", "data/citations/*.xml.gz", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+"biomount.packs" = ["registry.json", "*/*/*.json"]
+biomount = ["py.typed", "*.R", "local/*.pl", "source-notices.tsv", "egress-policy.tsv", "data/*.tsv", "data/*.html", "data/watch-demo.zip", "data/radar/*", "data/pack-controls/*", "data/study.zip", "data/citations/*.xml.gz", "skills/*/*.md", "skills/*/*/*.md", "skills/*/*/*.txt", "skills/*/*/*.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

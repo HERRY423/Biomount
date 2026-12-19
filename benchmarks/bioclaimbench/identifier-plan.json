@@ -1,0 +1,9 @@
+{
+  "observed": "2026-12-18",
+  "purpose": "Post hoc disambiguation review following the five confirmed rows in shared-review.json. No updates to the main catalog, previous answers or benchmark scores.",
+  "unit": "One Watch row in the December 11 snapshot with identical nonzero original and notice PMID. Confirm the shared set and compared fields are identical in the December 17 projection. Preserve repeated DOI pairs and count unique pairs separately.",
+  "coverage": "1,342 rows. Query both DOI values for each of the 454 rows where both are present and distinct. Other rows remain visible but are not selected for the DOI search. Some DOI pairs appear many times and some of the same pairs appear in both directions.",
+  "lookup": "PubMed ESearch OR of quoted exact AID requests (10 DOI values per query), followed by ESummary. Allow only public DOI strings with the approved character set. Check the full returned set, then require exact lowercase DOI equality in the typed DOI list to count. Collect all shared PMIDs again. No article text, personal details or credentials.",
+  "classification": "For the shared PMID distinguish article DOI only, notice DOI only, both, neither, missing and unavailable. For distinct DOIs, also record the cardinality and uniqueness of exact DOI lookups. A corroborated retraction mismatch requires unique matches to both DOIs, separate PMIDs, the listed shared PMID equal to the notice match, and reciprocal Retraction of and Retraction in links. Run the analogous test for the original role. Other categories and one-way links are for review only. Do not count a shared PMID or a DOI search match by itself as a confirmed error.",
+  "disclosure": "PubMed and Watch can draw on common upstream metadata. Counts concern identifiers only. Do not infer validity, study risk or overall sensitivity."
+}

@@ -53,6 +53,16 @@ def _publish(path, value):
         os.link(stage, path)
 
 
+def _check_receipt(path, value):
+    """Incoming receipts are comparison bytes only. Never act on their paths or commands."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("supply a regular receipt file")
+    raw = json_bytes(value)
+    with path.open("rb") as stream:
+        if stream.read(len(raw) + 1) != raw:
+            raise ValueError("receipt differs from the full local replay")
+
+
 def _events(raw):
     """Fold a pinned prefix of the VFS event stream into the existing observation view."""
     resources, tools = {}, []

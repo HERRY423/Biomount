@@ -1,0 +1,16 @@
+{
+  "name": "acmg/clingen-svi-bayesian",
+  "profile": "native",
+  "scope": "Review whether an exact allele clears a configured frequency screen with consistent scored evidence. Research only.",
+  "settings": {
+    "assembly": "",
+    "max_faf95": 0.001,
+    "max_observed_af": 0.05,
+    "prior": 0.1
+  },
+  "sources": [
+    "criteria",
+    "population"
+  ],
+  "version": "1.0.0"
+}

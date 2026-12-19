@@ -62,6 +62,8 @@ To share the same pair of public snapshots with an MCP client, [prepare one comp
 
 ## Check your own VCF or manuscript
 
+In this checkout, start with [`bm radar`](radar.md) for a single offline scan across a manuscript, a VCF and a DESeq2 export. Use `bm watch` below to compare a locked study or an explicit feed.
+
 Use an independently trusted feed and keep study files in controlled storage. If your team has yet to install a feed, try the [four-source sample](#check-a-four-source-observatory-release) from a checkout. The 0.4.0 wheel does not include a hosted weekly feed.
 
 ### Install a local advisory

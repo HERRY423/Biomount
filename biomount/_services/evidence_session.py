@@ -2,6 +2,8 @@
 
 from contextvars import ContextVar
 from datetime import date
+import csv
+import io
 import json
 import os
 from pathlib import Path
@@ -18,6 +20,10 @@ _ACTIVE = ContextVar("biomount_active_session", default=None)
 MAX_OBJECT = 64 << 20
 MAX_TOTAL = 256 << 20
 MAX_EVENTS = 4096
+# Session planning has a separate, bounded envelope from a portable BCR.
+MAX_NODES, MAX_CLAIMS, MAX_EDGES = 65_536, 32_768, 262_144
+MAX_FACTS = 128 << 20
+EVIDENCE_TYPES = ("observational", "experimental", "in_silico_prior")
 
 
 def log_line(event):
@@ -122,10 +128,11 @@ class Session:
         self.ledger = self.root / ".biomount/session.ledger"
         self.events, self.objects, self.roots, self.nodes = [], {}, {}, {}
         self._mutex = threading.Lock()
-        self.reviewed, self._frames = {}, {}
+        self.reviewed, self._frames, self.priors = {}, {}, {}
         self._active = False
         self._total = 0
         self.receipt = None
+        self.checks = []
 
     def __enter__(self):
         _private_output(self.lock)
@@ -165,6 +172,8 @@ class Session:
                 raise ValueError("closed or full evidence session")
             if retracted is not None and type(retracted) is not bool:
                 raise ValueError("expected explicit retraction state or unknown")
+            if self.public and any(_restricted(kind, raw, metadata) for raw in (data, before) if raw is not None):
+                raise ValueError("sample-derived data require a private session")
             handle = f"@e{len(self.events)+1}"
             record = dict(kind=kind, handle=handle, observed_on=_day(observed_on), retracted=retracted,
                           current=self._object(data), baseline=self._object(data if before is None else before),
@@ -179,15 +188,40 @@ class Session:
         return Field(self, handle)
 
     def bind_table(self, path, *, key, before=None, check_bh=False, where=None, observed_on=None,
-                   retracted=None, identity=()):
+                   retracted=None, identity=(), evidence_type=None):
         """Freeze both outputs. Identity columns must agree across matched rows."""
         def delimiter(file):
             return "," if Path(file).suffix.lower() == ".csv" else "\t"
         if before is not None and delimiter(before) != delimiter(path):
             raise ValueError("input delimiters differ")
+        if evidence_type is not None and evidence_type not in EVIDENCE_TYPES:
+            raise ValueError("invalid evidence type")
         return self._append("table", _bytes(path), before=_bytes(before) if before is not None else None,
                             key=key, where=where or {}, identity=list(identity), delimiter=delimiter(path),
-                            check_bh=check_bh, observed_on=observed_on, retracted=retracted)
+                            check_bh=check_bh, observed_on=observed_on, retracted=retracted,
+                            **({"evidence_type": evidence_type} if evidence_type else {}))
+
+    def require_replication(self, table, *, donor, condition, model):
+        """Reject an incompatible declared study design before sealing a lock."""
+        self.checks.append(dict(check="replication", table=self._table_handle(table), donor=donor,
+                                condition=condition, model=model))
+
+    def require_concordance(self, left, right, **columns):
+        """Check the signed directions of two declared matching contrasts."""
+        self.checks.append(dict(check="direction", left=self._table_handle(left), right=self._table_handle(right),
+                                **columns))
+
+    def _table_handle(self, field):
+        if not self._active or not isinstance(field, Field) or field._owner is not self or field._path:
+            raise ValueError("select a table in this session")
+        return field.handle
+
+    def prior(self, action, field, *, model):
+        """Link a model probability to a follow-up action, never to an observed truth bit."""
+        if (not self._active or not isinstance(field, Field) or field._owner is not self or
+                not isinstance(action, str) or action in self.priors):
+            raise ValueError("expected a unique action and a prior field in this session")
+        self.priors[action] = {"input": field._ref(), "model": model}
 
     def read_table(self, path, *, key, **options):
         """Read the archived bytes into pandas. The returned frame is a working copy."""
@@ -330,12 +364,16 @@ class Session:
             if "inputs" not in node:
                 op, refs = next(iter(node.items()))
                 node = {op: [intern(r, depth + 1) for r in refs]}
-            return claim_v3._intern(nodes, node)
+            key = claim_v3._intern({}, node)
+            nodes[key] = node
+            if len(nodes) > MAX_NODES:
+                raise ValueError("excessive session graph")
+            return key
         return intern(self._expr(expression)), nodes
 
     def _commit(self, name, root, nodes):
-        if (not self._active or name in self.roots or len(self.roots) >= claim_v3.MAX_CLAIMS // 2
-                or len(self.nodes.keys() | nodes.keys()) > claim_v3.MAX_NODES):
+        if (not self._active or name in self.roots or len(self.roots) >= MAX_CLAIMS
+                or len(self.nodes) + sum(k not in self.nodes for k in nodes) > MAX_NODES):
             raise ValueError("closed session, duplicate name or oversized claim graph")
         self.nodes.update(nodes)
         self.roots[name] = root
@@ -345,6 +383,31 @@ class Session:
             self._commit(name, *self._compile(name, expression))
 
 
+_PRIVATE_FLAGS = frozenset(("contains_sample_data", "contains_patient_data", "contains_personal_data"))
+
+
+def _private_marker(obj):
+    if isinstance(obj, list):
+        return any(_private_marker(x) for x in obj)
+    if isinstance(obj, dict):
+        return any((k.strip().casefold() in _PRIVATE_FLAGS and v is not False) or _private_marker(v)
+                   for k, v in obj.items())
+    return False
+
+
+def _restricted(kind, raw, metadata):
+    if kind == "tool":
+        return _private_marker(capture._json(raw))
+    if kind == "anndata-obs":
+        return True
+    # A selector may hide a flagged row while the full bytes still enter the lock.
+    with io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream, delimiter=metadata["delimiter"], strict=True)
+        indices = [i for i, h in enumerate(next(reader, [])) if h.strip().casefold() in _PRIVATE_FLAGS]
+        return bool(indices) and any(i >= len(row) or row[i].strip().casefold() not in ("false", "0", "no")
+                                     for row in reader for i in indices)
+
+
 def record_tool(name, args, result):
     """Add a handle in MCP metadata only after a successful, authorized tool call."""
     active = _ACTIVE.get()
@@ -352,9 +415,11 @@ def record_tool(name, args, result):
         return result
     value = result["structuredContent"]
     meta = result.get("_meta", {})
-    provenance = value.get("provenance") or meta.get("biomount/provenance", {})
-    if active.public and (value.get("contains_sample_data") or provenance.get("contains_sample_data")):
-        raise ValueError("sample-derived data require a private session")
+    if _private_marker(value) or _private_marker(meta):
+        if active.public:
+            raise ValueError("sample-derived data require a private session")
+        # Metadata may be transport-only. Keep this taint with the sealed bytes.
+        value = {**value, "contains_sample_data": True}
     source = active._append("tool", json_bytes(value), tool=name, arguments_sha256=execution.digest(args),
                             **(_DECLARED.get() or {}))
     return {**result, "_meta": {**meta, "biomount/evidence": {

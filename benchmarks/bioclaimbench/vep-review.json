@@ -1,0 +1,254 @@
+{
+  "genes": 47,
+  "panel_sha256": "67b850ede24a6b20b793930f354a8f893780c252768ca08afe08a9b93d6764f5",
+  "population_only": {
+    "falsified": 1,
+    "undetermined": 21
+  },
+  "reference_sha256": "4b20d9b5a8d4d0cfc4ecccc083aa9ef9bda459e6cbac60d52737683cc107dc61",
+  "release": {
+    "releases": [
+      116
+    ]
+  },
+  "stratified": {
+    "annotations": 1566,
+    "controls": {
+      "contradict": {
+        "posteriors": 0,
+        "scored": 0
+      },
+      "duplicate": {
+        "posteriors": 0,
+        "scored": 45
+      },
+      "observed": {
+        "posteriors": 0,
+        "scored": 45
+      },
+      "reverse": {
+        "posteriors": 0,
+        "scored": 45
+      },
+      "site": {
+        "posteriors": 0,
+        "scored": 1
+      }
+    },
+    "equivalent_insertion_offsets": [],
+    "exact_snvs": 57,
+    "excluded": {
+      "locus or allele mismatch": 3
+    },
+    "first_per_id": {
+      "point_errors": 10,
+      "score_errors": 17,
+      "unsupported_assignments": 9
+    },
+    "input_rows": 60,
+    "maximum_per_id": {
+      "point_errors": 11,
+      "score_errors": 21,
+      "unsupported_assignments": 9
+    },
+    "multi_transcript_site_scores": 0,
+    "multiple_alternates": 23,
+    "multiple_transcripts": 55,
+    "projection_sha256": "7c60f2d4b757357f82e571f3afe53c69f92b113619de3705ce571b4cade8cd3f",
+    "scored": 45,
+    "selected": 57,
+    "states": {
+      "conflicted": 10,
+      "undetermined": 47
+    },
+    "weights": {
+      "-1": 10,
+      "-2": 15,
+      "0": 9,
+      "1": 3,
+      "2": 4,
+      "4": 4
+    }
+  },
+  "stratified_by_allele": {
+    "annotations": 1633,
+    "common": 57,
+    "controls": {
+      "contradict": {
+        "posteriors": 0,
+        "scored": 0
+      },
+      "duplicate": {
+        "posteriors": 0,
+        "scored": 48
+      },
+      "observed": {
+        "posteriors": 0,
+        "scored": 48
+      },
+      "reverse": {
+        "posteriors": 0,
+        "scored": 48
+      },
+      "site": {
+        "posteriors": 0,
+        "scored": 1
+      }
+    },
+    "exact_snvs": 60,
+    "first_per_id": {
+      "point_errors": 9,
+      "score_errors": 9,
+      "unsupported_assignments": 9
+    },
+    "matching_mane": 57,
+    "maximum_per_id": {
+      "point_errors": 9,
+      "score_errors": 9,
+      "unsupported_assignments": 9
+    },
+    "multi_transcript_site_scores": 0,
+    "multiple_alternates": 0,
+    "multiple_transcripts": 58,
+    "projection_sha256": "816759550d8fd025adc220cd90ced6b0ec720a71f51bfcb028ca6cc66d601c5e",
+    "recovered": [
+      "rs121918002",
+      "rs1349257221",
+      "rs770187951"
+    ],
+    "recovered_with_scores": 3,
+    "scored": 48,
+    "selected": 60,
+    "states": {
+      "conflicted": 10,
+      "undetermined": 50
+    },
+    "weights": {
+      "-1": 10,
+      "-2": 17,
+      "0": 9,
+      "1": 3,
+      "2": 5,
+      "4": 4
+    }
+  },
+  "verified_positions": 79,
+  "window": {
+    "annotations": 300,
+    "controls": {
+      "contradict": {
+        "posteriors": 0,
+        "scored": 0
+      },
+      "duplicate": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "observed": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "reverse": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "site": {
+        "posteriors": 0,
+        "scored": 0
+      }
+    },
+    "equivalent_insertion_offsets": [
+      4,
+      13
+    ],
+    "exact_snvs": 20,
+    "excluded": {},
+    "first_per_id": {
+      "point_errors": 1,
+      "score_errors": 3,
+      "unsupported_assignments": 1
+    },
+    "input_rows": 22,
+    "maximum_per_id": {
+      "point_errors": 1,
+      "score_errors": 5,
+      "unsupported_assignments": 1
+    },
+    "multi_transcript_site_scores": 0,
+    "multiple_alternates": 7,
+    "multiple_transcripts": 20,
+    "projection_sha256": "e77b185543f25ddc9941cae7f7a4c269e49c56f0cdd4c862d53a67c930e5b2f3",
+    "reciprocal_mane": 14,
+    "same_as_max": 14,
+    "scored": 14,
+    "selected": 14,
+    "states": {
+      "falsified": 1,
+      "supported": 8,
+      "undetermined": 11
+    },
+    "weights": {
+      "-1": 3,
+      "-2": 9,
+      "0": 2
+    }
+  },
+  "window_by_allele": {
+    "annotations": 300,
+    "common": 20,
+    "controls": {
+      "contradict": {
+        "posteriors": 0,
+        "scored": 0
+      },
+      "duplicate": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "observed": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "reverse": {
+        "posteriors": 8,
+        "scored": 14
+      },
+      "site": {
+        "posteriors": 0,
+        "scored": 0
+      }
+    },
+    "exact_snvs": 20,
+    "first_per_id": {
+      "point_errors": 0,
+      "score_errors": 0,
+      "unsupported_assignments": 0
+    },
+    "matching_mane": 20,
+    "maximum_per_id": {
+      "point_errors": 0,
+      "score_errors": 0,
+      "unsupported_assignments": 0
+    },
+    "multi_transcript_site_scores": 0,
+    "multiple_alternates": 0,
+    "multiple_transcripts": 20,
+    "projection_sha256": "e77b185543f25ddc9941cae7f7a4c269e49c56f0cdd4c862d53a67c930e5b2f3",
+    "reciprocal_mane": 14,
+    "recovered": [],
+    "recovered_with_scores": 0,
+    "same_as_max": 14,
+    "scored": 14,
+    "selected": 14,
+    "states": {
+      "falsified": 1,
+      "supported": 8,
+      "undetermined": 11
+    },
+    "weights": {
+      "-1": 3,
+      "-2": 9,
+      "0": 2
+    }
+  }
+}

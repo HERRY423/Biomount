@@ -21,7 +21,8 @@ CONFLICTS = ("Conflicting classifications of pathogenicity", "Conflicting interp
 STATES = ("undetermined", "supported", "falsified", "conflicted")
 
 
-def run(root):
+def capture(root, *, earlier_only=False):
+    """Use the same declarations for both editions, including previously absent rows."""
     from benchmarks.bioclaimbench.panel import PINS
     older, later = (PANEL / (date + ".tsv") for date in ("2020-12", "2026-12"))
     ids = []
@@ -33,17 +34,22 @@ def run(root):
                         if row["Assembly"] == "GRCh38"})
     if ids[0] - ids[1]:
         raise ValueError("this example requires a complete later panel")
+    current = older if earlier_only else later
     with bm.session("labels", root=root, public=True) as session:
-        data = session.bind_table(later, key="#AlleleID", before=older, where={"Assembly": "GRCh38"},
+        data = session.bind_table(current, key="#AlleleID", before=older, where={"Assembly": "GRCh38"},
                                   identity=["VariationID", "HGNC_ID", "Chromosome", "PositionVCF",
                                             "ReferenceAlleleVCF", "AlternateAlleleVCF"],
-                                  observed_on="2026-12-03", retracted=False)
+                                  observed_on=None if earlier_only else "2026-12-03", retracted=False)
         for allele in sorted(ids[1]):
             session.claim("A" + allele, data[allele].ClinicalSignificance.classify(
                 supports=SUPPORTS, refutes=REFUTES, conflicts=CONFLICTS))
-        if (session.events[0]["baseline"], session.events[0]["current"]) != (PINS[older.name], PINS[later.name]):
+        if (session.events[0]["baseline"], session.events[0]["current"]) != (PINS[older.name], PINS[current.name]):
             raise ValueError("table changed during capture")
-    review = bm.open_session(session.lock, expect_lock=session.receipt["sha256"])
+    return bm.open_session(session.lock, expect_lock=session.receipt["sha256"]), ids
+
+
+def run(root):
+    review, ids = capture(root)
     pairs = Counter((r["baseline"], r["current"]) for r in review.rows.values())
     events = review.radar["events"]
     return {"lock_sha256": review.pin, "radar_sha256": review.radar["radar_sha256"],

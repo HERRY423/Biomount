@@ -32,6 +32,14 @@
           "required": ["reader_sha256", "radar_sha256", "reads"],
           "properties": {
             "reader_sha256": {"$ref": "#/$defs/hash"}, "radar_sha256": {"$ref": "#/$defs/hash"},
+            "evaluator": {
+              "type": "object", "additionalProperties": false,
+              "required": ["dialect", "semantics", "vectors_sha256"],
+              "properties": {
+                "dialect": {"enum": ["linked", "session"]},
+                "semantics": {"type": "string"}, "vectors_sha256": {"$ref": "#/$defs/hash"}
+              }
+            },
             "reads": {"type": "integer", "minimum": 0, "maximum": 4096}
           }
         },
@@ -105,7 +113,8 @@
       "additionalProperties": {
         "type": "object", "additionalProperties": false, "required": ["handle", "key", "baseline", "current"],
         "properties": {"handle": {"type": "string", "pattern": "^@e[1-9][0-9]*$"}, "key": {"type": "string"},
-          "baseline": {"$ref": "#/$defs/hash"}, "current": {"$ref": "#/$defs/hash"}, "family_sha256": {"$ref": "#/$defs/hash"}}
+          "baseline": {"$ref": "#/$defs/hash"}, "current": {"$ref": "#/$defs/hash"}, "family_sha256": {"$ref": "#/$defs/hash"},
+          "projected": {"const": true}, "current_index": {"$ref": "#/$defs/hash"}, "baseline_index": {"$ref": "#/$defs/hash"}}
       }
     },
     "session": {
@@ -116,15 +125,22 @@
         "links": {"type": "object", "additionalProperties": false, "required": ["plan", "flow", "source_pin"],
           "properties": {"plan": {"$ref": "#/$defs/path"}, "flow": {"type": "object"}, "source_pin": {"$ref": "#/$defs/hash"}}},
         "previous_lock": {"$ref": "#/$defs/hash"},
+        "priors": {
+          "type": "object", "maxProperties": 65536,
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["model", "input"],
+            "properties": {"model": {"type": "string", "minLength": 1, "maxLength": 128}, "input": {"type": "object"}}
+          }
+        },
         "reviewed": {
-          "type": "object", "maxProperties": 2048, "additionalProperties": {
+          "type": "object", "maxProperties": 32768, "additionalProperties": {
             "type": "object", "additionalProperties": false, "required": ["proposal_sha256", "via"],
             "properties": {"proposal_sha256": {"$ref": "#/$defs/hash"}, "via": {"enum": ["python", "mcp_form", "table_bridge"]}}
           }
         },
         "public": {"type": "boolean"}, "date": {"type": "string", "format": "date"},
-        "nodes": {"type": "object", "maxProperties": 4096, "additionalProperties": {"type": "object"}},
-        "roots": {"type": "object", "maxProperties": 2048, "additionalProperties": {"type": "string"}},
+        "nodes": {"type": "object", "maxProperties": 65536, "additionalProperties": {"type": "object"}},
+        "roots": {"type": "object", "maxProperties": 32768, "additionalProperties": {"type": "string"}},
         "ledger_sha256": {"$ref": "#/$defs/hash"}
       }
     },

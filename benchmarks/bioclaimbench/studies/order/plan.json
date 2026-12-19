@@ -1,0 +1,46 @@
+{
+  "plan": {
+    "engine": "0.3.19",
+    "grammar": "root ::= [PR-] [PR-]",
+    "order": [
+      [
+        "article",
+        0
+      ],
+      [
+        "paired",
+        0
+      ],
+      [
+        "paired",
+        1
+      ],
+      [
+        "article",
+        1
+      ]
+    ],
+    "requests": 320,
+    "runner": "3e1cb539150d99dbae04b761c66f46927098e0c60af09932ee6a7b2bdc644c47",
+    "settings": {
+      "context": 2048,
+      "max_tokens": 12,
+      "n_batch": 1024,
+      "seed": 0,
+      "temperature": 0,
+      "threads": 3
+    },
+    "views": {
+      "article": {
+        "packets": "16af2c9ad5cfc7f3bf9e61937ebed7a731c2d746f1d08bf1a78def8d1d953527",
+        "prompts": "6b3ba7cd937ca935c2e58af96f6b17b423b3cfa94b085910b999edc094d91ff6"
+      },
+      "paired": {
+        "packets": "2fee546a398997deabe0012886b7b69580f94885795c3a79afb1599ecb917d5e",
+        "prompts": "2cb07ab2c4efba95ee1307d44fe4174ec35000b111ee91aed8e42416eea51104"
+      }
+    },
+    "weights": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+  },
+  "sha256": "424e0be842dacddcc9b19aba892c5c153510f49c2623ab6a595471f71b6dc5db"
+}

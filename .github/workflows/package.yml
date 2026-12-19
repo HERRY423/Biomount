@@ -118,9 +118,29 @@ jobs:
           cd "$out"
           python -m pip install --no-index --no-deps dist/*.whl
           python -m pip check
-          for entry in init lock cite claim verify watch trace publish serve pack x report data; do bm "$entry" --help; done
+          for entry in init lock cite claim verify watch trace publish serve radar pack x report data; do bm "$entry" --help; done
           python - <<'PY'
-          import json, pathlib, subprocess
+          import json, pathlib, subprocess, tempfile
+          def read(tool, *args):
+              return json.loads(subprocess.check_output([tool, "--mode", "offline", *args], cwd=tmp, timeout=60))
+          with tempfile.TemporaryDirectory() as tmp:
+              for baseline, total in (("2020-12", 29), ("2026-11", 30)):
+                  args = ["radar", "--demo", "--json"]
+                  if baseline == "2026-11":
+                      args += ["--clinvar-from", baseline]
+                  receipt = baseline + ".json"
+                  result = read("bm", *args, "--out", receipt)
+                  assert result["release"]["clinvar_window"]["baseline"] == baseline
+                  assert sum(result["counts"].values()) == total
+                  assert read("biomount", *args, "--check", receipt) == result
+              packs = read("bm", "pack", "list")
+              assert len({p["name"] for p in packs}) == 5
+              for i, pack in enumerate(packs):
+                  args = ["pack", "run", pack["name"], "--demo", "--summary"]
+                  receipt = f"pack-{i}.json"
+                  written = read("bm", *args, "--out", receipt)
+                  assert written["receipt_sha256"] == pack["replayed"]["receipt_sha256"]
+                  assert read("bm", *args, "--check", receipt)["checked"]
           package, = json.loads(pathlib.Path("server.json").read_bytes())["packages"]
           request = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
               "protocolVersion": "2025-06-18", "clientInfo": {"name": "check", "version": "0"}, "capabilities": {}}}
@@ -205,15 +225,28 @@ jobs:
         run: |
           import json, os, pathlib, subprocess, sys, tempfile
           with tempfile.TemporaryDirectory() as isolated:
-              env = dict(os.environ, UV_OFFLINE="1", UV_NO_INDEX="1",
+              env = dict(os.environ, UV_OFFLINE="1", UV_NO_INDEX="1", UV_PYTHON=sys.executable,
                          UV_FIND_LINKS=str(pathlib.Path("dist").resolve()), UV_CACHE_DIR=isolated)
               result = json.loads(subprocess.check_output(["uvx", "biomount", "watch", "--demo"],
                                                            env=env, cwd=isolated, timeout=60))
               assert result["summary"]["matches"] == 3 and result["summary"]["uncovered"] == 4
+              def review(*options):
+                  def run(*args):
+                      return json.loads(subprocess.check_output(
+                          ["uvx", *options, "biomount", "--mode", "offline", *args],
+                          env=env, cwd=isolated, timeout=90))
+                  radar = run("radar", "--demo", "--json")
+                  assert radar["counts"]["cook_outlier_replayed"] == 22
+                  assert radar["counts"]["new_conflict"] and radar["counts"]["retraction"]
+                  packs = run("pack", "list")
+                  assert len(packs) == 5
+                  return radar["counts"], {p["name"]: p["replayed"]["status"] for p in packs}
+              reference = review()
               if sys.platform == "linux":
                   oldest = json.loads(subprocess.check_output(["uvx", "--python", "3.9.25", "biomount", "watch", "--demo"],
                                                               env=env, cwd=isolated, timeout=60))
                   assert oldest["summary"] == result["summary"]
+                  assert review("--python", "3.9.25") == reference
           wheel, = pathlib.Path("dist").glob("*.whl")
           subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)], check=True)
           with tempfile.TemporaryDirectory() as folder:

@@ -1,0 +1,10 @@
+{
+  "screens": {
+    "changes": {"demo": true, "examples": true},
+    "alleles": {"pack": "acmg/clingen-svi-bayesian", "demo": true},
+    "rna": {"pack": "rnaseq/nf-core-de", "demo": true},
+    "confidence": {"pack": "protein/af3-design", "demo": true},
+    "citations": {"pack": "paper/live-shield", "demo": true, "examples": true},
+    "target": {"pack": "target/evidence-graph", "demo": true}
+  }
+}

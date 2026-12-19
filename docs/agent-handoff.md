@@ -1,5 +1,7 @@
 # Hand off evidence between agents
 
+[Exchange portable signed facts](signed-facts.md) for agents with separate storage. The lock-bound workflow below remains available for a recipient that already holds the same material.
+
 A notebook finds a signal. A writer quotes it. Can a second agent use it? In this offline exercise the quoted numbers pass verification, but the receiver withholds the result because the source has no observation date or retraction check.
 
 ## Run the exercise

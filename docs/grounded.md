@@ -1,5 +1,7 @@
 # Require receipts before an agent can return measurements
 
+New reports can use [short handles and paragraph-level updates](living-reports.md). The commands below preserve the older strict receipt format and its restricted writing rules.
+
 [Draft a discovery report](discovery.md#write-a-report) with explicit citation placeholders and export a verified HTML page.
 
 Use this gate when a writing agent might copy a correct number onto the wrong variant. Choose authenticated spans for an editable report or keep the default controlled sentences. In the default layout each subject and current value carries its own receipt token. The host checks the complete set before releasing the text. Try changing a single digit or adding an uncited p-value.

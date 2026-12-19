@@ -1,10 +1,12 @@
-"""Check and install a data-only v3 rule graph from a local registry."""
+"""Lint, install or run a data-only rule pack on local evidence."""
 
 import argparse
+import csv
 import json
 from pathlib import Path
 import re
 import sys
+import zlib
 from tempfile import TemporaryDirectory
 
 from . import claim_v3, claims, drift, policy
@@ -13,6 +15,17 @@ from .snapshots import Snapshot, digest, safe_path
 
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,47}/[a-z][a-z0-9-]{0,47}")
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,7})(?:\.(?:0|[1-9][0-9]{0,7})){2}")
+
+
+def bundled_registry():
+    """Use the installed resources or the source tree, never an ambient ./packs."""
+    package = Path(__file__).resolve().parents[1]
+    wheel = package / "packs" / "registry.json"
+    if wheel.is_file():
+        return wheel
+    if (package.parent / "pyproject.toml").is_file():
+        return package.parent / "packs" / "registry.json"
+    raise ValueError("missing bundled registry")
 
 
 def _read(path):
@@ -108,26 +121,47 @@ def _replay(graph, ids, fixture):
         return {r["id"]: r["status"] for r in result["claims"]}
 
 
-def check(name, registry, *, sha256=None, out=None, fixture=None, row=None):
+def _load(name, registry, sha256, writing=False):
     pin = _registry(registry).get(name)
     if pin is None:
         raise ValueError("pack not in local registry")
-    if out is not None and pin["deprecated"]:
+    if writing and pin["deprecated"]:
         raise ValueError("deprecated packs can only be linted")
     version = pin["version"]
     raw = _read(safe_path(registry.parent.resolve(), f"{name}/{version}.json"))
     if digest(raw) != pin["sha256"] or (sha256 is not None and pin["sha256"] != sha256):
         raise ValueError("pack digest mismatch")
-    pack = claims._decode(raw)
+    return pin, claims._decode(raw)
+
+
+def check(name, registry, *, sha256=None, out=None, fixture=None, row=None, run=None):
+    pin, pack = _load(name, registry, sha256, out is not None or run is not None)
+    version = pin["version"]
+    if isinstance(pack, dict) and pack.get("profile") == "native":
+        from . import native_packs
+        native_packs.check(pack, name, version)
+        if fixture is not None or row is not None:
+            raise ValueError("native policies take evidence through bm pack run")
+        if run is not None:
+            return native_packs.command(pack, run, pin["sha256"])
+        proof = native_packs.replay(pack, pin["sha256"])
+        if out is not None:
+            from .capture import _publish
+            _publish(out, pack)
+        return {**pin, **pack, "installed": out is not None,
+                "replayed": {"status": proof["result"]["status"], "receipt_sha256": proof["receipt_sha256"]}}
+    if run is not None:
+        raise ValueError("run requires a native pack, use bm pack list")
     if isinstance(pack, dict) and pack.get("profile") == "linked":
         if fixture is not None or row is not None and (not row.isprintable() or not 1 <= len(row) <= 256):
             raise ValueError("profiles use local controls and a printable row ID")
-        from . import linked_study, capture
+        from . import linked_study, capture, native_packs
         plan, observed = linked_study.profile(pack, name, version, row or "Example")
         if out is not None:
             capture._publish(out, plan)
         return {**pin, "name": name, "plan_sha256": digest(json_bytes(plan)), "scope": pack["scope"],
-                "synthetic_controls": True, "replayed": observed, "installed": out is not None}
+                "synthetic_controls": True, "manual_template": True, "replacement": native_packs.SUCCESSORS.get(name),
+                "replayed": observed, "installed": out is not None}
     if row is not None:
         raise ValueError("--row applies to linked profiles")
     graph = _check(pack, name, version)
@@ -145,20 +179,40 @@ def check(name, registry, *, sha256=None, out=None, fixture=None, row=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bm pack", description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("lint", "install"):
+    sub.add_parser("list", help="list native evidence reviews")
+    for action in ("lint", "install", "run"):
         command = sub.add_parser(action, allow_abbrev=False)
         command.add_argument("name", help="registry key, e.g. clinvar/review-stars")
-        command.add_argument("--registry", type=Path, default=Path("packs/registry.json"))
+        command.add_argument("--registry", type=Path, help="explicit alternative to the bundled registry")
         command.add_argument("--sha256", help="independent pin of the pack file")
-        command.add_argument("--fixture", type=Path, help="public test pair containing baseline/ and current/")
+        if action == "run":
+            command.add_argument("files", type=Path, nargs="*", help="primary local evidence")
+            command.add_argument("--demo", action="store_true", help="replay this pack's pinned public example")
+            command.add_argument("--source", action="append", default=[], metavar="ROLE=FILE")
+            command.add_argument("--set", dest="settings", action="append", default=[], metavar="FIELD=VALUE")
+            command.add_argument("--installed", type=Path, help="require this installed policy")
+            from . import delta_shards
+            delta_shards.add_options(command)
+            dest = command.add_mutually_exclusive_group()
+            dest.add_argument("--out", type=Path, help="write a new private receipt")
+            dest.add_argument("--check", type=Path, help="recompute and verify an existing receipt")
+            command.add_argument("--summary", action="store_true")
+        else:
+            command.add_argument("--fixture", type=Path, help="public test pair containing baseline/ and current/")
         if action == "install":
             command.add_argument("--out", type=Path, required=True, help="new rules file or linked plan")
             command.add_argument("--row", help="item ID in evidence.tsv for linked profiles")
     args = parser.parse_args(argv)
     try:
-        result = check(args.name, args.registry, sha256=args.sha256, fixture=args.fixture,
-                       out=getattr(args, "out", None), row=getattr(args, "row", None))
-    except (ValueError, OSError, TypeError, KeyError, OverflowError, IndexError, AttributeError, RecursionError) as error:
+        if args.action == "list":
+            from .native_packs import SPECS
+            result = [check(name, bundled_registry()) for name in SPECS]
+        else:
+            result = check(args.name, args.registry or bundled_registry(), sha256=args.sha256,
+                           fixture=getattr(args, "fixture", None), out=args.out if args.action == "install" else None,
+                           row=getattr(args, "row", None), run=args if args.action == "run" else None)
+    except (ValueError, OSError, TypeError, KeyError, OverflowError, IndexError, AttributeError, RecursionError,
+            csv.Error, EOFError, zlib.error) as error:
         print(f"bm pack: {error}", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2))

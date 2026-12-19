@@ -22,6 +22,7 @@ SOURCE = """claim below_two: clinvar.review_stars(VCV000598618, gene=BRAF) < 2.
 claim reviewed: clinvar.review_stars(VCV000598618, gene=BRAF) >= 1.
 """
 SIDES = ("baseline", "current")
+MAX_SESSION_LOCK = 64 << 20
 
 
 def init_pair(directory):
@@ -117,11 +118,13 @@ def _v2(path, expected):
     if path.is_symlink() or not path.is_file():
         raise ValueError("expected a regular lock")
     with path.open("rb") as stream:
-        raw = stream.read(claim_v3.MAX_BYTES + 1)
-    if len(raw) > claim_v3.MAX_BYTES or expected is not None and sha256(raw).hexdigest() != expected:
+        raw = stream.read(MAX_SESSION_LOCK + 1)
+    if len(raw) > MAX_SESSION_LOCK or expected is not None and sha256(raw).hexdigest() != expected:
         raise ValueError("oversize lock or unexpected lock digest")
     try:
         data = claims._decode(raw)
+        if len(raw) > claim_v3.MAX_BYTES and not (isinstance(data, dict) and is_session(raw)):
+            raise ValueError("oversize lock")
         if isinstance(data, dict) and data.get("format") == "https://biomount.dev/lock/v2":
             return raw
     except RecursionError as exc:
@@ -135,6 +138,22 @@ def is_session(raw):
 
 def locked(command, argv):
     """Reconstruct from fixed siblings for v1 or confined relative paths for v2."""
+    if command == "serve" and any(x.partition("=")[0] == "--evidence-cache" for x in argv):
+        from . import evidence_bus, server, native_graph
+        parser = argparse.ArgumentParser(prog="bm serve", allow_abbrev=False,
+                                         description="Expose only read-only planning tools for one pinned edition.")
+        parser.add_argument("--evidence-cache", required=True, type=Path)
+        parser.add_argument("--expect-snapshot", required=True)
+        parser.add_argument("--expect-lock", required=True)
+        parser.add_argument("--native", type=Path, help="trusted local Rust library chosen by the host")
+        for key in ("--evidence-cache", "--expect-snapshot", "--expect-lock", "--native"):
+            if sum(a.partition("=")[0] == key for a in argv) > 1:
+                parser.error("repeated option " + key)
+        opts = parser.parse_args(argv)
+        native = native_graph.Kernel(opts.native) if opts.native else None
+        view = evidence_bus.PlanningChannel(opts.evidence_cache, opts.expect_snapshot, opts.expect_lock, native=native)
+        server.serve_stdio(snapshot=view)
+        return 0
     gaps = command == "watch" and argv[:1] == ["--gaps"]
     if gaps:
         from . import gap_planner
@@ -152,11 +171,25 @@ def locked(command, argv):
     raw = _v2(opts.locked, opts.expect_lock)
     if raw and is_session(raw):
         from . import session_review
+        if (command == "publish" and not opts.expect_lock and
+                any(x.partition("=")[0] == "--promote-public" for x in tail)):
+            p.error("public projection requires the independently recorded --expect-lock")
         if command == "serve" and not opts.expect_lock:
             p.error("evidence handoff requires --expect-lock from an independent channel")
-        model = session_review.load(opts.locked, sha256(raw).hexdigest())
+        native = None
+        options = tail[:tail.index("--")] if "--" in tail else tail
+        if command in ("publish", "trace", "watch", "claim", "verify") and "--grounded" not in options:
+            bridge = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+            bridge.add_argument("--native", type=Path)
+            if sum(s.partition("=")[0] == "--native" for s in options) > 1:
+                p.error("provide only one trusted native library")
+            extra, tail = bridge.parse_known_args(tail)
+            if extra.native:
+                from .native_graph import Kernel
+                native = Kernel(extra.native)
+        model = session_review.load(opts.locked, sha256(raw).hexdigest(), native=native)
         if gaps:
-            return gap_planner.command(model, model.pin, tail)
+            return gap_planner.command(model, model.pin, tail, native=native)
         return session_review.execute(command, model, tail)
     if command == "serve":
         p.error("use a named evidence session for the handoff server")

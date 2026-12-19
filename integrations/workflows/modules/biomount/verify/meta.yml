@@ -1,0 +1,88 @@
+name: biomount_verify
+description: Compare two local evidence snapshots and replay a claim proof
+authors:
+  - Biomount contributors
+keywords:
+  - provenance
+  - evidence
+  - reproducibility
+  - quality control
+tools:
+  - biomount:
+      description: Verify the measurements and rules behind a biological claim.
+      homepage: https://github.com/HERRY423/Biomount
+      documentation: https://github.com/HERRY423/Biomount/blob/main/docs/workflows.md
+      licence: ["Apache-2.0"]
+input:
+  - - meta:
+        type: map
+        description: Study metadata with an id for the comparison
+    - baseline:
+        type: directory
+        description: First self-contained Biomount snapshot
+        ontologies: []
+    - current:
+        type: directory
+        description: Second self-contained Biomount snapshot
+        ontologies: []
+    - rules:
+        type: file
+        description: Claim comparison graph
+        pattern: "*.json"
+        ontologies: []
+  - export_crate:
+      type: boolean
+      description: Also generate and verify a local receipt for redistributable evidence
+output:
+  proof:
+    - - meta:
+          type: map
+          description: Original study metadata
+      - proof:
+          type: directory
+          description: Replayed claim evaluation
+          ontologies: []
+  summary:
+    - - meta:
+          type: map
+          description: Original study metadata
+      - summary.json:
+          type: file
+          description: Evaluation digest and counts by claim status
+          pattern: "summary.json"
+          ontologies: []
+  receipt:
+    - - meta:
+          type: map
+          description: Original study metadata
+      - receipt:
+          type: directory
+          description: Optional BCR and RO-Crate
+          ontologies: []
+  versions:
+    - versions.yml:
+        type: file
+        description: Local compatibility output with the Biomount version
+        pattern: "versions.yml"
+        ontologies: []
+  versions_biomount:
+    - - ${task.process}:
+          type: string
+          description: The name of the process
+      - biomount:
+          type: string
+          description: Tool name
+      - python -c "import biomount; print(biomount.__version__)":
+          type: eval
+          description: Read the installed Biomount version
+topics:
+  versions:
+    - - ${task.process}:
+          type: string
+          description: The name of the process
+      - biomount:
+          type: string
+          description: Tool name
+      - python -c "import biomount; print(biomount.__version__)":
+          type: eval
+          description: Read the installed Biomount version

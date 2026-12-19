@@ -260,21 +260,42 @@ function replayDiscovery(doc, rows, kernel, check) {
   const same = (x,y) => JSON.stringify(x) === JSON.stringify(y);
   const nominal = (a,b) => typeof a === typeof b && kernel.bm_compare(3,0,0,Number(a !== b)) === 1;
   const close = (x,y) => finite(x) && finite(y) && Math.abs(x-y) <= Math.max(1e-14,1e-12*Math.max(Math.abs(x),Math.abs(y)));
-  const pairs = new Map(), sources = new Map();
+  const pairs = new Map(), sources = new Map(), scopes = new Map();
+  const probabilityFields = ["pvalue","padj","q_value","AF","FDR","INFO.AF"];
+  const comparisons = ["==","!=","<","<=",">",">="];
   const handle = x => typeof x === "string" && /^@e[1-9][0-9]*$/.test(x);
   const probability = n => finite(n) && n >= 0 && n <= 1;
   const label = v => typeof v === "string" && v.length > 0 && [...v].length <= 256;
+  const quantitative = doc.statistics === "1.1.0";
+  check(doc.statistics === undefined || quantitative, "Unknown statistical rules");
+  const digits = n => n === 0 ? 0 : n.toExponential().split("e")[0].replace(".","").length;
+  const precision = n => n < 6 ? 0 : Math.min(n,15);
   check(rows && hex(doc.lock_sha256) && hex(doc.radar_sha256) &&
         Array.isArray(doc.nodes) && doc.nodes.length <= 4096 && Object.keys(doc.roots).length === rows.length);
   for (const family of doc.families) {
     const key = family.handle + ":" + family.side, members = new Map();
     check(handle(family.handle) && !pairs.has(key) && sides.includes(family.side));
     kernel.bm_data_reset();
+    let dp = 0, dq = 0, omitted = 0;
     for (const [id,p,q] of family.rows) {
-      check(!members.has(id) && finite(p) && finite(q) && kernel.bm_push(p,q) === 0);
+      check(label(id) && !members.has(id));
+      if (quantitative && q === null) {
+        const reason = family.excluded[id];
+        check(Object.hasOwn(family.excluded,id) && (p === null
+            ? ["raw_and_adjusted_missing","zero_mean","cook_outlier_reported"].includes(reason)
+            : probability(p) && reason === "independent_filter_reported"), "Invalid BH exclusion");
+        omitted++;
+      } else {
+        check(probability(p) && probability(q) && kernel.bm_push(p,q) === 0);
+        dp = Math.max(dp,digits(p));
+        dq = Math.max(dq,digits(q));
+      }
       members.set(id, {pvalue:p, padj:q});
     }
-    check(kernel.bm_stat(4,0) === 1, "Inconsistent BH family");
+    if (quantitative) check(Object.keys(family.excluded).length === omitted &&
+        same(family.precision,[precision(dp),precision(dq)]), "Changed BH precision or family");
+    check(kernel.bm_stat(quantitative ? 5 : 4, quantitative ? 100*precision(dp)+precision(dq) : 0) === 1,
+          "Inconsistent BH family");
     pairs.set(key,members);
   }
   for (const key of pairs.keys()) {
@@ -289,6 +310,13 @@ function replayDiscovery(doc, rows, kernel, check) {
             v.handle === inputs[i].handle && same(v.path,inputs[i].path) &&
             hex(v.receipt) && hex(v.source_sha256) && (v.actual === null || finite(v.actual) ||
             typeof v.actual === "string" || typeof v.actual === "boolean"));
+      check(v.evidence_type === undefined || (v.kind === "table" &&
+            ["observational","experimental"].includes(v.evidence_type)), "A prior cannot establish a reading");
+      if (node.scope !== undefined) {
+        check(inputs.length === 1 && hex(node.scope.context) && typeof node.scope.retracted === "boolean");
+        if (scopes.has(v.handle)) check(same(scopes.get(v.handle),node.scope), "Inconsistent source scope");
+        scopes.set(v.handle,node.scope);
+      }
       const ref = v.handle + ":" + side;
       if (sources.has(ref)) check(sources.get(ref) === v.source_sha256, "Conflicting source digests");
       sources.set(ref,v.source_sha256);
@@ -299,7 +327,7 @@ function replayDiscovery(doc, rows, kernel, check) {
               (v.column === v.path[1] || v.path[1] === "log2fc" && v.column === "log2FoldChange"));
         if (v.actual !== null) check(hex(v.row_sha256) && Number.isSafeInteger(v.line) && v.line >= 2);
       }
-      if (["pvalue","padj","q_value","AF","FDR"].includes(v.column)) {
+      if (probabilityFields.includes(v.column)) {
         if (v.actual !== null) check(probability(v.actual));
         if (op === "between") check(value.every(probability));
         else if (!["meta","posterior"].includes(op)) check(probability(value));
@@ -309,11 +337,11 @@ function replayDiscovery(doc, rows, kernel, check) {
         check((family.get(v.path[0])?.[v.column] ?? null) === v.actual);
       if (side === "current") {
         const prior = node.readings.baseline.observations[i];
-        check(v.column === prior.column && (!v.identity || !prior.identity || same(v.identity,prior.identity)));
+        check(v.evidence_type === prior.evidence_type && v.column === prior.column && (!v.identity || !prior.identity || same(v.identity,prior.identity)));
       }
       return v.actual;
     });
-    const x = values[0], code = ["==","!=","<","<=",">",">="].indexOf(op);
+    const x = values[0], code = comparisons.indexOf(op);
     check(["posterior","meta","between","labels","in"].includes(op) || code >= 0);
     if (op === "posterior" || op === "meta") {
       const keys = source.observations.map(v => JSON.stringify(
@@ -329,7 +357,11 @@ function replayDiscovery(doc, rows, kernel, check) {
         check(Array.isArray(value) && (op === "in" ? value.length <= 128 : value.length === 3 && value.every(Array.isArray)));
         const labels = op === "in" ? value : value.flat();
         check(labels.length && labels.every(label) && new Set(labels).size === labels.length);
-      } else check(finite(value) || code <= 1 && (label(value) || typeof value === "boolean"));
+      } else {
+        const info = source.observations[0].column === "INFO" && typeof value === "string" &&
+                     value.length > 0 && [...value].length <= 131072;
+        check(finite(value) || code <= 1 && (label(value) || info || typeof value === "boolean"));
+      }
     }
     if (values.includes(null)) return 0;
     if (op === "posterior" || op === "meta") {
@@ -339,11 +371,17 @@ function replayDiscovery(doc, rows, kernel, check) {
         for (const v of values) check(kernel.bm_push(v,0) === 0);
         const p = kernel.bm_stat(3,value[0]);
         check(close(p,source.posterior), "Posterior mismatch");
+        const opposing = quantitative && kernel.bm_stat(6,0) === 1;
+        check(source.conflict_reason === (opposing ? "opposing_bayes_factors" : undefined));
+        if (opposing) return 3;
         return p >= value[1] ? 1 : 2;
       }
       for (let i=0;i<values.length;i+=2) check(kernel.bm_push(values[i],values[i+1]) === 0);
       const [effect,q,i2] = [0,1,2].map(i => kernel.bm_stat(i,0));
       check(close(effect,source.effect) && close(q,source.q) && close(i2,source.i2_percent), "Pooled result mismatch");
+      const heterogeneous = quantitative && i2 > value[1];
+      check(source.conflict_reason === (heterogeneous ? "heterogeneity_above_limit" : undefined));
+      if (heterogeneous) return 3;
       return effect > value[0] && i2 <= value[1] ? 1 : 2;
     }
     if (op === "labels" || op === "in") {
@@ -385,7 +423,7 @@ function replayDiscovery(doc, rows, kernel, check) {
     const v = kernel.bm_node(op, op === 4 ? leaf(node,"baseline") : 0);
     check(v <= 3, "Invalid graph node");
     graph.push({id:node.id, op:node.op, children:node.children.map(k => index.get(k)),
-                test:node.test, readings:node.readings, baseline:states[v]});
+                test:node.test, readings:node.readings, scope:node.scope, baseline:states[v]});
     if (op === 4) {
       const next = leaf(node,"current");
       check(states[v] === node.readings.baseline.state && states[next] === node.readings.current.state,
@@ -447,7 +485,79 @@ function replayDiscovery(doc, rows, kernel, check) {
       check(!missing.size, "Manuscript reference does not identify a claim observation");
     }
   }
-  return {graph, roots, changed, visited, bindings:doc.bindings, lock:doc.lock_sha256,
+  // Scoped numeric predicates can share one measured value. Never edit the
+  // committed graph or use a simulation prior as a measurement.
+  const groups = new Map(), aggregates = new Set();
+  function field(v) {
+    return v.column ? [v.key, v.path[0], v.column] : v.path;
+  }
+  for (const [i,node] of graph.entries()) {
+    if (!node.test) continue;
+    const observations = node.readings.current.observations;
+    if (["meta","posterior"].includes(node.test.op)) {
+      for (const v of observations) aggregates.add(JSON.stringify([v.handle,field(v)]));
+      continue;
+    }
+    if (!node.scope || node.scope.retracted) continue;
+    const v = observations[0], key = JSON.stringify([node.scope.context,field(v)]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+    node.probability = probabilityFields.includes(v.column);
+    node.canInfer = comparisons.indexOf(node.test.op) >= 2 &&
+                    ["supported","falsified"].includes(node.current);
+  }
+  for (const ids of groups.values()) {
+    const numeric = ids.every(i => {
+      const {test,readings} = graph[i], v = readings.current.observations[0];
+      return v.actual === null && (test.op === "between" || finite(test.value)) &&
+             !aggregates.has(JSON.stringify([v.handle,field(v)]));
+    });
+    for (const i of ids) {
+      if (numeric) graph[i].measurement = ids;
+      if (ids.length > 1) graph[i].shared = true;
+    }
+  }
+  function validInput(node, x) {
+    return finite(x) && Math.abs(x) < 2**53 && (!node.probability || probability(x));
+  }
+  function infer(i, comparison, cutoff) {
+    const node = graph[i], q = comparisons.indexOf(comparison);
+    check(node.canInfer && q >= 2 && validInput(node,cutoff), "Invalid cutoff or premise");
+    const answer = kernel.bm_subsume(comparisons.indexOf(node.test.op), node.test.value,
+        states.indexOf(node.current), q, cutoff);
+    return answer ? states[answer] : "needs_source";
+  }
+  function measure(i, x) {
+    const ids = graph[i].measurement;
+    check(ids && validInput(graph[i],x), "Invalid hypothetical measurement");
+    const overrides = new Map();
+    for (const j of ids) {
+      const {op,value} = graph[j].test;
+      const pass = op === "between" ? kernel.bm_interval(x,...value) :
+        kernel.bm_compare(0,comparisons.indexOf(op),x,value);
+      check(pass === 0 || pass === 1);
+      overrides.set(j,pass === 1 ? 1 : 2);
+    }
+    const handle = kernel.bm_new();
+    check(handle > 0, "No free scenario handle");
+    try {
+      for (const [j,node] of graph.entries()) {
+        for (const c of node.children) check(kernel.bm_link(handle,c) === 0);
+        const value = node.test ? overrides.get(j) ?? states.indexOf(node.current) : 0;
+        const code = kernel.bm_append(handle,ops.indexOf(node.op),value);
+        check(code >= 0 && code <= 3);
+      }
+      const out = new Map();
+      for (const [name,j] of roots) {
+        const state = states[kernel.bm_read(handle,j)];
+        if (state !== graph[j].current) out.set(name,state);
+      }
+      return out;
+    } finally {
+      kernel.bm_drop(handle);
+    }
+  }
+  return {graph, roots, changed, visited, bindings:doc.bindings, lock:doc.lock_sha256, infer, measure,
     probe: (id,scenario,root) => states[kernel.bm_probe(id,scenario,root)]};
 }
 

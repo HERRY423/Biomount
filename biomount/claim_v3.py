@@ -6,13 +6,13 @@ import json
 from pathlib import Path
 
 from . import claim_fields, claims, execution, readset
+from .predicate_core import MAX_BYTES
 from .projects import json_bytes
 from .readset import claim_id
 from .snapshots import digest
 from .workspace import SIDES
 
 FORMAT = "biomount.claim.v3"
-MAX_BYTES = 4 << 20
 MAX_NODES, MAX_EDGES, MAX_DEPTH, MAX_CLAIMS = 4096, 16384, 64, 4096
 
 
@@ -157,7 +157,7 @@ def _receipts(observation):
     return {v for k, v in observation.items() if k == "receipt" or k.endswith("_receipt")}
 
 
-def evaluate(snaps, report, spec):
+def evaluate(snaps, report, spec, *, _receipt_engine=None):
     """Evaluate each node once. Emit one shared proof graph and root-specific receipts."""
     pins = claims.study_pins.get()
     if pins and (any(snaps[side].id != pins[side] for side in SIDES)
@@ -243,8 +243,9 @@ def evaluate(snaps, report, spec):
     for side, reads in comparison.reads.items():
         files[f"{side}.reads.json"] = reads.finish(required[side])
     counts = Counter(r["status"] for r in rows)
+    engine = _receipt_engine or execution.claim_kernel()
     result = {"format": "biomount.claim-evaluation.v3", "rules_sha256": rules,
-              "software_sha256": execution.claim_kernel().software_sha256, "semantics": execution.CLAIM_SEMANTICS,
+              "software_sha256": engine.software_sha256, "semantics": execution.CLAIM_SEMANTICS,
               "snapshots": {s: snap.id for s, snap in snaps.items()}, "drift_id": report["drift_id"],
               "redacted": private, "contains_sample_data": report["contains_sample_data"],
               "files_sha256": {k: digest(v) for k, v in files.items()},

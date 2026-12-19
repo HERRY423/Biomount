@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from . import bcr, belnap, capture, claim_v3, claims, evidence_session as session, execution, observed_facts, study, unified
+from . import bcr, belnap, capture, claim_v3, claims, evidence_session as session, evaluator, execution, observed_facts, study, unified
 from .projects import json_bytes
 from .readset import claim_id
 from .snapshots import digest, safe_path
@@ -29,6 +29,10 @@ def _ledger(root, expected):
                 raise ValueError("invalid tool input pin")
         elif event["kind"] in ("table", "anndata-var", "anndata-obs"):
             core.update(("key", "where", "identity", "delimiter", "check_bh"))
+            if "evidence_type" in event:
+                if event["kind"] != "table" or event["evidence_type"] not in session.EVIDENCE_TYPES:
+                    raise ValueError("invalid table evidence type")
+                core.add("evidence_type")
         else:
             raise ValueError("unknown source type")
         session._day(event["observed_on"])
@@ -51,13 +55,13 @@ def _ledger(root, expected):
     return events, objects
 
 
-def _evaluate(sources, nodes, roots):
+def _evaluate(sources, nodes, roots, *, native=None, incremental=None):
     plan, facts, depth = {}, {}, {}
-    if not isinstance(nodes, dict) or not isinstance(roots, dict) or len(nodes) > claim_v3.MAX_NODES:
+    if not isinstance(nodes, dict) or not isinstance(roots, dict) or len(nodes) > session.MAX_NODES:
         raise ValueError("invalid session graph")
     if not roots and not nodes:
         return {}, {}, {"claims": [], "events": [], "nodes": 0, "visited": 0, "summary": {}}
-    if not 1 <= len(roots) <= claim_v3.MAX_CLAIMS // 2:
+    if not 1 <= len(roots) <= session.MAX_CLAIMS:
         raise ValueError("invalid claim count")
     edges = 0
 
@@ -70,7 +74,8 @@ def _evaluate(sources, nodes, roots):
             if key != claim_v3._intern({}, node):
                 raise ValueError("invalid expression hash")
             if "inputs" in node:
-                facts[key] = sources.evaluate(node)
+                facts[key] = (incremental.fact(key, sources, node) if incremental is not None
+                              else sources.evaluate(node))
                 plan[key], depth[key] = ("predicate", []), 1
             else:
                 (op, children), = node.items()
@@ -78,7 +83,7 @@ def _evaluate(sources, nodes, roots):
                         or len(children) < (1 if op == "not" else 2) or len(set(children)) != len(children)):
                     raise ValueError("expected distinct operands")
                 edges += len(children)
-                if edges > claim_v3.MAX_EDGES:
+                if edges > session.MAX_EDGES:
                     raise ValueError("excessive edges")
                 depth[key] = 1 + max(visit(child, level + 1) for child in children)
                 plan[key] = op, children
@@ -91,63 +96,99 @@ def _evaluate(sources, nodes, roots):
     if len(plan) != len(nodes):
         raise ValueError("unreachable expressions")
     states = [{k: pair[side]["state"] for k, pair in facts.items()} for side in study.SIDES]
-    radar = belnap.compare(plan, roots, *states)
+    radar = belnap.compare(plan, roots, *states, native=native, incremental=incremental)
     return plan, facts, radar
 
 
+def _priors(view):
+    priors = {}
+    for name, declaration in view.config.get("priors", {}).items():
+        claim, _, slot = name.rpartition("#")
+        if not re.fullmatch("[1-9][0-9]*", slot) or set(declaration) != {"input", "model"}:
+            raise ValueError("expected a claim#ordinal and a model probability")
+        node = view.leaves(claim)[int(slot) - 1]
+        ref, model = declaration["input"], declaration["model"]
+        if node in priors or not isinstance(model, str) or not model.isprintable() or not 1 <= len(model) <= 128:
+            raise ValueError("repeated prior or invalid model name")
+        event = view.sources.events[ref["handle"]]
+        if event.get("evidence_type") != "in_silico_prior" or event["retracted"] is True:
+            raise ValueError("expected an unretracted in-silico source")
+        observation = view.sources.resolve(ref, "current", True)
+        p = observation["actual"]
+        if p is None or not 0 <= p <= 1:
+            raise ValueError("prior probability must be between zero and one")
+        priors[node] = {"type": "in_silico_prior", "model": model, "p_support": p,
+                        "source_sha256": event["current"], "receipt": observation["receipt"]}
+    return priors
+
+
 class Review:
-    def __init__(self, path, config, *, archived_reader=None):
-        if (set(config) - {"previous_lock", "links", "reviewed"} != {"name", "public", "date", "ledger_sha256", "nodes", "roots"}
+    def __init__(self, path, config, *, archived_reader=None, native=None, incremental=None, expected_bytes=None):
+        if (set(config) - {"previous_lock", "links", "reviewed", "priors", "checks"} != {"name", "public", "date", "ledger_sha256", "nodes", "roots"}
                 or "previous_lock" in config and not re.fullmatch("[0-9a-f]{64}", config["previous_lock"])
                 or type(config["public"]) is not bool or session._day(config["date"]) is None):
             raise ValueError("invalid session configuration")
         claim_id(config["name"])
         self.path, self.config = path, config
         self.events, objects = _ledger(path.parent.resolve(), config["ledger_sha256"])
-        if config["public"]:
-            for item in self.events:
-                if item["kind"] == "anndata-obs":
-                    raise ValueError("private annotation data")
-                if item["kind"] == "tool":
-                    for side in study.SIDES:
-                        data = capture._json(objects[item[side]])
-                        if data.get("contains_sample_data") or data.get("provenance", {}).get("contains_sample_data"):
-                            raise ValueError("private tool result")
-        self.sources = observed_facts.Sources(self.events, objects)
-        self.plan, self.facts, self.radar = _evaluate(self.sources, config["nodes"], config["roots"])
+        self._public = config["public"]
+        self.restricted_handles = frozenset(
+            item["handle"] for item in self.events
+            if any(session._restricted(item["kind"], objects[pin], item)
+                   for pin in {item["baseline"], item["current"]}))
+        if self._public and self.restricted_handles:
+            raise ValueError("private observation in public session")
+        self.native = native
+        self.legacy_reader = evaluator.old_session(archived_reader, config, self.events)
+        dialect = "linked" if "links" in config else "session"
+        quantitative = (config.get("checks") or any(item.get("check_bh") for item in self.events) or
+                        any(node.get("op") in ("meta", "posterior") for node in config["nodes"].values()))
+        self.quantitative = bool(quantitative and not self.legacy_reader and archived_reader != evaluator.pin(dialect))
+        self.sources = observed_facts.Sources(self.events, objects, modern=self.quantitative)
+        self.methodology = {}
+        if "checks" in config:
+            from . import methodology
+            if not self.quantitative or not config["checks"]:
+                raise ValueError("methodology requires the quantitative contract")
+            self.methodology = methodology.enforce(self.sources, config["checks"])
+        self.plan, self.facts, self.radar = _evaluate(self.sources, config["nodes"], config["roots"],
+                                                      native=native, incremental=incremental)
+        if native is not None:
+            native.check_readings(self, incremental.reused if incremental is not None else ())
         self.radar["radar_sha256"] = execution.digest([self.radar, self.facts, config])
         self.rows = {r["id"]: r for r in self.radar["claims"]}
+        self._bound_claims = {k: (r["root"], r["current"]) for k, r in self.rows.items()}
+        self.priors = _priors(self)
         from . import session_proposals
         session_proposals.check_reviewed(self)
-        kernel = execution.digest([digest(Path(mod.__file__).read_bytes().replace(b"\r\n", b"\n"))
-                                   for mod in (belnap, observed_facts, session, session_proposals, unified, claim_v3,
-                                               observed_facts.row_evidence)] +
-                                  [digest(Path(__file__).read_bytes().replace(b"\r\n", b"\n"))])
-        # Prior reader pins are allowed only for their own dialect. The rest
-        # of the lock, including every graph edge, is still reconstructed.
-        legacy = "f67468b4578f6cb3ad06438a5e05850c2a11b541ad7948a4efe6c0d97fc57cc7"
-        prior = "c7f0f2d0dac535a5c03b11173223e1bc092413d8b7d4ee2132379c746ddaa92b"
-        if "reviewed" not in config and "links" not in config:
-            if archived_reader == prior or (archived_reader == legacy and
-                    not any(term.get("op") in ("between", "in") for term in config["nodes"].values())):
-                kernel = archived_reader
+        kernel = self.legacy_reader or evaluator.pin(dialect, quantitative=self.quantitative)
         self.doc = {"format": unified.FORMAT,
                     "inputs": {"workflow": None, "paper": None, "bindings": [], "session": config},
                     "sources": {"session": {"reader_sha256": kernel, "reads": len(self.events),
                                             "radar_sha256": self.radar["radar_sha256"]}},
                     "bindings": None, "artifacts": {},
                     "graph_sha256": execution.digest([config["nodes"], config["roots"]])}
+        if not self.legacy_reader:
+            self.doc["sources"]["session"]["evaluator"] = evaluator.contract(dialect, quantitative=self.quantitative)
         if "links" in config:
             from . import linked_study
-            doc_reader = self.doc["sources"]["session"]
-            doc_reader["reader_sha256"] = execution.digest([kernel, digest(
-                Path(linked_study.__file__).read_bytes().replace(b"\r\n", b"\n"))])
-            if ("reviewed" not in config and
-                    archived_reader == "d4baffcd4b0f75720430f9f30cdb1f7e8f7d63e38aaf6fdb70a36ba2c4e64679"):
-                doc_reader["reader_sha256"] = archived_reader
             linked_study.connect(self)
+        # Check raw editions as well as handles. Projection can produce
+        # different compact tables from the very same model output.
+        roles = {}
+        for event in self.events:
+            prior = event.get("evidence_type") == "in_silico_prior"
+            for side in study.SIDES:
+                raw_pin = getattr(self, "table_context", {}).get(event["handle"], {}).get(side, event[side])
+                if roles.setdefault(raw_pin, prior) != prior:
+                    raise ValueError("a prior source cannot also be bound as observed evidence")
         raw = json_bytes(self.doc)
-        if len(raw) > claim_v3.MAX_BYTES or len(json_bytes(self.facts)) > 16 << 20:
+        if expected_bytes is not None and raw != expected_bytes:
+            raise ValueError("session differs from inputs")
+        # The size bound concerns stored fact payloads, not indentation in a
+        # pretty-printed report. Avoid formatting the entire graph a second time.
+        encoded = json.dumps(self.facts, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        if len(raw) > study.MAX_SESSION_LOCK or len(encoded) > session.MAX_FACTS:
             raise ValueError("session exceeds replay bounds")
         self.pin = digest(raw)
 
@@ -160,6 +201,8 @@ class Review:
             raise ValueError("provide updates for known table handles")
         with session.Session(prior.config["name"], root=root, public=prior.config["public"]) as owner:
             owner.previous_lock = prior.pin
+            owner.checks = prior.config.get("checks", [])
+            owner.priors = prior.config.get("priors", {})
             owner.nodes, owner.roots = prior.config["nodes"], prior.config["roots"]
             for item in prior.events:
                 handle = item["handle"]
@@ -183,12 +226,14 @@ class Review:
         return claim_v3._closure(self.rows[name]["root"], self.plan)
 
     def public(self):
-        if not self.config["public"] or not self.rows:
+        if not self._public or not self.config["public"] or not self.rows:
             raise ValueError("public session with explicit claims required")
 
     def prepared(self, full_graph=False):
         """Two presence bits per claim. Neither a missing bit nor a conflict is a Boolean verdict."""
         self.public()
+        if len(self.rows) > claim_v3.MAX_CLAIMS // 2:
+            raise ValueError("split a large planning graph into smaller portable receipts")
         graph = {"format": claim_v3.FORMAT, "nodes": {}, "claims": []}
         cells = {s: {} for s in study.SIDES}
         for name, row in self.rows.items():
@@ -213,12 +258,32 @@ class Review:
             report["discovery"] = proof(self)
         return snaps, report, graph
 
+    def preview_public(self, spec):
+        """Inspect exactly what a reviewed projection would release."""
+        from .public_projection import preview
+        return preview(self, spec)
+
+    def promote_public(self, root, spec, *, expect_promotion):
+        """Build a separate public session from a pinned scalar projection."""
+        from .public_projection import promote
+        return promote(self, root, spec, expect_promotion=expect_promotion)
+
+    def report(self, template, bindings=None):
+        """Compile a declarative report from this verified public review."""
+        from .living_report import Template
+        return Template(template, bindings).render(self)
+
     def gaps(self, policy=None):
         from . import gap_planner
-        return gap_planner.result(load(self.path, self.pin), policy)
+        return gap_planner.result(load(self.path, self.pin, native=self.native), policy, native=self.native)
+
+    def triage(self, policy=None, *, limit=None, fraction=None, budget=None):
+        from . import triage
+        return triage.plan(load(self.path, self.pin, native=self.native), policy, native=self.native,
+                           limit=limit, fraction=fraction, budget=budget)
 
     def statement(self):
-        return bcr.materialize(*self.prepared(), self.config["date"])[3]
+        return bcr.materialize(*self.prepared(), self.config["date"], engine=bcr.session_engine(self.legacy_reader, quantitative=self.quantitative))[3]
 
     def envelope(self, name):
         from .evidence_bus import issue
@@ -240,6 +305,10 @@ def seal(owner):
         raise ValueError("ledger changed during capture")
     config = dict(name=owner.name, public=owner.public, date=datetime.now(timezone.utc).date().isoformat(),
                   ledger_sha256=digest(raw), nodes=owner.nodes, roots=owner.roots)
+    if owner.checks:
+        config["checks"] = owner.checks
+    if owner.priors:
+        config["priors"] = owner.priors
     if owner.reviewed:
         config["reviewed"] = owner.reviewed
     if hasattr(owner, "links"):
@@ -254,7 +323,7 @@ def seal(owner):
     return {"sha256": review.pin, "reads": len(owner.events), **review.summary()}
 
 
-def load(path, pin):
+def load(path, pin, *, native=None, incremental=None):
     if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin):
         raise ValueError("expected independent session pin")
     try:
@@ -262,9 +331,8 @@ def load(path, pin):
         if not raw:
             raise ValueError("expected a unified lock")
         doc = claims._decode(raw)
-        review = Review(path, doc["inputs"]["session"], archived_reader=doc["sources"]["session"]["reader_sha256"])
-        if json_bytes(review.doc) != raw:
-            raise ValueError("session differs from inputs")
+        review = Review(path, doc["inputs"]["session"], archived_reader=doc["sources"]["session"]["reader_sha256"],
+                        native=native, incremental=incremental, expected_bytes=raw)
         return review
     except (OSError, EOFError, TypeError, IndexError, AttributeError, RecursionError, KeyError,
             ValueError, OverflowError, csv.Error) as exc:
@@ -277,19 +345,17 @@ def execute(command, model, tail):
     if command == "verify" and "--grounded" in options:
         at = tail.index("--grounded")
         tail = ["--grounded", *tail[:at], *tail[at + 1:]]
-    if command in ("publish", "trace", "watch", "claim", "verify") and tail[:1] != ["--grounded"]:
-        bridge = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-        bridge.add_argument("--native", type=Path)
-        if command == "publish":
-            bridge.add_argument("--full-graph", action="store_true")
-        extra, tail = bridge.parse_known_args(tail)
-        if extra.native:
-            from .native_graph import Kernel
-            Kernel(extra.native).check_facts(model)
+    if command == "publish" and any(s.partition("=")[0] == "--promote-public" for s in options):
+        from . import public_projection
+        return public_projection.command(model, tail)
     if command == "publish":
+        bridge = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        bridge.add_argument("--full-graph", action="store_true")
+        extra, tail = bridge.parse_known_args(tail)
         if not any(s.partition("=")[0] == "--date" for s in tail):
             tail = [*tail, "--date", model.config["date"]]
-        return bcr.main(tail, prepared=model.prepared(extra.full_graph))
+        return bcr.main(tail, prepared=model.prepared(extra.full_graph),
+                        engine=bcr.session_engine(model.legacy_reader, quantitative=model.quantitative))
     if command == "cite" or command == "verify" and tail[:1] == ["--grounded"]:
         from . import grounded
         return grounded.main([command, *(tail if command == "cite" else tail[1:])], compiler=model)

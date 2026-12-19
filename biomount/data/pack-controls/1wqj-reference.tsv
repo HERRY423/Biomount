@@ -1,0 +1,2 @@
+assay_id	summary_sha256	job_sha256	endpoint	unit	relation	kd	identity	components	reference
+NBP4-3-82	1ca7d3385264d9e6981dcc0681d7ace391e418e9ba40c2bcd6732b70c0fc67d1	def706fe9672ca76f5fb856e89cefe03a30f2fee57c0f3b4d711d4f6ec1e3f88	Kd	nM	=	865	reference	protein:80:bfa257c3a8f9aa7c5b8586706efa6852165429cdeace90967e2c0883a4b60831,protein:70:932a9a2ed2adb912817402aa49cb2d1d59ddc4a9fa579f7e0b9ddd2ac3f08099	10.1073/pnas.0605652103 Table 1

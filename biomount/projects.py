@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
+from .storage import WINDOWS_DEVICES, json_bytes
 from .resources import ResourceNotFound, _releases, dossier_markdown, gene_dossier
 from .tools import UNIPROT_ACC, parse_vcflike, protein_sequence, variant_annotate
 from .reference import Sequence
@@ -19,11 +20,6 @@ PROJECT_FORMAT = "biomount.project.v1"
 # Frozen paths use uppercase keys. HGNC includes names such as C4B_2
 # and HOXA@. An at sign is only valid at the very end of a symbol.
 GENE_KEY = r"[A-Z0-9][A-Z0-9._-]*@?"
-WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
-
-
-def json_bytes(value):
-    return (json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
 
 
 def gene_key(raw):

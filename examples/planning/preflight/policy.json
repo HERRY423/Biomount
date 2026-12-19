@@ -1,0 +1,19 @@
+{
+  "cost_unit": "tokens",
+  "groups": {
+    "panel": {
+      "members": ["panel-a#1", "panel-b#1"],
+      "outcomes": [
+        {"states": [true, true], "p": 0.8},
+        {"states": [false, true], "p": 0.1},
+        {"states": [false, false], "p": 0.1}
+      ]
+    }
+  },
+  "actions": {
+    "loose#1": {"label": "Recover the reported adjustment", "cost": 300, "kind": "data"},
+    "predicted#1": {"label": "Check the prediction against records", "cost": 100, "kind": "measurement"},
+    "independent#1": {"label": "Look up the independent score", "cost": 100, "kind": "data"},
+    "panel": {"label": "Check the two panel records together", "cost": 200, "kind": "data"}
+  }
+}

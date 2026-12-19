@@ -187,10 +187,10 @@ def compare(base, files):
     changed = set(git("diff", "--name-only", base, "--").decode().splitlines()) | (set(files) - original)
     parser = re.compile(
         r"(?:biomount|scripts)/(?:[^/]+/)*(?:(?:adapters|parsers|providers)/.+|\w*(?:adapter|parser|provider)\w*|"
-        r"unified|linked_study|observed_facts|evidence_session|session_review|watch_vcf|advisory_audit|capture|(?:workflow|nextflow|nfcore|snakemake)\w*|variants|reference|domain_evidence|omics\w*|"
+        r"radar\w*|delta_shards|study_tables|native_packs|unified|linked_study|observed_facts|evidence_session|session_review|watch_vcf|advisory_audit|capture|(?:workflow|nextflow|nfcore|snakemake)\w*|variants|reference|domain_evidence|omics\w*|"
         r"rna\w*|pathways|tenx|sites|spatial\w*|observatory(?:_sources|_inputs)?|columnar|clinvar_\w*|"
         r"vcv_\w*|mane|hgnc|gnomad|vep|assemblies|local_knowledge|sources|pubmed|indexes|callability|"
-        r"arrays|catalog|inciteful_capture|literature|projections|updates|vep_worker)\.(?:py|R|pl)")
+        r"selected_reader|vcf_projection|arrays|catalog|inciteful_capture|literature|projections|updates|vep_worker)\.(?:py|R|pl)")
     test = re.compile(r"tests/(?:.*/)?test_\w+\.py")
     # Moving an unchanged reader into a different source group is safe.
     def changed_parser(p):

@@ -80,11 +80,41 @@ export BM_LOCK_ROOT="$PWD" BM_LOCK_PLAN=plan.json
 nextflow run main.nf && bm lock "$BM_LOCK_ROOT" --check
 ```
 
-The plugin handles the `nf-core/sarek`, `nf-core/raredisease`, `nf-core/rnaseq`, `nf-core/differentialabundance` and `nf-core/scrnaseq` manifests. Declare the precise output files you use. The [contract test](../integrations/workflows/check-plan.sh) uses five manifest names with one small DSL2 flow and precomputed public files. It also checks failed runs and changed references. Run it with `bash integrations/workflows/check-plan.sh`. Full upstream pipeline runs and plugin registration remain separate work.
+Supply a manifest name such as `nf-core/rnaseq` or `example-lab/study.v2`. The adapter stores this `owner/workflow` label as provenance. It never fetches code or opens a path from it. Declare the precise output files you use. The [contract test](../integrations/workflows/check-plan.sh) uses seven manifest names with one small DSL2 flow and precomputed public files. It checks five established nf-core names, one additional nf-core name, a lab name, a changed reference and a failed run. Run it with `bash integrations/workflows/check-plan.sh`. These exercises cover the adapter contract. Full upstream pipeline runs and plugin registration remain separate work.
 
 ## Local Nextflow plugin and module
 
-Install the [development plugin](../integrations/workflows/nf-biomount/Plugin.groovy) against the full Nextflow 25.10.4 distribution in a fresh home. Place this checkout's `bm` on PATH.
+Install the [development plugin](../integrations/workflows/nf-biomount/README.md) against the full Nextflow 25.10.4 distribution in a fresh home. Place this checkout's `bm` on PATH.
+
+With Java 21 and Gradle 8.14, build the plugin archive with `gradle -p integrations/workflows/nf-biomount assemble`. To test the distribution pass the ZIP and its independently checked SHA-256 as the two arguments to `check-plan.sh`. The [workflow tests](../.github/workflows/spatial-workflows.yml) use the same ZIP with Nextflow 25.10.4 and the Nextflow 26.10.8 strict parser. Both versions passed the seven manifest cases locally. A failed workflow and a reference changed during the run each returned a nonzero exit code and left no lock.
+
+With nf-test 0.9.5, `bash integrations/workflows/check-module.sh` exercises the [module](../integrations/workflows/modules/biomount/verify/main.nf) offline. Both versions passed the proof and metadata check, optional export, a disabled step with no proof, and rejection of altered evidence. For direct downstream table review, use [`rnaseq/nf-core-de`](claim-packs.md).
+
+The module emits a software version topic and retains the YAML file for the local subworkflow. Local nf-core/tools 4.2.2 checks of the module, metadata and tests passed 39 checks. Two container checks remain open pending published Docker and Singularity images. The YAML output triggers one migration warning. Nextflow 26 also warns about the `when` clause required by this version of the nf-core module linter.
+
+### Run the actual module in a local image
+
+Use the [candidate Dockerfile](package-channels.md) and a reviewed local image ID. On Linux, use an unprivileged account with a local Docker socket and an executable Nextflow distribution. The [check](../integrations/workflows/check-image.py) runs the module with and without export and tests a copy with one altered evidence file. It rejects a failed run unless it sees the expected digest error and no output. The container uses the caller's numeric UID and GID, a read-only root filesystem, a private temporary filesystem, no network and one task-directory mount.
+
+~~~sh
+python integrations/workflows/check-image.py "$IMAGE_ID" --nextflow /path/to/nextflow
+~~~
+
+For a cluster where Apptainer runs without root privileges, convert the reviewed local image once. The archive and SIF below are temporary local files. Save the expected SIF digest independently before sharing it with another host. Conversion embeds metadata, so independently built archives can have different digests.
+
+~~~sh
+folder=$(mktemp -d)
+docker save -o "$folder/biomount.tar" "$IMAGE_ID"
+apptainer build --disable-cache "$folder/biomount.sif" "docker-archive://$folder/biomount.tar"
+sha256sum "$folder/biomount.sif"
+python integrations/workflows/check-image.py "sha256:$SIF_SHA256" --sif "$folder/biomount.sif" --nextflow /path/to/nextflow
+~~~
+
+Set `SIF_SHA256` to the verified hexadecimal digest. The test expects a local SIF, a simple temporary path and Apptainer with isolated networking available. It disables automatic mounts, binds only the staged task directory and checks the generated launcher. The Docker socket is unnecessary for SIF replay. Apptainer 1.6.1 passed both Nextflow versions locally, including the strict parser on version 26. Set `NXF_SYNTAX_PARSER=v2` for that run.
+
+The checkout regenerates the public snapshots and compares against the host command on those exact bytes. An implementation change can alter a new snapshot ID. For fixed input replay, `--fixture /path/to/inputs.zip` accepts the 425-file archive identified in the script. On the archived data, Nextflow 25.10.4 and 26.10.8 produced byte-identical summaries and matching statement digests. Both rejected the altered file. These local runs do not exercise an nf-core registry installation.
+
+### Enable the local plugin
 
 ```bash
 export NXF_HOME=$(mktemp -d)
@@ -100,4 +130,6 @@ Include [UTILS_BIOMOUNT](../integrations/workflows/subworkflows/utils_biomount/m
 
 With the optional tools installed, run `bash integrations/workflows/check.sh` from the checkout on Linux. The [check](../integrations/workflows/check.sh) uses a minimal DSL2 flow, an example manifest, a public ClinVar VCF and two historical snapshots. It exercises the plugin with correct and incorrect pins, compares Nextflow and [Snakemake](../integrations/workflows/Snakefile) summaries byte for byte, replays the proof and renders all four statuses with [MultiQC custom content](../integrations/workflows/summary_mqc.py). A successful replay can contain false or unknown claims. Use the summary to decide your release policy.
 
-The local check uses Nextflow 25.10.4, Snakemake 9.13.7, MultiQC 1.32 and miniwdl 1.13.1. The [WDL 1.2 task](../integrations/workflows/verify.wdl) receives a static check. Its runtime requires directory inputs and a runner with Biomount installed. Full nf-core pipelines, cloud runners and community registration need separate validation.
+The check script finishes with a static check of the [WDL 1.2 task](../integrations/workflows/verify.wdl). To run the task, use a runner that supports directory inputs, exposes the three declared environment variables and has the same `bm` executable on its path.
+
+In the December 2026 local exercise, Nextflow 25.10.4 and Snakemake 9.13.7 produced the same 285-byte summary. MultiQC 1.35 rendered it. A separate miniwdl 1.16.0 run used a local test backend restricted to this task's exact command. It produced the same summary and its proof passed independent CLI replay. The four statuses each occurred once. Changing the current evidence file invalidated replay. A separate Docker test streamed the same 425 input files to an unprivileged process with no network, a read-only root and no host mounts. It reproduced the summary and rejected the changed evidence. Full nf-core pipelines, managed cloud runners and community registration need separate validation.

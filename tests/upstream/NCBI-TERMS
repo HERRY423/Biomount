@@ -7,3 +7,12 @@ https://www.ncbi.nlm.nih.gov/clinvar/docs/maintenance_use/
 
 The ClinVar GRCh38 pseudoautosomal VCF is the unmodified 2026-12-08 gzip
 download. The same NCBI policy and ClinVar disclaimer apply.
+
+clinvar_20261215_grch38_window.vcf contains every header and all 55 records
+at chromosome 1 positions 55039894 to 55039948 inclusive from the NCBI
+ClinVar GRCh38 VCF dated 2026-12-15. The interval was fixed by the full
+extent of the gnomAD v4 example. The records are unmodified decompressed
+lines 147586 to 147640 of the 202,011,395-byte archive in sources.tsv.
+The same policy and disclaimer apply.
+Archive MD5 829f5cbbca67480d313230ddd2aa627f
+Archive SHA256 559c4c4f9cd354a0c99d502634a6420e8f3f93ca16e6265ce8abc59a030baa47

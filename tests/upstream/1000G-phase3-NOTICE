@@ -1,0 +1,16 @@
+The 1000 Genomes Project Consortium. A global reference for human genetic
+variation. Nature 526, 68–74 (2015). https://doi.org/10.1038/nature15393
+
+IGSR describes the 1000 Genomes Project data as available without embargo.
+See https://internationalgenome.org/IGSR_disclaimer/ and the EMBL-EBI terms
+linked there. No individual genotypes or sample identifiers are present here.
+
+1000G-phase3-sites.bgzf contains the exact first four BGZF members of the
+Phase 3 sites-only VCF listed in sources.tsv. Request HTTP bytes 0-42755
+inclusive, object size 1,980,074,620 bytes. Compressed SHA-256 is in sources.tsv.
+The fourth member ends inside a data line. Decode the four complete members
+and retain bytes through the last newline. This yields 253 header lines and
+1,661 unmodified data lines (261,467 bytes), SHA-256
+063c5b5ee811f55c8a6857f164c9f5d9a5bb78df87683167a5479f0787987d33.
+The aggregate counts in this file are a parsing control. They do not
+establish a population-specific filtering allele frequency or a diagnosis.

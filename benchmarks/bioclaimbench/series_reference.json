@@ -1,0 +1,17 @@
+{
+  "builds": {
+    "GRCh37": {
+      "decoded_vcf_sha256": "9e0514aa2a72361d9e01d52c08b02fc81ee139abcca852364951619c071c4b2f",
+      "events": 28918,
+      "expected_sha256": "6e9d16f4a7791b4bccb6fe4d1ace58f1c7442dba6cbbc816485ae18ca5b9e74e",
+      "sites": 4139397
+    },
+    "GRCh38": {
+      "decoded_vcf_sha256": "1c6782454d5d49f0329cd9bd94761272fb953b873d59bca2bd2cbfd4f232577d",
+      "events": 28919,
+      "expected_sha256": "a71381e8ea73cdb93a3fa9a81eec4100f46a5eeb574e1697406d24720ae9782a",
+      "sites": 4139142
+    }
+  },
+  "months_sha256": "5a78d517cd9ac3bc7951ddf503560bd16892a1e3991c38016640728a5cd01972"
+}

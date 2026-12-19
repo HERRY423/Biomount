@@ -18,6 +18,10 @@ select{width:100%;font:inherit;color:inherit;padding:.6rem;border-radius:6px;bor
 #tree details.conflict{border-color:#b46326;background:#fff8ec}summary{cursor:pointer;font-weight:600}
 #tree{overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.82rem}.scenario{background:#eef5ee;padding:12px}
 #result{max-height:23rem;overflow:auto}
+.scenario{margin:14px 0;border-radius:8px}.scenario p{margin:6px 0}
+.controls{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:12px 0}
+.controls input{margin:0;min-width:8em;flex:1;width:9em}.controls select{width:5rem}
+.scenario output{margin:.6em 0;color:#134f48;font-size:.92rem}
 </style>
 <main>
 <header>BIOMOUNT &nbsp; / &nbsp; OFFLINE REVIEW</header>
@@ -82,7 +86,44 @@ function inspectEvidence(rows) {
         add(details,"summary","Predicate and observations");
         add(details,"pre",JSON.stringify({spec,readings},null,2));
       }
-      if (proof && raw.action) {
+      if (proof && (raw.canInfer || raw.measurement)) {
+        const panel = add(section,"div","","scenario"), trial = Boolean(raw.measurement);
+        add(panel,"strong",trial ? "Try one measurement" : "Can this premise answer another cutoff?");
+        add(panel,"p",trial ? "One value updates all "+raw.measurement.length+" linked tests. The receipt stays fixed." :
+          "Use the recorded "+spec.op+" "+spec.value+" decision alone. The original data stays closed.");
+        const form = add(panel,"form","","controls");
+        let compare;
+        if (!trial) {
+          compare = add(form,"select","");
+          compare.setAttribute("aria-label","New comparison");
+          for (const op of ["<","<=",">",">="]) add(compare,"option",op).value = op;
+          compare.value = spec.op;
+        }
+        const number = add(form,"input","");
+        number.type = "number"; number.step = "any"; number.required = true;
+        number.setAttribute("aria-label",trial ? "Hypothetical value" : "New cutoff");
+        number.placeholder = raw.probability ? "0 to 1" : "Numeric value";
+        if (raw.probability) { number.min = "0"; number.max = "1"; }
+        if (!trial) number.value = String(spec.value);
+        add(form,"button",trial ? "Try value" : "Check cutoff").type = "submit";
+        const note = add(panel,"output","");
+        note.setAttribute("aria-live","polite");
+        form.oninput = () => { note.textContent = ""; };
+        form.onsubmit = event => {
+          event.preventDefault();
+          try {
+            if (trial) {
+              const changes = proof.measure(i,number.valueAsNumber);
+              note.textContent = changes.size ? [...changes].map(([id,status])=>id+" → "+status).join("\n") :
+                "No claim would change for this value.";
+            } else {
+              const next = proof.infer(i,compare.value,number.valueAsNumber);
+              note.textContent = next === "needs_source" ? "This bound is insufficient. Check the original source." :
+                "Follows from this premise · "+next;
+            }
+          } catch { note.textContent = "Cannot evaluate this input. Check the value and its range."; }
+        };
+      } else if (proof && raw.action && !raw.shared && !raw.scope?.retracted) {
         const a=proof.probe(i,1,root), b=proof.probe(i,2,root);
         add(section,"p","What if this "+(op==="merge"?"dispute":"premise")+" were resolved? If supported → "+a+
             ". If refuted → "+b+". All other inputs stay fixed.","scenario");

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import (claim_v3, claims, evidence_session as session, execution, unified,
+from . import (claim_v3, claims, evidence_session as session, evaluator, execution, unified,
                watch_lock, workflow_adapter as adapter)
 from .readset import claim_id
 from .snapshots import digest, safe_path
@@ -59,13 +59,14 @@ def _read(root, name):
     return unified._read(safe_path(root, name))
 
 
-def _pipeline(root, flow):
+def _pipeline(root, flow, legacy=False):
     if flow == {}:
         return None
     if not isinstance(flow, dict) or set(flow) not in ({"workflow", "revision", "inline"}, {"workflow", "revision", "params"}):
         raise ValueError("invalid pipeline links")
     name, revision = flow["workflow"], flow["revision"]
-    if name not in adapter.PIPELINES or not adapter.LABEL.fullmatch(revision):
+    adapter.pipeline(name)
+    if not isinstance(revision, str) or not adapter.LABEL.fullmatch(revision):
         raise ValueError("unsupported pipeline or revision")
     inline = "inline" in flow
     raw = None if inline else _read(root, flow["params"])
@@ -88,51 +89,111 @@ def _pipeline(root, flow):
             raise ValueError("inline parameters permit only reference keys and labels")
     return dict(workflow=name, revision=revision, labels=labels, references=refs,
                 parameters_sha256=execution.digest(params) if inline else digest(raw),
-                reader_sha256=digest(Path(adapter.__file__).read_bytes().replace(b"\r\n", b"\n")))
+                reader_sha256=evaluator.PIPELINE_040 if legacy else evaluator.pin("pipeline"))
 
 
-def _context(root, links):
+def _context(root, links, legacy=False):
     raw = _read(root, links["plan"])
     recipe = claims._decode(raw)
-    if (not isinstance(recipe, dict) or set(recipe) - {"name", "public", "tables", "claims", "paper", "bindings"}
+    if (not isinstance(recipe, dict) or set(recipe) - {"name", "public", "tables", "claims", "paper", "bindings", "priors", "checks"}
             or not isinstance(recipe.get("tables"), dict) or not 1 <= len(recipe["tables"]) <= 128
             or not isinstance(recipe.get("claims"), dict) or not recipe["claims"]
             or type(recipe.get("public", False)) is not bool):
         raise ValueError("expected a study name, tables and claims")
     claim_id(recipe["name"])
-    flow = _pipeline(root, links["flow"])
+    flow = _pipeline(root, links["flow"], legacy)
     pin = execution.digest([digest(raw), flow])
     if links.get("source_pin", pin) != pin:
         raise ValueError("reference, parameters or plan changed since preflight")
     return recipe, flow, pin
 
 
-def _tables(root, recipe):
+def _requests(root, recipe):
+    # Reuse the rule compiler. Never infer a selector by searching arbitrary strings.
+    compiler = session.Session(recipe["name"], root=root)
+    compiler._active = True
+    fields = {k: session.Field(compiler, k) for k in recipe["tables"]}
+    _compile(compiler, fields, recipe["claims"], recipe.get("priors"))
+    requested = {k: set() for k in fields}
+    for node in compiler.nodes.values():
+        for ref in node.get("inputs", []):
+            requested[ref["handle"]].add(tuple(ref["path"]))
+    for spec in compiler.priors.values():
+        ref = spec["input"]
+        requested[ref["handle"]].add(tuple(ref["path"]))
+    return requested
+
+
+def _local(root, declaration, name):
+    if name.startswith("lamin://"):
+        if not re.fullmatch(r"lamin://[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:artifact/)?[A-Za-z0-9_-]+", name):
+            raise ValueError("expected a versioned Lamin artifact URI")
+        binding = declaration.get("local", {}).get(name)
+        if (not isinstance(binding, dict) or set(binding) != {"path", "sha256"} or
+                not re.fullmatch("[a-f0-9]{64}", binding["sha256"])):
+            raise ValueError("bind the Lamin URI to a local path and SHA-256")
+        return safe_path(root, binding["path"]), binding["sha256"]
+    return safe_path(root, name), None
+
+
+def _tables(root, recipe, *, legacy=False):
+    from . import selected_reader as reader
+    requested = None
     for alias, declaration in recipe["tables"].items():
         claim_id(alias)
         if (not isinstance(declaration, dict) or declaration.get("role") not in ("source", "artifact")
                 or set(declaration) - {"role", "path", "before", "key", "identity", "where", "check_bh",
-                                       "observed_on", "retracted", "assembly", "family"}):
+                                       "observed_on", "retracted", "assembly", "family", "evidence_type",
+                                       "project", "engine", "tabix", "local"}):
             raise ValueError("invalid study table declaration")
-        if "before" in declaration:
-            def variant_type(path):
-                return "vcf" if path.endswith((".vcf", ".vcf.gz")) else "csv" if path.endswith(".csv") else "tsv"
-            if variant_type(declaration["before"]) != variant_type(declaration["path"]):
-                raise ValueError("use the same format for both editions")
-        info, data = {}, {}
-        for side, path in (("baseline", declaration.get("before", declaration["path"])),
-                           ("current", declaration["path"])):
-            raw = session._bytes(safe_path(root, path))
-            info[side] = digest(raw)
-            if path.endswith((".vcf", ".vcf.gz")):
-                if declaration["key"] != "allele":
-                    raise ValueError("VCF key must be allele")
-                raw = _vcf(raw, declaration.get("assembly"), recipe.get("public", False))
-            data[side] = raw
+        if (type(declaration.get("project", False)) is not bool or type(declaration.get("tabix", False)) is not bool
+                or legacy and declaration.keys() & {"project", "engine", "tabix", "local", "evidence_type"}):
+            raise ValueError("invalid projection options for this reader")
+        names = {"current": declaration["path"], "baseline": declaration.get("before", declaration["path"])}
+        if "local" in declaration and set(declaration["local"]) != {x for x in names.values() if x.startswith("lamin://")}:
+            raise ValueError("local bindings must match the declared Lamin references")
+        paths = {side: _local(root, declaration, name) for side, name in names.items()}
+        def kind(path):
+            return "vcf" if path.name.endswith(reader.VARIANTS) else "csv" if path.suffix == ".csv" else "table"
+        if len({kind(path) for path, _ in paths.values()}) != 1:
+            raise ValueError("use the same format for both editions")
+        projected = not legacy and (declaration.get("project") or "engine" in declaration or
+                    "tabix" in declaration or "local" in declaration or any(
+                        path.name.endswith(reader.VARIANTS + reader.COLUMNS + reader.ARRAYS)
+                        or path.stat().st_size > session.MAX_OBJECT for path, _ in paths.values()))
+        if projected and any(alias in (c.get("table"), c.get("left"), c.get("right"))
+                             for c in recipe.get("checks", [])):
+            raise ValueError("methodology checks require complete unprojected tables")
+        if projected and requested is None:
+            requested = _requests(root, recipe)
+        info, data, loaded = {}, {}, {}
+        for side, (path, expect) in paths.items():
+            if path not in loaded:
+                if projected:
+                    loaded[path] = reader.project(root, declaration, path, requested[alias], recipe.get("public", False))
+                else:
+                    raw = session._bytes(path)
+                    pin = digest(raw)
+                    if kind(path) == "vcf":
+                        if declaration["key"] != "allele":
+                            raise ValueError("VCF key must be allele")
+                        raw = _vcf(raw, declaration.get("assembly"), recipe.get("public", False))
+                    loaded[path] = (pin, None, raw)
+            info[side], index, data[side] = loaded[path]
+            if expect and info[side] != expect:
+                raise ValueError("local Lamin artifact differs from its trusted digest")
+            if index:
+                info[side + "_index"] = index
+        if projected:
+            info["projected"] = True
         metadata = dict(key=declaration["key"], where=declaration.get("where", {}),
                         identity=declaration.get("identity", []), check_bh=declaration.get("check_bh", False),
-                        delimiter="," if declaration["path"].endswith(".csv") else "\t",
+                        delimiter="," if not projected and declaration["path"].endswith(".csv") else "\t",
                         observed_on=declaration.get("observed_on"), retracted=declaration.get("retracted"))
+        if "evidence_type" in declaration:
+            if declaration["evidence_type"] not in session.EVIDENCE_TYPES:
+                raise ValueError("invalid evidence type")
+            metadata["evidence_type"] = declaration["evidence_type"]
         if "family" in declaration:
             family = _read(root, declaration["family"])
             ids = family.decode().splitlines()
@@ -148,7 +209,7 @@ def _tables(root, recipe):
         yield alias, declaration, data, info, metadata
 
 
-def _compile(owner, fields, recipes):
+def _compile(owner, fields, recipes, priors=None):
     def field(path):
         if not isinstance(path, list) or len(path) != 3 or not all(isinstance(s, str) for s in path):
             raise ValueError("field requires table, row and column")
@@ -176,33 +237,53 @@ def _compile(owner, fields, recipes):
         raise ValueError("unsupported recipe predicate")
     for name, spec in recipes.items():
         owner.claim(name, expression(spec))
+    if priors is not None:
+        for action, prior in priors.items():
+            if set(prior) != {"source", "model"}:
+                raise ValueError("expected a prior source and model")
+            owner.prior(action, field(prior["source"]), model=prior["model"])
+
+
+def _checks(recipe, aliases):
+    checks = recipe.get("checks", [])
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        raise ValueError("expected a list of design checks")
+    return [{k: aliases[v] if k in ("table", "left", "right") else v for k, v in c.items()} for c in checks]
 
 
 def connect(review):
     """Reconstruct live edges against the archived bytes before showing or publishing the graph."""
     config, doc = review.config, review.doc
     root = review.path.parent.resolve()
-    recipe, pipeline, _ = _context(root, config["links"])
+    recipe, pipeline, _ = _context(root, config["links"], bool(review.legacy_reader))
     if (recipe["name"] != config["name"] or recipe.get("public", False) != config["public"]
             or len(recipe["tables"]) != len(review.events)):
         raise ValueError("plan differs from the session")
     if pipeline:
         doc["sources"]["pipeline"] = pipeline
     aliases = {}
-    for event, (alias, item, data, info, meta) in zip(review.events, _tables(root, recipe)):
+    review.table_context = {}
+    for event, (alias, item, data, info, meta) in zip(review.events, _tables(root, recipe, legacy=bool(review.legacy_reader))):
         if (event["kind"] != "table" or any(event[k] != v for k, v in meta.items())
                 or any(event[k] != digest(data[k]) for k in data)):
             raise ValueError("changed table or selector")
+        if item.get("evidence_type") != event.get("evidence_type"):
+            raise ValueError("changed evidence type")
         if pipeline and item.get("assembly") and pipeline["labels"].get("genome", item["assembly"]) != item["assembly"]:
             raise ValueError("incompatible VCF genome")
         destination = doc["sources"] if item["role"] == "source" else doc["artifacts"]
         destination.setdefault("tables", {})[alias] = dict(info, handle=event["handle"], key=item["key"])
         aliases[alias] = event["handle"]
+        review.table_context[event["handle"]] = dict(alias=alias, role=item["role"],
+                                                       assembly=item.get("assembly"), current=info["current"],
+                                                       baseline=info["baseline"], projected=info.get("projected", False))
     # Replay the data-only expression compiler without writing a second lock.
     compiler = session.Session(config["name"], root=root)
     compiler._active = True
-    _compile(compiler, {k: session.Field(compiler, v) for k, v in aliases.items()}, recipe["claims"])
-    if compiler.roots != config["roots"] or compiler.nodes != config["nodes"]:
+    _compile(compiler, {k: session.Field(compiler, v) for k, v in aliases.items()}, recipe["claims"], recipe.get("priors"))
+    if (compiler.roots != config["roots"] or compiler.nodes != config["nodes"]
+            or compiler.priors != config.get("priors", {})
+            or _checks(recipe, aliases) != config.get("checks", [])):
         raise ValueError("changed rule graph")
     paper, bindings = recipe.get("paper"), recipe.get("bindings", [])
     if bool(paper) != bool(bindings):
@@ -224,7 +305,7 @@ def command(argv):
     p = argparse.ArgumentParser(prog="bm lock", allow_abbrev=False, description=__doc__)
     p.add_argument("--plan", required=True, help="data-only recipe relative to --root")
     p.add_argument("--root", type=Path, default=Path.cwd())
-    p.add_argument("--workflow", choices=adapter.PIPELINES)
+    p.add_argument("--workflow", type=adapter.pipeline, metavar="OWNER/NAME")
     p.add_argument("--revision")
     p.add_argument("--params")
     p.add_argument("--preflight", action="store_true")
@@ -256,7 +337,8 @@ def command(argv):
             fields = {}
             for alias, _, data, _, meta in _tables(root, recipe):
                 fields[alias] = s._append("table", data["current"], before=data["baseline"], **meta)
-            _compile(s, fields, recipe["claims"])
+            _compile(s, fields, recipe["claims"], recipe.get("priors"))
+            s.checks = _checks(recipe, {k: field.handle for k, field in fields.items()})
         print(json.dumps(s.receipt))
         return 0
     except (KeyError, TypeError, AttributeError, csv.Error, EOFError, IndexError, RecursionError, OverflowError) as exc:

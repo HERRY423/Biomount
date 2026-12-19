@@ -1,0 +1,373 @@
+{
+  "cases": {
+    "1A4Y": {
+      "assay_scope": {
+        "endpoint": "Ki",
+        "pmid": "2706246",
+        "reason": "The cited observation reports Ki. The audit accepts only an explicit Kd measurement. Matching canonical polymers alone do not establish sample identity.",
+        "source": "10.1021/bi00427a031",
+        "unit": "M",
+        "value": "7.1e-16"
+      },
+      "job_file": "fold_ssipe_1a4y_job_request.json",
+      "job_sha256": "d3ddd750485b96b842d621c7d552aab8e1317fcc944457b733837c49f8c84acc",
+      "model": [
+        "protein:460:8a8c6c1ad3d734677f009f186031e8fdf99fc9a775911e167e120a775bf7bcfe",
+        "protein:123:57b93d17b8cfc02725d882919dde8c5294f5d4a9b7fb86ead39b33f68c8f531f"
+      ],
+      "reference": {
+        "1A4Y_1": {
+          "component": "protein:460:8a8c6c1ad3d734677f009f186031e8fdf99fc9a775911e167e120a775bf7bcfe",
+          "nonstandard": false
+        },
+        "1A4Y_2": {
+          "component": "protein:123:57b93d17b8cfc02725d882919dde8c5294f5d4a9b7fb86ead39b33f68c8f531f",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.92,\n  0.92\n ],\n \"chain_pair_iptm\": [\n  [\n   0.93,\n   0.92\n  ],\n  [\n   0.92,\n   0.87\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   1.28\n  ],\n  [\n   1.3,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.93,\n  0.87\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.92,\n \"num_recycles\": 10.0,\n \"ptm\": 0.93,\n \"ranking_score\": 0.92\n}",
+      "summary_file": "fold_ssipe_1a4y_summary_confidences_0.json",
+      "summary_sha256": "9847fbda19f09a790209319bd66b6f0578827c76d84adbcff55c603143de6bfd"
+    },
+    "1E50": {
+      "job_file": "fold_ssipe_1e50_job_request.json",
+      "job_sha256": "45268a62151708a669b140c8082b1d4698002132deb984c2caff86d34739fe2a",
+      "model": [
+        "protein:115:387027bf2d49e5e4e7ba3bbaf121c823f92cf160a3cf086f8ac9eccda8f1c949",
+        "protein:130:73ca10b85b681e99beffe4e75077a2d14573542284c7e8886abef93f39f3d3bf"
+      ],
+      "reference": {
+        "1E50_1": {
+          "component": "protein:134:58822fbb365e52c4e6ac5ada7152755034924d06ade86c28969330768f23ea25",
+          "nonstandard": false
+        },
+        "1E50_2": {
+          "component": "protein:134:c1f291155c00e66d99e23b51e23b8bc5e6741a8d2228401b1dda935ea5e15965",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.92,\n  0.92\n ],\n \"chain_pair_iptm\": [\n  [\n   0.9,\n   0.92\n  ],\n  [\n   0.92,\n   0.88\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.82\n  ],\n  [\n   0.8,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.9,\n  0.88\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.92,\n \"num_recycles\": 10.0,\n \"ptm\": 0.92,\n \"ranking_score\": 0.92\n}",
+      "summary_file": "fold_ssipe_1e50_summary_confidences_0.json",
+      "summary_sha256": "dac64a056f49d013366c389b57e14ebd108fe366c5c1148ce66010e856654650"
+    },
+    "1LFD": {
+      "assay_scope": {
+        "reason": "Section 2 describes full-length Ras for biochemical studies. RCSB PDB 1LFD entity 2 maps to 167 residues. No matched assay is supplied.",
+        "source": "10.1016/S0014-5793(99)00555-4"
+      },
+      "job_file": "fold_ssipe_1lfd_job_request.json",
+      "job_sha256": "72171ec20aea856c530152f3cfde8b3d2cd3e4cae1e6b67171bb082f5c128085",
+      "model": [
+        "protein:87:6d3621cc991b37374b82344b5340824c0b8246dbe39ea4b22373f5a38371576f",
+        "protein:167:078ef35cd6451eb213772fd5928350af2f31df8916cade598397a5fcf53d8600"
+      ],
+      "reference": {
+        "1LFD_1": {
+          "component": "protein:87:6d3621cc991b37374b82344b5340824c0b8246dbe39ea4b22373f5a38371576f",
+          "nonstandard": false
+        },
+        "1LFD_2": {
+          "component": "protein:167:078ef35cd6451eb213772fd5928350af2f31df8916cade598397a5fcf53d8600",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.62,\n  0.62\n ],\n \"chain_pair_iptm\": [\n  [\n   0.82,\n   0.62\n  ],\n  [\n   0.62,\n   0.84\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   3.32\n  ],\n  [\n   4.45,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.82,\n  0.84\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.62,\n \"num_recycles\": 10.0,\n \"ptm\": 0.77,\n \"ranking_score\": 0.65\n}",
+      "summary_file": "fold_ssipe_1lfd_summary_confidences_0.json",
+      "summary_sha256": "83ff57a935d838ebac71d1b4e38c768ccd244450fe1aebf5c3509f2f95f22d9d"
+    },
+    "1S1Q": {
+      "job_file": "fold_ssipe_1s1q_job_request.json",
+      "job_sha256": "9a877083115fc7386ecbbb9173d03732dd762bb1e9c3e95716ae9fa6f92f0d39",
+      "model": [
+        "protein:141:6e44c987b355b0a5def7239106aea24cb3f657a6d07f24d4b97838f4a41799ef",
+        "protein:72:f80637236ecf7f46f96680b2d0cf4bea48ecfd221aee9edf1c2e149911e4ea93"
+      ],
+      "reference": {
+        "1S1Q_1": {
+          "component": "protein:145:13991d3192948e22f3959b3bbcb394ebaf919386c9280967f2ca00cc3a518314",
+          "nonstandard": true
+        },
+        "1S1Q_2": {
+          "component": "protein:76:233b4b0b8c4616095bc3249f9375fc345d32af7deaef07117d0383c51d6f19aa",
+          "nonstandard": true
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.89,\n  0.89\n ],\n \"chain_pair_iptm\": [\n  [\n   0.91,\n   0.89\n  ],\n  [\n   0.89,\n   0.86\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.95\n  ],\n  [\n   0.95,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.91,\n  0.86\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.89,\n \"num_recycles\": 10.0,\n \"ptm\": 0.91,\n \"ranking_score\": 0.9\n}",
+      "summary_file": "fold_ssipe_1s1q_summary_confidences_0.json",
+      "summary_sha256": "03cfb50713aca9461b0603a2e680c75f85bc7bf7212a30bb0f56ed06c5352153"
+    },
+    "1WQJ": {
+      "job_file": "fold_ssipe_1wqj_job_request.json",
+      "job_sha256": "def706fe9672ca76f5fb856e89cefe03a30f2fee57c0f3b4d711d4f6ec1e3f88",
+      "model": [
+        "protein:80:bfa257c3a8f9aa7c5b8586706efa6852165429cdeace90967e2c0883a4b60831",
+        "protein:62:ae0e0259227bc263a4949c626f42dc8e4d7b39753de99e700ab052fda82565ed"
+      ],
+      "published": {
+        "doi": "10.1073/pnas.0605652103",
+        "kd_nm": 865,
+        "location": "Table 1, IGF-1 and NBP4(3-82), 865 \u00b1 78 nM"
+      },
+      "reference": {
+        "1WQJ_1": {
+          "component": "protein:80:bfa257c3a8f9aa7c5b8586706efa6852165429cdeace90967e2c0883a4b60831",
+          "nonstandard": false
+        },
+        "1WQJ_2": {
+          "component": "protein:70:932a9a2ed2adb912817402aa49cb2d1d59ddc4a9fa579f7e0b9ddd2ac3f08099",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.87,\n  0.87\n ],\n \"chain_pair_iptm\": [\n  [\n   0.82,\n   0.87\n  ],\n  [\n   0.87,\n   0.71\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.89\n  ],\n  [\n   0.84,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.82,\n  0.71\n ],\n \"fraction_disordered\": 0.11,\n \"has_clash\": 0.0,\n \"iptm\": 0.87,\n \"num_recycles\": 10.0,\n \"ptm\": 0.85,\n \"ranking_score\": 0.92\n}",
+      "summary_file": "fold_ssipe_1wqj_summary_confidences_3.json",
+      "summary_sha256": "1ca7d3385264d9e6981dcc0681d7ace391e418e9ba40c2bcd6732b70c0fc67d1"
+    },
+    "1Z7X": {
+      "job_file": "fold_ssipe_1z7x_job_request.json",
+      "job_sha256": "d98ebf89e70f9de4e7ccaf0c7b1a6433fb792d6fe0479421bb37facaaf3c24ea",
+      "model": [
+        "protein:460:8a8c6c1ad3d734677f009f186031e8fdf99fc9a775911e167e120a775bf7bcfe",
+        "protein:126:13943e5c8978de6b1989f3d4201ceb94ecfffb05558d4374e415a0d89b80736d"
+      ],
+      "reference": {
+        "1Z7X_1": {
+          "component": "protein:129:ec4b0247fd33c3e6982c8c2a5b481be106c1ea965bc01700ed90cf2deda37c77",
+          "nonstandard": false
+        },
+        "1Z7X_2": {
+          "component": "protein:461:b45e15b9cea806bbd0f9999b2d0d2d078f6e3ddf6f23626aeebe27f3b37edd69",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.93,\n  0.93\n ],\n \"chain_pair_iptm\": [\n  [\n   0.92,\n   0.93\n  ],\n  [\n   0.93,\n   0.88\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   1.21\n  ],\n  [\n   1.15,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.92,\n  0.88\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.93,\n \"num_recycles\": 10.0,\n \"ptm\": 0.93,\n \"ranking_score\": 0.93\n}",
+      "summary_file": "fold_ssipe_1z7x_summary_confidences_0.json",
+      "summary_sha256": "b16791ad8cc0915539f8a7ca50d50aa481496ef8885a074048e089b4ae6bb45b"
+    },
+    "2FTL": {
+      "job_file": "fold_ssipe_2ftl_job_request.json",
+      "job_sha256": "dad4a5cdca3bc258e8441b81969fabab4e650203f14aed1f53e1428bff629532",
+      "model": [
+        "protein:222:d3a3160fafe0b411ac406fed7357b8c5a65a1697c34c0ddfa5d7009c3314687d",
+        "protein:57:56edb52161c36fd4f25efc88745fa0c3251ec2bea762cafdafbf58482a4b4ce2"
+      ],
+      "reference": {
+        "2FTL_1": {
+          "component": "protein:223:4b9b3cdf396aaf2d08a261ad71eb7b26e7db5965b46d697928fe439d8062b168",
+          "nonstandard": true
+        },
+        "2FTL_2": {
+          "component": "protein:58:70b8ee8cfe717fd0ba7d4d5a9b53a0c7587ddc9b2623765f9866fe1773f4febb",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.94,\n  0.94\n ],\n \"chain_pair_iptm\": [\n  [\n   0.95,\n   0.94\n  ],\n  [\n   0.94,\n   0.81\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.81\n  ],\n  [\n   0.81,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.95,\n  0.81\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.94,\n \"num_recycles\": 10.0,\n \"ptm\": 0.95,\n \"ranking_score\": 0.94\n}",
+      "summary_file": "fold_ssipe_2ftl_summary_confidences_0.json",
+      "summary_sha256": "4b8a8d089a2f192234a97b6dd02249dadfff503acefb47fc26e56cd3b98404e6"
+    },
+    "2OOB": {
+      "job_file": "fold_ssipe_2oob_job_request.json",
+      "job_sha256": "abeb6a0dfb8285a51964cb191d3469d0ceccb211e481487a2a22f9be0ed19cec",
+      "model": [
+        "protein:44:7d2747501fbc62b8e32a154f931fe0154859aee8fffa4985fce7ec6b42313b7f",
+        "protein:72:f80637236ecf7f46f96680b2d0cf4bea48ecfd221aee9edf1c2e149911e4ea93"
+      ],
+      "reference": {
+        "2OOB_1": {
+          "component": "protein:52:50f840a9337f49dd3caa19decf2824d0354da2637b19521228aa4f83c3512617",
+          "nonstandard": false
+        },
+        "2OOB_2": {
+          "component": "protein:76:233b4b0b8c4616095bc3249f9375fc345d32af7deaef07117d0383c51d6f19aa",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.88,\n  0.88\n ],\n \"chain_pair_iptm\": [\n  [\n   0.76,\n   0.88\n  ],\n  [\n   0.88,\n   0.88\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.82\n  ],\n  [\n   0.83,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.76,\n  0.88\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.88,\n \"num_recycles\": 10.0,\n \"ptm\": 0.9,\n \"ranking_score\": 0.88\n}",
+      "summary_file": "fold_ssipe_2oob_summary_confidences_0.json",
+      "summary_sha256": "2626c861630c5e9f7f07fac20d9f87651ca134526fae4174a5298697991850b4"
+    },
+    "3EQS": {
+      "job_file": "fold_ssipe_3eqs_job_request.json",
+      "job_sha256": "84cc60a78ffb8a613581b9d993943326e5387b0d3108b453bd0e0debc86adc6f",
+      "model": [
+        "protein:84:d66453956ed08d706a44e45c1a5e4660d99da0fc9f72c746c9457460e8e5965b",
+        "protein:11:3ab3f02508c2d8e6d25e3b3989814691e7645a3d7615812423fdd2a777fe29d2"
+      ],
+      "published": {
+        "doi": "10.1073/pnas.0900947106",
+        "kd_nm": 3.3,
+        "location": "Results, direct ITC, synMDM2 and PMI"
+      },
+      "reference": {
+        "3EQS_1": {
+          "component": "protein:85:900764609b12dad46a8cdb002f5290e52ed777890ea8ea84be29efd4b1452ed9",
+          "nonstandard": false
+        },
+        "3EQS_2": {
+          "component": "protein:12:912912441fb37cbaaf84efebf37af97f02e4e40fb124b4f55e943953546ac29a",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.89,\n  0.89\n ],\n \"chain_pair_iptm\": [\n  [\n   0.88,\n   0.89\n  ],\n  [\n   0.89,\n   0.04\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.84\n  ],\n  [\n   0.81,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.88,\n  0.04\n ],\n \"fraction_disordered\": 0.12,\n \"has_clash\": 0.0,\n \"iptm\": 0.89,\n \"num_recycles\": 10.0,\n \"ptm\": 0.89,\n \"ranking_score\": 0.95\n}",
+      "summary_file": "fold_ssipe_3eqs_summary_confidences_0.json",
+      "summary_sha256": "7dca9c060d953bd9f1b423f626fdcf3ee3982a84bd20b5b59dce998319fc122f"
+    },
+    "3EQY": {
+      "job_file": "fold_ssipe_3eqy_job_request.json",
+      "job_sha256": "bf8b65be486922d6b0fddd80021268bc785ebd8769ea7dd49a1bd5acd8e4c22b",
+      "model": [
+        "protein:84:a3adbdbdcad46b33febf3b6570dd5cf62b3bd0150649d803d4fea44da3db224c",
+        "protein:12:912912441fb37cbaaf84efebf37af97f02e4e40fb124b4f55e943953546ac29a"
+      ],
+      "published": {
+        "doi": "10.1073/pnas.0900947106",
+        "kd_nm": 8.9,
+        "location": "Results, direct ITC, synMDMX and PMI"
+      },
+      "reference": {
+        "3EQY_1": {
+          "component": "protein:85:55126b4e3ecc773f6bc0a0e2360b8936771030130f372725889a99f53fe2a7c3",
+          "nonstandard": false
+        },
+        "3EQY_2": {
+          "component": "protein:12:912912441fb37cbaaf84efebf37af97f02e4e40fb124b4f55e943953546ac29a",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.9,\n  0.9\n ],\n \"chain_pair_iptm\": [\n  [\n   0.89,\n   0.9\n  ],\n  [\n   0.9,\n   0.04\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.8\n  ],\n  [\n   0.79,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.89,\n  0.04\n ],\n \"fraction_disordered\": 0.12,\n \"has_clash\": 0.0,\n \"iptm\": 0.9,\n \"num_recycles\": 10.0,\n \"ptm\": 0.91,\n \"ranking_score\": 0.96\n}",
+      "summary_file": "fold_ssipe_3eqy_summary_confidences_0.json",
+      "summary_sha256": "3311a99d8fd4029285b9f708f5330b9be540cea5f4357d4002d956c3f057e5b6"
+    },
+    "3SF4": {
+      "job_file": "fold_ssipe_3sf4_job_request.json",
+      "job_sha256": "0120dc9248df14893e9d138628c4d363adec288c09a5757c8e77e3fd5ab988c0",
+      "model": [
+        "protein:355:6b3a06aa0346d477784b1528ea919c937d1dc0b2a79ae5ba288335e7800e1636",
+        "protein:45:2eba246fcec713ed18013425411288215b297c92931fcc544a43058e1445d736"
+      ],
+      "reference": {
+        "3SF4_1": {
+          "component": "protein:406:96f4d87a1d4e7aa4e029046196488f1892489c1e6f4512e7f41944df6e9b3928",
+          "nonstandard": false
+        },
+        "3SF4_2": {
+          "component": "protein:52:bd5d6e7f7674e5c2d9f33b89a6de40df81771a08dc19de78fcd9f76e2d574931",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.85,\n  0.85\n ],\n \"chain_pair_iptm\": [\n  [\n   0.88,\n   0.85\n  ],\n  [\n   0.85,\n   0.43\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   1.01\n  ],\n  [\n   0.96,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.88,\n  0.43\n ],\n \"fraction_disordered\": 0.11,\n \"has_clash\": 0.0,\n \"iptm\": 0.85,\n \"num_recycles\": 10.0,\n \"ptm\": 0.88,\n \"ranking_score\": 0.91\n}",
+      "summary_file": "fold_ssipe_3sf4_summary_confidences_0.json",
+      "summary_sha256": "d07e063d2ba295b41bbba3a212eb555d0464d26622330968180e07557a2f908f"
+    },
+    "4G2V": {
+      "job_file": "fold_ssipe_4g2v_job_request.json",
+      "job_sha256": "49adcf75d4991215d1018b46c6166da91beac30213f719df99269132d6d09f6a",
+      "model": [
+        "protein:321:fe286a090a57779debe1cedb7231dd1f2e3da4616b7d2d448772c2018d5eab7f",
+        "protein:17:45404c275d84f4715e4e7606266bec236920ebf499c22430e1eaaa6855d39040"
+      ],
+      "reference": {
+        "4G2V_1": {
+          "component": "protein:340:a52b4d451fa5fc7566885a7650c586d4a7cf41f3780a7f86b6ddd44eb2c77631",
+          "nonstandard": false
+        },
+        "4G2V_2": {
+          "component": "protein:38:99fcebeeaf6cf430215b7743f98a710b83e330b079cbb482676f576d52f3e229",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.93,\n  0.93\n ],\n \"chain_pair_iptm\": [\n  [\n   0.9,\n   0.93\n  ],\n  [\n   0.93,\n   0.02\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.9\n  ],\n  [\n   0.95,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.9,\n  0.02\n ],\n \"fraction_disordered\": 0.05,\n \"has_clash\": 0.0,\n \"iptm\": 0.93,\n \"num_recycles\": 10.0,\n \"ptm\": 0.9,\n \"ranking_score\": 0.95\n}",
+      "summary_file": "fold_ssipe_4g2v_summary_confidences_0.json",
+      "summary_sha256": "fcca353d9f73a1087f57ff002707f155c8ae6686b248b0d23e6b80013478d020"
+    },
+    "4WND": {
+      "job_file": "fold_ssipe_4wnd_job_request.json",
+      "job_sha256": "5e69a29b5a87daddebc5273193102a2b32702670a7f1d0941eb476c8ca2a821f",
+      "model": [
+        "protein:329:62114c4bda82b8f9413513611547840c1ef45319d45c8904ae90553740a6f810",
+        "protein:26:90e6e6551cd763fd2ace788bf10e8780900bf099a4dd4875a706a84625a901e9"
+      ],
+      "reference": {
+        "4WND_1": {
+          "component": "protein:406:96f4d87a1d4e7aa4e029046196488f1892489c1e6f4512e7f41944df6e9b3928",
+          "nonstandard": false
+        },
+        "4WND_2": {
+          "component": "protein:53:15c018fd64c9acd29bf885421096912d106b4ebc15f3a9ed6920ed9fbd1bfd96",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.86,\n  0.86\n ],\n \"chain_pair_iptm\": [\n  [\n   0.91,\n   0.86\n  ],\n  [\n   0.86,\n   0.27\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   0.9\n  ],\n  [\n   0.93,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.91,\n  0.27\n ],\n \"fraction_disordered\": 0.07,\n \"has_clash\": 0.0,\n \"iptm\": 0.86,\n \"num_recycles\": 10.0,\n \"ptm\": 0.91,\n \"ranking_score\": 0.91\n}",
+      "summary_file": "fold_ssipe_4wnd_summary_confidences_0.json",
+      "summary_sha256": "a326c2b4cb3cedf4bf31994ed6189f996643988517946778fe1027fc53609eb1"
+    },
+    "4YEB": {
+      "job_file": "fold_ssipe_4yeb_job_request.json",
+      "job_sha256": "4331e06e1b457ca077ef48a7618ee002565edeb25af7daa363658151f6bff520",
+      "model": [
+        "protein:267:80be0c238cfe737e67fe18f6031f072ff2b5ca06919dee2d40d0ef31084c186f",
+        "protein:321:2ee5adc637903d0657613dafd4a0faee083e98798cd4b3994ed6a4e499eb44bb"
+      ],
+      "reference": {
+        "4YEB_1": {
+          "component": "protein:321:36d5fc613b1aeabf71409d4a23cea6904fc9126c2c1eaba89d08a01ebf89140c",
+          "nonstandard": false
+        },
+        "4YEB_2": {
+          "component": "protein:370:48901f39d9593b0964d0492a8224dc2eb6af80483f89cec432eaf3c9d144832e",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.86,\n  0.86\n ],\n \"chain_pair_iptm\": [\n  [\n   0.9,\n   0.86\n  ],\n  [\n   0.86,\n   0.9\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   2.04\n  ],\n  [\n   1.48,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.9,\n  0.9\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.86,\n \"num_recycles\": 10.0,\n \"ptm\": 0.88,\n \"ranking_score\": 0.86\n}",
+      "summary_file": "fold_ssipe_4yeb_summary_confidences_0.json",
+      "summary_sha256": "09eedf51b1ed390955549d07d7f5bbdd1733d45ecacac55f4663cbee71cf8c21"
+    },
+    "5CXB": {
+      "job_file": "fold_ssipe_5cxb_job_request.json",
+      "job_sha256": "368290595662e2efb7211111cdd5586826e46c2c594cee3771ca076034711ce6",
+      "model": [
+        "protein:465:8309ce8b954b987b635aa491d67a49e2eb4a8892c242619a733c01e4c2857c52",
+        "protein:352:c9b909456250f337916161f706e4210ee79434ee134850afc8ae980991fa76ef"
+      ],
+      "reference": {
+        "5CXB_1": {
+          "component": "protein:514:a27e95f8181ebb8deb2e8b1423c7a106701439939b9a169cfd01b1458d7dc303",
+          "nonstandard": false
+        },
+        "5CXB_2": {
+          "component": "protein:369:020b418b2797b2442cb1761fc9bacdc96edeac0e50b70d0d93a278fce7c7c79d",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.92,\n  0.92\n ],\n \"chain_pair_iptm\": [\n  [\n   0.9,\n   0.92\n  ],\n  [\n   0.92,\n   0.94\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   1.08\n  ],\n  [\n   1.1,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.9,\n  0.94\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.92,\n \"num_recycles\": 10.0,\n \"ptm\": 0.93,\n \"ranking_score\": 0.92\n}",
+      "summary_file": "fold_ssipe_5cxb_summary_confidences_0.json",
+      "summary_sha256": "8ad641e6a1b6cfe7b9ae71f97b5c518a11b2f88aa9e4f4e47782ed368eef9e39"
+    },
+    "5CYK": {
+      "job_file": "fold_ssipe_5cyk_job_request.json",
+      "job_sha256": "cfb1e8f5f63a6cdfad629faa6497ab774b097bd44c3290763a9f7f08ed014a95",
+      "model": [
+        "protein:454:2b7f96e07587b87cf2d6eec15bac02abcc5ef6771718eea5c380c98372f06f5c",
+        "protein:350:feb4c5884c7dca1d013e27a9d54a6e8aec3a34411e2c5f8ebdf5b5576a643198"
+      ],
+      "reference": {
+        "5CYK_1": {
+          "component": "protein:495:67361345c410b31edc6453cd13344ffbaac38c327961f4e5f9e7f8baae163876",
+          "nonstandard": false
+        },
+        "5CYK_2": {
+          "component": "protein:389:3c41ef1a8c2de42f88de3fc4d45f6326df642c0427722756c6b69b805a5eb5fa",
+          "nonstandard": false
+        }
+      },
+      "summary": "{\n \"chain_iptm\": [\n  0.89,\n  0.89\n ],\n \"chain_pair_iptm\": [\n  [\n   0.86,\n   0.89\n  ],\n  [\n   0.89,\n   0.94\n  ]\n ],\n \"chain_pair_pae_min\": [\n  [\n   0.76,\n   1.52\n  ],\n  [\n   1.58,\n   0.76\n  ]\n ],\n \"chain_ptm\": [\n  0.86,\n  0.94\n ],\n \"fraction_disordered\": 0.0,\n \"has_clash\": 0.0,\n \"iptm\": 0.89,\n \"num_recycles\": 10.0,\n \"ptm\": 0.9,\n \"ranking_score\": 0.89\n}",
+      "summary_file": "fold_ssipe_5cyk_summary_confidences_0.json",
+      "summary_sha256": "cab82c50d5a5aa09d23014a67a8e33010347165e63b5e52b9acb176d38983168"
+    }
+  },
+  "checked": "2026-12-18",
+  "collection": "Fourteen differing pairs and two matching pairs of recorded canonical polymers. Selected examples, unsuitable for estimating error frequency.",
+  "license": "MIT, see tests/upstream/AlphaFold3-PPI-LICENSE",
+  "polymer_field": "RCSB PDB entity_poly.pdbx_seq_one_letter_code_can. Count canonical amino acid characters, removing newlines. Record nonstandard chemistry separately.",
+  "reference_url": "https://data.rcsb.org/rest/v1/core/polymer_entity/{pdb}/{entity}",
+  "source": "https://raw.githubusercontent.com/luwei0917/AlphaFold3_PPI/41d8f499109b3001b909e6e0cb7e1dd7c9900107/SSIPe_AF3_WT_results/"
+}

@@ -1,0 +1,5 @@
+DepMap, Broad (2024). DepMap 24Q4 Public. Figshare+. Dataset.
+https://doi.org/10.25452/figshare.plus.27993248.v1
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Biomount retained ModelID and NRAS (4893) from CRISPRGeneEffect.csv, named the ID column,
+and used Model.csv to number groups in first appearance order instead of original PatientID values.

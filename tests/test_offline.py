@@ -59,7 +59,7 @@ def test_input_errors():
 
 def _rpc(lines):
     env = {**os.environ, "PYTHONPATH": str(ROOT), "BIOMOUNT_CACHE_DIR": tempfile.mkdtemp()}
-    p = subprocess.run([sys.executable, "-m", "biomount", "serve"], input="\n".join(map(json.dumps, lines)) + "\n",
+    p = subprocess.run([sys.executable, "-m", "biomount", "serve", "--classic"], input="\n".join(map(json.dumps, lines)) + "\n",
                        capture_output=True, text=True, env=env, timeout=60)
     return {m["id"]: m for m in map(json.loads, p.stdout.splitlines())}
 

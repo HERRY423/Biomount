@@ -13,7 +13,15 @@ from .local import _stamp
 from .projects import json_bytes
 from .snapshots import digest, safe_path
 
-PIPELINES = tuple("nf-core/" + p for p in ("sarek", "rnaseq", "differentialabundance", "raredisease", "scrnaseq"))
+
+def pipeline(value):
+    """Treat workflow names only as bounded provenance labels, never as paths or URLs."""
+    if (not isinstance(value, str) or ".." in value or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9_.-]{0,126}", value)):
+        raise ValueError("expected an owner/workflow label")
+    return value
+
+
 REFERENCES = {"fasta", "gtf", "gencode_gtf", "vep_cache", "vep_cache_path", "clinvar", "clinvar_vcf",
               "gnomad", "gnomad_vcf", "gnomad_genomes", "gnomad_exomes", "transcript_fasta"}
 LABELS = {"genome", "vep_genome", "vep_species", "vep_cache_version", "vep_version", "clinvar_version",
@@ -158,6 +166,7 @@ def _cell(path, key, row, column, family, taxon, assembly, *, columns=()):
 
 
 def lock(args, raw, *, columns=()):
+    pipeline(args.workflow)
     if len(raw) > MAX_PARAMS:
         raise ValueError("workflow parameters exceed 4 MiB")
     params = capture._json(raw)
@@ -199,7 +208,7 @@ def lock(args, raw, *, columns=()):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="bm lock", description=__doc__, allow_abbrev=False)
-    parser.add_argument("--workflow", choices=PIPELINES, required=True)
+    parser.add_argument("--workflow", type=pipeline, metavar="OWNER/NAME", required=True)
     parser.add_argument("--revision", required=True, help="declared pipeline version or commit")
     parser.add_argument("--params", required=True, help="Nextflow JSON parameters file, or - for stdin")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="confine parameter paths to this directory")

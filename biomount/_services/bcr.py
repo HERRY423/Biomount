@@ -5,8 +5,9 @@ from datetime import date, datetime, timezone
 import json
 from pathlib import Path
 import re
+from typing import NamedTuple
 
-from . import __version__, attest, claim_signing, claim_v3, claims, drift, feed_signature, policy
+from . import __version__, attest, claim_signing, claim_v3, claims, drift, execution, feed_signature, policy
 from .projects import json_bytes
 from .recheck import _private_output
 from .snapshots import Snapshot, digest, safe_path
@@ -16,6 +17,36 @@ PREDICATE = "https://biomount.dev/claim/v1"
 METADATA = "ro-crate-metadata.json"
 STATEMENT = "statement.json"
 SIGNATURE = "statement.sig"
+
+
+class _Engine(NamedTuple):
+    name: str
+    version: str
+    software_sha256: str
+
+
+# Computed independently with execution.claim_kernel() at the 0.4.0 release.
+# Never copy an arbitrary implementation identity out of a receipt.
+_V040 = _Engine("Biomount", "0.4.0", "ca66369e2b98a2c05417b9ac91801a31d628f3cf93ad29de93bf4770b5a84326")
+_RULES_040 = "8297c03fdf0e329defdfc0ddacca01cf758214ba60f7085dc7de4b2941479daf"
+
+
+def _historical_engine():
+    if execution.CLAIM_SEMANTICS != "1.0" or execution.claim_kernel().rules_sha256 != _RULES_040:
+        raise ValueError("incompatible 0.4.0 comparison rules")
+    return _V040
+
+
+def session_engine(legacy_reader, *, quantitative=False):
+    """Only a live, reconstructed session chooses the session receipt dialect."""
+    from . import evaluator
+    pin = evaluator.receipt_pin(quantitative=quantitative)
+    if legacy_reader is not None:
+        if legacy_reader not in (evaluator.SESSION_040, evaluator.LINKED_040, evaluator.EARLIER_LINKED,
+                                 evaluator.EARLIER, evaluator.INITIAL):
+            raise ValueError("unsupported historical session reader")
+        return _historical_engine()
+    return _Engine("Biomount session evaluator", evaluator.QUANTITATIVE if quantitative else evaluator.SEMANTICS, pin)
 
 
 def _references(doc, files):
@@ -47,7 +78,7 @@ def _references(doc, files):
     return references
 
 
-def _metadata(doc, issued, signed):
+def _metadata(doc, issued, signed, engine):
     """Link the local proof files and external snapshot entities without embedding source records."""
     def ref(key):
         return {"@id": key}
@@ -67,8 +98,8 @@ def _metadata(doc, issued, signed):
          "mentions": ref("#evaluation"), "hasPart": list(map(ref, names))},
         {"@id": PREDICATE, "@type": "CreativeWork", "name": "Biomount Claim Receipt 1.0.0"},
         {"@id": "#language", "@type": "ComputerLanguage", "name": "Biomount Claim Graph", "version": "3"},
-        {"@id": "#engine", "@type": ["SoftwareApplication", "prov:SoftwareAgent"], "name": "Biomount",
-         "softwareVersion": __version__, "identifier": "sha256:" + doc["software_sha256"]},
+        {"@id": "#engine", "@type": ["SoftwareApplication", "prov:SoftwareAgent"], "name": engine.name,
+         "softwareVersion": engine.version, "identifier": "sha256:" + doc["software_sha256"]},
         {"@id": "#evaluation", "@type": ["CreateAction", "prov:Activity"], "name": "Evaluate the claim graph",
          "instrument": ref("rules.json"), "object": inputs, "result": results,
          "prov:used": inputs + [ref("rules.json")], "prov:wasAssociatedWith": ref("#engine"),
@@ -161,15 +192,16 @@ def _trust(args, statement, files):
     return {}
 
 
-def materialize(snaps, report, spec, issued, identity=None):
+def materialize(snaps, report, spec, issued, identity=None, *, engine=None):
     """Use identical statement bytes for local exports and pinned handoffs."""
-    result, files = claim_v3.evaluate(snaps, report, spec)
+    engine = engine or _Engine("Biomount", __version__, execution.claim_kernel().software_sha256)
+    result, files = claim_v3.evaluate(snaps, report, spec, _receipt_engine=engine)
     doc = json.loads(files["claims.json"])
     if doc["redacted"] or doc["contains_sample_data"]:
         raise ValueError("cannot export redacted claims")
     files["rules.json"] = json_bytes(spec)
     claim_v3.parse(files["rules.json"])
-    files[METADATA] = json_bytes(_metadata(doc, issued, bool(identity)))
+    files[METADATA] = json_bytes(_metadata(doc, issued, bool(identity), engine))
     statement = _statement(doc, files, issued, identity)
     if "discovery" in report:
         statement["predicate"]["discovery"] = report["discovery"]
@@ -180,7 +212,7 @@ def materialize(snaps, report, spec, issued, identity=None):
     return result, files, statement, pin
 
 
-def _run(args, prepared=None):
+def _run(args, prepared=None, engine=None):
     if bool(args.current) != bool(args.baseline):
         raise ValueError("use --baseline with --current, or --workspace alone")
     if args.verify and args.verify.is_symlink():
@@ -211,7 +243,16 @@ def _run(args, prepared=None):
         spec = claims.load_rules(args.rules, snaps["baseline"].root)
     if spec["format"] != claim_v3.FORMAT:
         raise ValueError("migrate legacy rules with bm claim v3 migrate")
-    result, files, statement, pin = materialize(snaps, report, spec, issued, args.identity)
+    if args.verify and engine is None:
+        # A standard snapshot receipt can request only the known old dialect.
+        # Recompute every proof, subject hash, metadata byte and signature below.
+        archived = claims._decode(_member(args.verify.resolve(), METADATA, 65536))
+        if not isinstance(archived, dict) or not isinstance(archived.get("@graph"), list):
+            raise ValueError("invalid crate metadata")
+        if any(isinstance(row, dict) and row.get("@id") == "#engine" and
+               row.get("identifier") == "sha256:" + _V040.software_sha256 for row in archived["@graph"]):
+            engine = _historical_engine()
+    result, files, statement, pin = materialize(snaps, report, spec, issued, args.identity, engine=engine)
     if args.expect is not None and args.expect != result["evaluation_id"]:
         raise ValueError("claim evaluation differs from expected digest")
     if args.expect_statement is not None and args.expect_statement != pin:
@@ -221,7 +262,7 @@ def _run(args, prepared=None):
     return {**result, "statement_sha256": pin, "replayed": bool(args.verify), **trust}
 
 
-def main(argv, *, prepared=None):
+def main(argv, *, prepared=None, engine=None):
     parser = argparse.ArgumentParser(prog="bm publish", description=__doc__, allow_abbrev=False,
         epilog="With a study lock, use bm publish --locked biomount.lock --out crate, "
                "then bm publish --locked biomount.lock --verify crate.")
@@ -247,6 +288,6 @@ def main(argv, *, prepared=None):
     parser.add_argument("--trusted-root", type=Path, help="independently trusted Sigstore root")
     parser.add_argument("--certificate-identity", help="exact GitHub Actions signing identity")
     with policy.mount("offline"):
-        result = _run(parser.parse_args(argv), prepared)
+        result = _run(parser.parse_args(argv), prepared, engine)
     print(json.dumps(result, indent=2))
     return 0

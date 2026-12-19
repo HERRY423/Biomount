@@ -1,0 +1,129 @@
+--- a/biomount/_feeds/delta_shards.py
++++ b/biomount/_feeds/delta_shards.py
+@@ -88,7 +88,7 @@
+
+
+ def locator(codec):
+-    return ordered if codec == "bz2" else fingerprint
++    return ordered if codec in ("bz2", "columns-v1") else fingerprint
+
+
+ def _pin(raw, pin):
+@@ -154,6 +154,65 @@
+             raise ValueError("signed public radar catalog unavailable") from exc
+
+
++def _restore_index(buf):
++    # Eight byte planes in the archived file. Reassemble before validation or FFI.
++    data = bytes(buf)
++    width = len(data) // 8
++    with memoryview(buf) as view:
++        for lane in range(8):
++            view[lane::8] = data[lane * width:(lane + 1) * width]
++
++
++def _site_name(key):
++    # Reverse the exact ordered SNV mapping, never a truncated fingerprint.
++    chrom = (key >> 34) & 31
++    _require(key < (1 << 62) and 1 <= chrom <= 25)
++    label = {23: "X", 24: "Y", 25: "MT"}.get(chrom, chrom)
++    pos = (key >> 4) & ((1 << 30) - 1)
++    build = (key >> 39) & 1
++    name = f"GRCh{37 + build}:{label}-{pos}-{'ACGT'[key >> 2 & 3]}-{'ACGT'[key & 3]}"
++    return _dated(key >> 40, name)
++
++
++def _dated(month, name):
++    if not month:
++        return name
++    year, number = divmod(month - 1, 12)
++    return f"{year:04d}-{number + 1:02d}|{name}"
++
++
++def _clinical_page(data, n, wanted, buf, start):
++    # Each entry stores allele ID, optional VCV number and the page dictionary slot.
++    # Only whole pages of unambiguous single events use this representation.
++    inflater = zlib.decompressobj()
++    try:
++        body = inflater.decompress(data[3:], LIMIT + 1)
++    except zlib.error as exc:
++        raise ValueError("invalid clinical columns") from exc
++    _require(inflater.eof and not inflater.unused_data and 0 < len(body) <= LIMIT)
++    header, _, lanes = body.partition(b"\n")
++    _require(len(lanes) == n * 10)
++    fields = _decode(header)
++    _require(isinstance(fields, list) and 0 < len(fields) <= n)
++    unpack = Struct("<IIH").unpack
++    for pos in range(n) if wanted is None else sorted(wanted):
++        allele, variation, slot = unpack(lanes[pos::n])
++        _require(slot < len(fields) and isinstance(fields[slot], list) and len(fields[slot]) == 4)
++        after, before, kind, gene = fields[slot]
++        key = U64.unpack_from(buf, (start + pos) * 8)[0]
++        if variation:
++            name = _site_name(key)
++            accession = f"VCV{variation:09d}"
++        else:
++            _require(1 << 62 <= key < 1 << 63)
++            accession = f"VCV{key & ((1 << 40) - 1):09d}"
++            name = _dated((key - (1 << 62)) >> 44, accession)
++        event = dict(source="clinvar", after=after, before=before, kind=kind,
++                     hgnc=gene, allele_id=str(allele), id=accession)
++        # _read checks the reconstructed key against the index and validates each event.
++        yield pos, [name, [event]]
++
++
+ def _page(data, codec, n, wanted=None):
+     positions = range(n) if wanted is None else sorted(wanted)
+     if codec in ("gzip", "bz2"):
+@@ -237,7 +296,7 @@
+         # One triple per retained line. Limit output even for all-blank files.
+         out = (ct.c_uint32 * (3 * min(rows, 32768)))()
+         index, source = ct.c_char.from_buffer(buf), ct.c_char.from_buffer(data)
+-        if codec == "bz2":
++        if codec in ("bz2", "columns-v1"):
+             # The layout tag is outside the legacy prefix grammar. Older filters
+             # return -1 and leave the entire block to the regular parser.
+             prefix = b"\x01" + prefix
+@@ -300,7 +359,7 @@
+
+     def possible_snv(self, pos):
+         """The low 24 position bits are present in every ordered SNV index word."""
+-        if self.prefix_bits is None or self.codec != "bz2":
++        if self.prefix_bits is None or self.codec not in ("bz2", "columns-v1"):
+             return True
+         tag = int(pos) & 0xFFFFFF
+         return self.prefix_bits[tag >> 3] & (1 << (tag & 7))
+@@ -350,7 +409,9 @@
+                 _pin(_local(trusted_root, LIMIT), TRUST_ROOT)
+             feed_signature.verify_observatory(manifest, signature, trusted_root)
+         _require(set(manifest) == {"codec", "observed", "coverage", "inputs", "keys", "index_sha256", "blocks"}
+-                 and manifest["codec"] in ("gzip", "bz2", "parquet") and type(manifest["keys"]) is int
++                 and (manifest["codec"] in ("gzip", "bz2", "parquet")
++                      or root is None and manifest["codec"] == "columns-v1")
++                 and type(manifest["keys"]) is int
+                  and 0 < manifest["keys"] <= INDEX_LIMIT // 8
+                  and isinstance(manifest["inputs"], dict) and manifest["inputs"]
+                  and isinstance(manifest["coverage"], dict) and manifest["coverage"]
+@@ -445,6 +506,8 @@
+         with index.open("rb") as f:
+             _require(f.readinto(self.buf) == count * 8 and not f.read(1))
+         _pin(self.buf, manifest["index_sha256"])
++        if manifest["codec"] == "columns-v1":
++            _restore_index(self.buf)
+         previous = -1
+         for (key,) in U64.iter_unpack(self.buf):
+             _require(key > previous)
+@@ -491,8 +554,12 @@
+                 self.cached += size
+             self.report["blocks_read"] += 1
+             self.report["read_bytes"] += size
+-        rows = _page(raw, self.codec, count, wanted)
+         start = self.ends[i] - count
++        if self.codec == "columns-v1" and raw.startswith(b"BM1"):
++            rows = _clinical_page(raw, count, wanted, self.buf, start)
++        else:
++            codec = "bz2" if self.codec == "columns-v1" else self.codec
++            rows = _page(raw, codec, count, wanted)
+         for pos, row in rows:
+             _require(isinstance(row, list) and len(row) == 2)
+             key, events = row

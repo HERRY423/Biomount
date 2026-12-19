@@ -5,7 +5,7 @@ permissions:
 jobs:
   workflow:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       matrix:
         engine: [nextflow, snakemake]
@@ -30,6 +30,10 @@ jobs:
           curl -fsSLo nextflow https://github.com/nextflow-io/nextflow/releases/download/v25.10.4/nextflow-25.10.4-dist
           echo '60db869a7618783e3ee60183a2b0c6c50ffc67221eabec60800b904991786aaa  nextflow' | sha256sum -c -
           chmod 755 nextflow
+          curl --retry 3 -fsSLo nf-test.tar.gz https://github.com/askimed/nf-test/releases/download/v0.9.5/nf-test-0.9.5.tar.gz
+          echo 'b7679eb90cdc9642bfa89e9634db02ce6e699de53ad35ef0e2f4847634fc1641  nf-test.tar.gz' | sha256sum -c -
+          tar xzf nf-test.tar.gz nf-test nf-test.jar
+          chmod 755 nf-test
           echo "$RUNNER_TEMP/nxf-bin" >> "$GITHUB_PATH"
       - name: Exercise reanalysis and resume with networking disabled
         env:
@@ -40,6 +44,37 @@ jobs:
       - name: Seal declared workflow outputs and reject incomplete runs
         if: matrix.engine == 'nextflow'
         run: bash integrations/workflows/check-plan.sh
+      - name: Check the module and an assembled plugin in fresh Nextflow homes
+        if: matrix.engine == 'nextflow'
+        run: |
+          set -euo pipefail
+          bash integrations/workflows/check-module.sh
+          src="$PWD/integrations/workflows"
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSLo gradle.zip https://services.gradle.org/distributions/gradle-8.14-bin.zip
+          echo '61ad310d3c7d3e5da131b76bbf22b5a4c0786e9d892dae8c1658d4b484de3caa  gradle.zip' | sha256sum -c -
+          unzip -q gradle.zip
+          cp -R "$src/nf-biomount" .
+          gradle-8.14/bin/gradle --no-daemon -p nf-biomount assemble
+          plugin="$PWD/nf-biomount/build/distributions/nf-biomount-0.1.0.zip"
+          bash "$src/check-plan.sh" "$plugin" "$(sha256sum < "$plugin" | cut -d' ' -f1)"
+      - name: Replay the same plugin and module with the Nextflow 26 strict parser
+        if: matrix.engine == 'nextflow'
+        env:
+          NXF_SYNTAX_PARSER: v2
+          NXF_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/nxf26-bin"
+          mkdir -p "$bin"
+          curl --retry 3 -fsSLo "$bin/nextflow" https://github.com/nextflow-io/nextflow/releases/download/v26.10.8/nextflow-26.10.8-dist
+          echo "12c725c78cc4b2c30a7b9c8694af18f0bb3bb969cc54d4cf5c24b7130bc4462c  $bin/nextflow" | sha256sum -c -
+          chmod 755 "$bin/nextflow"
+          export PATH="$bin:$PATH"
+          nextflow lint integrations/workflows/modules/biomount/verify
+          bash integrations/workflows/check-module.sh
+          plugin="$RUNNER_TEMP/nf-biomount/build/distributions/nf-biomount-0.1.0.zip"
+          bash integrations/workflows/check-plan.sh "$plugin" "$(sha256sum < "$plugin" | cut -d' ' -f1)"
       - name: Verify the public HumanPilot section against its released metrics
         if: matrix.engine == 'nextflow'
         run: |

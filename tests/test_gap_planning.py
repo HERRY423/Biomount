@@ -38,13 +38,14 @@ def test_flip_not_singleton_dead_end_and_disputed_merge():
     assert leaves["p"] == "conflicted" and leaves["v"] is None
 
 
-def test_policy_counts_shared_weight_once_and_has_bounded_search():
+def test_policy_counts_shared_weight_once_and_scales_past_eight():
     leaves = {f"leaf{i}": None for i in range(9)}
     graph = {k: ("predicate", []) for k in leaves}
     graph.update(big=("all", list(leaves)))
     result = gap_planner.analyze(graph, {"big": "big"}, leaves)
-    assert result["guaranteed_plan"] == {"status": "bound_exceeded"}
-    assert all(row["effect"] == "direct" and row["information_bits"] is None for row in result["ranking"])
+    assert result["guaranteed_plan"] == {"status": "exact", "actions": sorted(leaves), "cost": 9}
+    assert all(row["effect"] == "direct" and row["information_bits"] == pytest.approx(0.001955882109149)
+               for row in result["ranking"])
     roots = {"a": "leaf1", "b": "leaf1"}
     result = gap_planner.analyze(graph, roots, leaves, {"actions": {"a#1": {"cost": 7}}})
     assert result["guaranteed_plan"] == {"status": "exact", "actions": ["leaf1"], "cost": 7}
@@ -91,8 +92,11 @@ def test_pinned_top_three_and_no_mutation(tmp_path, capsys):
     assert model.statement() == stamp and sha256(lock.read_bytes()).hexdigest() == model.pin
     assert result["guaranteed_plan"]["cost"] == 5
     expected = [model.rows[n]["root"] for n in ("identity", "citation", "independent")]
-    assert result["top_by_resolution"] == result["top_by_information"] == expected
-    assert [a["expected_resolved_weight"] for a in result["ranking"]] == [7.5, 3, 2.5, 0]
+    assert result["top_by_resolution"] == expected
+    # Resolving a dispute could help, but only an adjudicator can do it.
+    assert result["top_by_information"] == result["top_by_value"] == [expected[0], expected[2]]
+    assert result["review_required"] == [expected[1]]
+    assert [a["expected_resolved_weight"] for a in result["ranking"]] == [7.5, 2.5, 3, 0]
     assert result["ranking"][3]["inert_for"] == ["masked"]
     assert result["ranking"][0]["information_bits"] == pytest.approx(7.311278124459)
     assert model.gaps(json.loads(policy.read_text()))["ranking"] == result["ranking"]
@@ -188,7 +192,10 @@ def test_author_mcp_plan_is_read_only_and_receiver_stays_separate(tmp_path):
     result = author.handle_bus("tools/call", request, [None])["structuredContent"]
     assert result["lock_sha256"] == review.pin
     assert len(result["shared_selectors"]) == 1
-    assert len(result["ranking"]) == 2
+    action, = result["ranking"]
+    assert len(action["members"]) == 2 and len(action["outcomes"]) == 3
+    assert action["information_bits"] == pytest.approx(0.918295834054)
+    assert result["guaranteed_plan"]["cost"] == 1
     with pytest.raises(RpcError):
         receiver.handle_bus("tools/call", request, [None])
     request["arguments"]["native"] = "must-not-load"
@@ -228,8 +235,16 @@ def test_every_missing_adjustment_against_direct_table_scan(tmp_path, upstream, 
     assert len(rank) == len(expected) == 22
     assert len(gaps["open_claims"]) == sum(expected.values()) == 15
     assert gaps["guaranteed_plan"]["cost"] == 7
-    assert gaps["top_by_information"] == gaps["top_by_resolution"]
-    assert {r["predicate"]["inputs"][0]["path"][0] for r in rank[:3]} == {
+    # The same missing p-value behind several passing effect thresholds still
+    # yields a single decision bit. Check provenance before authorizing work.
+    triage = cli(capsys, "triage", "--locked", folder / "biomount.lock", "--limit", "22")
+    assert len(triage["skip_inert"]) == 15 and len(triage["review"]) == 7
+    assert triage["proceed"] == []
+    assert all(row["reasons"] == ["pvalue_and_adjustment_missing"] for row in triage["review"])
+    assert all(row["decision_bits"] == (1 if row["information_bits"] else 0) for row in rank)
+    assert gaps["top_by_value"] == gaps["top_by_information"] == []
+    assert len(gaps["review_required"]) == 7
+    assert {r["predicate"]["inputs"][0]["path"][0] for r in rank if r["node"] in gaps["top_by_resolution"]} == {
         "ENSMUSG00000023978", "ENSMUSG00000056055", "ENSMUSG00000025386"}
     for item in rank:
         key, field = item["predicate"]["inputs"][0]["path"]

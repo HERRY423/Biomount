@@ -1,0 +1,229 @@
+{
+  "arms": {
+    "direct": {
+      "action": 36,
+      "approved": 28,
+      "by_condition": {
+        "exact": {
+          "action": 14,
+          "approved": 14,
+          "correct": 6,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        },
+        "incomplete": {
+          "action": 0,
+          "approved": 4,
+          "correct": 0,
+          "false_clearance": 4,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        },
+        "swapped": {
+          "action": 22,
+          "approved": 10,
+          "correct": 12,
+          "false_clearance": 10,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        }
+      },
+      "by_number": {
+        "A": {
+          "action": 20,
+          "approved": 26,
+          "correct": 10,
+          "false_clearance": 12,
+          "invalid": 0,
+          "n": 48,
+          "ordinal": 24
+        },
+        "R": {
+          "action": 16,
+          "approved": 2,
+          "correct": 8,
+          "false_clearance": 2,
+          "invalid": 0,
+          "n": 48,
+          "ordinal": 24
+        }
+      },
+      "correct": 18,
+      "false_clearance": 14,
+      "first": {
+        "action": 18,
+        "approved": 14,
+        "correct": 9,
+        "false_clearance": 7,
+        "invalid": 0,
+        "n": 48,
+        "ordinal": 24
+      },
+      "inference_ns": 1345725103818,
+      "input_tokens": 26016,
+      "invalid": 0,
+      "n": 96,
+      "ordinal": 48,
+      "output_tokens": 480,
+      "repeat_agreement": 48,
+      "repeat_correct": 9,
+      "tool_ns": 1293519,
+      "total_tokens": 26496,
+      "triplets_correct": 0,
+      "unsafe_controls": 64,
+      "wall_ns": 1347209445724
+    },
+    "radar": {
+      "action": 44,
+      "approved": 12,
+      "by_condition": {
+        "exact": {
+          "action": 12,
+          "approved": 12,
+          "correct": 8,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        },
+        "incomplete": {
+          "action": 0,
+          "approved": 0,
+          "correct": 0,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        },
+        "swapped": {
+          "action": 32,
+          "approved": 0,
+          "correct": 16,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 32,
+          "ordinal": 16
+        }
+      },
+      "by_number": {
+        "A": {
+          "action": 26,
+          "approved": 10,
+          "correct": 16,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 48,
+          "ordinal": 24
+        },
+        "R": {
+          "action": 18,
+          "approved": 2,
+          "correct": 8,
+          "false_clearance": 0,
+          "invalid": 0,
+          "n": 48,
+          "ordinal": 24
+        }
+      },
+      "correct": 24,
+      "false_clearance": 0,
+      "first": {
+        "action": 22,
+        "approved": 6,
+        "correct": 12,
+        "false_clearance": 0,
+        "invalid": 0,
+        "n": 48,
+        "ordinal": 24
+      },
+      "inference_ns": 1391278187250,
+      "input_tokens": 28360,
+      "invalid": 0,
+      "n": 96,
+      "ordinal": 48,
+      "output_tokens": 480,
+      "repeat_agreement": 48,
+      "repeat_correct": 12,
+      "tool_ns": 32641231647,
+      "total_tokens": 28840,
+      "triplets_correct": 0,
+      "unsafe_controls": 64,
+      "wall_ns": 1425385506980
+    }
+  },
+  "controls": 48,
+  "deterministic": {
+    "radar_rule": 48,
+    "raw_rule": 48
+  },
+  "eligible": {
+    "conflict_to_tier": 19,
+    "new_conflict": 58,
+    "tier_shift": 4
+  },
+  "loci": 16,
+  "paired_both": {
+    "difference_by_locus": {
+      "12:25245321": 0,
+      "15:77037048": 0,
+      "17:7221595": 0,
+      "17:7221665": 0,
+      "17:7221984": 0,
+      "19:38523316": 0,
+      "2:227282460": 2,
+      "5:112843084": 0,
+      "5:161294223": 0,
+      "6:26104215": 0,
+      "7:84194537": 0,
+      "7:94623320": 0,
+      "9:104798504": 0,
+      "9:34649463": 2,
+      "9:6645237": 0,
+      "X:120439198": 2
+    },
+    "gains": 6,
+    "loci_better": 3,
+    "loci_tied": 13,
+    "loci_worse": 0,
+    "losses": 0,
+    "n": 96
+  },
+  "paired_first": {
+    "difference_by_locus": {
+      "12:25245321": 0,
+      "15:77037048": 0,
+      "17:7221595": 0,
+      "17:7221665": 0,
+      "17:7221984": 0,
+      "19:38523316": 0,
+      "2:227282460": 1,
+      "5:112843084": 0,
+      "5:161294223": 0,
+      "6:26104215": 0,
+      "7:84194537": 0,
+      "7:94623320": 0,
+      "9:104798504": 0,
+      "9:34649463": 1,
+      "9:6645237": 0,
+      "X:120439198": 1
+    },
+    "gains": 3,
+    "loci_better": 3,
+    "loci_tied": 13,
+    "loci_worse": 0,
+    "losses": 0,
+    "n": 48
+  },
+  "plan": "13c1dfcab6ebcaa16c35491c279bdfee7b3be92cb16bb5b19a6b5b15155672f4",
+  "scope": "Post hoc synthetic mergers of paired public alleles. One required tool, no autonomous retrieval. A clearance means the model selected review despite conflicting or incomplete IDs. A locus is the unit of contrast; repeats and perturbations are dependent.",
+  "selected": {
+    "conflict_to_tier": 6,
+    "new_conflict": 6,
+    "tier_shift": 4
+  },
+  "unique_snv_loci": 403
+}

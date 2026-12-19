@@ -2,18 +2,7 @@ package biomount
 
 import groovy.json.JsonOutput
 import nextflow.Session
-import nextflow.plugin.BasePlugin
 import nextflow.trace.TraceObserver
-import nextflow.trace.TraceObserverFactory
-import org.pf4j.PluginWrapper
-
-class BiomountPlugin extends BasePlugin {
-    BiomountPlugin(PluginWrapper wrapper) { super(wrapper) }
-}
-
-class BiomountFactory implements TraceObserverFactory {
-    Collection<TraceObserver> create(Session session) { [new BiomountObserver()] }
-}
 
 class BiomountObserver implements TraceObserver {
     private Session workflowSession

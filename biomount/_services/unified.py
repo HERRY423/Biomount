@@ -4,39 +4,14 @@ import argparse
 import csv
 import json
 from pathlib import Path
-import re
 
-from . import capture, claim_v3, claims, drift, execution, study, workflow_adapter as adapter
+from . import capture, claim_v3, claims, drift, evaluator, execution, study, workflow_adapter as adapter
+from .predicate_core import _cell, _read
 from .projects import json_bytes
 from .snapshots import digest, safe_path
 
 FORMAT = "https://biomount.dev/lock/v2"
 RECORD = "workflow/selection.json"
-
-
-def _read(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("expected regular study input")
-    with path.open("rb") as stream:
-        data = stream.read(claim_v3.MAX_BYTES + 1)
-    if len(data) > claim_v3.MAX_BYTES:
-        raise ValueError("study input exceeds 4 MiB")
-    return data
-
-
-def _cell(value, numeric, name):
-    if value.strip().lower() in {"", "na", "n/a", "nan", "null", "."}:
-        return None
-    if not numeric:
-        if not value.isprintable() or len(value) > 500:
-            raise ValueError("invalid text cell")
-        return value
-    if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?", value):
-        raise ValueError("expected a decimal cell")
-    number = claims.parse_float(value)
-    if abs(number) >= 2**53 or (name in ("pvalue", "padj", "FDR", "q_value", "AF") and not 0 <= number <= 1):
-        raise ValueError("workflow value outside field bounds")
-    return number
 
 
 def _rules(args):
@@ -89,13 +64,14 @@ def _inputs(root, args):
     return config
 
 
-def _workflow(root, path, recipe):
+def _workflow(root, path, recipe, archived_reader):
     expected = {"workflow", "revision", "params", "trace", "table", "before", "bh_family",
                 "taxon", "assembly", "public_table", "with_study", "rules"}
-    if (set(recipe) != expected or recipe["workflow"] not in adapter.PIPELINES or recipe["taxon"] not in (None, *adapter.TAXA)
+    if (set(recipe) != expected or recipe["taxon"] not in (None, *adapter.TAXA)
             or recipe["assembly"] not in (None, "GRCh37", "GRCh38") or recipe["assembly"] and recipe["taxon"]
             or any(type(recipe[k]) is not bool for k in ("public_table", "with_study"))):
         raise ValueError("invalid workflow context")
+    adapter.pipeline(recipe["workflow"])
     graph = claim_v3.parse(json_bytes(recipe["rules"]))
     cells = [n for n in graph["nodes"].values() if n.get("field") == "workflow.cell"]
     if not cells or len({(n["key"], n["row_id"]) for n in cells}) != 1 or len(cells) > 128:
@@ -118,8 +94,8 @@ def _workflow(root, path, recipe):
     if args.trace and not args.trace.is_file():
         raise ValueError("expected a regular trace")
     result = adapter.lock(args, _read(source("params")), columns=columns)
-    result["reader_sha256"] = execution.digest([digest(Path(p).read_bytes().replace(b"\r\n", b"\n"))
-                                                 for p in (__file__, adapter.__file__)])
+    result["reader_sha256"] = (evaluator.WORKFLOW_040 if archived_reader == evaluator.WORKFLOW_040
+                               else evaluator.pin("workflow"))
     after = result.pop("table")
     before = (adapter._cell(source("before"), args.key, args.row, args.column, args.bh_family, args.taxon,
                             args.assembly, columns=columns) if recipe["before"] else after)
@@ -164,7 +140,7 @@ class Projection:
         raise ValueError("unknown workflow record")
 
 
-def build(path, config):
+def build(path, config, *, archived_reader=None):
     root = path.parent.resolve()
     if set(config) != {"workflow", "paper", "bindings"} or not isinstance(config["bindings"], list):
         raise ValueError("invalid study inputs")
@@ -174,7 +150,7 @@ def build(path, config):
     sources, artifacts, snaps = {}, {}, {}
     graph = {"format": claim_v3.FORMAT, "nodes": {}, "claims": []}
     if recipe:
-        sources["pipeline"], artifacts, graph = _workflow(root, path, recipe)
+        sources["pipeline"], artifacts, graph = _workflow(root, path, recipe, archived_reader)
     if not recipe or recipe["with_study"]:
         sources["study"], snaps, base = study._study(root)
         if any(k in base["nodes"] and base["nodes"][k] != v for k, v in graph["nodes"].items()):
@@ -225,7 +201,9 @@ def create(args):
 
 def replay(path, raw):
     try:
-        doc, prepared = build(path, claims._decode(raw)["inputs"])
+        prior = claims._decode(raw)
+        reader = prior["sources"].get("pipeline", {}).get("reader_sha256")
+        doc, prepared = build(path, prior["inputs"], archived_reader=reader)
         study._check(path, doc)
         if json_bytes(doc) != raw:
             raise ValueError("changed lock")

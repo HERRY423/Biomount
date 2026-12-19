@@ -1,0 +1,17 @@
+{
+  "name": "protein/af3-design",
+  "profile": "native",
+  "scope": "Check reported confidence separately from Kd observations for matching assayed molecules.",
+  "settings": {
+    "max_kd_nm": 100.0,
+    "max_pae": 5.0,
+    "min_iptm": 0.8,
+    "min_plddt": 70.0
+  },
+  "sources": [
+    "binding",
+    "model",
+    "pae"
+  ],
+  "version": "1.0.0"
+}

@@ -5,9 +5,40 @@ sample/** -text
 tests/upstream/** -text
 # Retain the tab-delimited empty table cells in the exact PMC object.
 tests/upstream/PMC4796320.1.txt binary
+tests/upstream/SRP254919.spoofed_lengths.tsv binary
 docs/demo/review.html -text
 # Public evidence and the pack registry are pinned by their byte digests.
 benchmarks/bioclaimbench/blind/*.tsv text eol=lf
 benchmarks/bioclaimbench/blind/*.vcf text eol=lf
 biomount/data/pack-*.tsv text eol=lf
 packs/**/*.json text eol=lf
+
+biomount/data/radar/* -text
+biomount/data/pack-controls/* -text
+# The trial ledger binds the runner and observation code to their exact bytes.
+benchmarks/bioclaimbench/*.py text eol=lf
+benchmarks/radar_*.py text eol=lf
+benchmarks/radar_columns/* text eol=lf
+biomount/_feeds/delta_shards.py text eol=lf
+tests/af3-identities.json text eol=lf
+biomount/_evidence/belnap.py text eol=lf
+biomount/_evidence/methodology.py text eol=lf
+biomount/_evidence/svi_adapter.py text eol=lf
+biomount/_feeds/advisory_audit.py text eol=lf
+biomount/_feeds/observatory_sources.py text eol=lf
+benchmarks/bioclaimbench/challenge_sources.json text eol=lf
+benchmarks/bioclaimbench/challenge.json text eol=lf
+benchmarks/bioclaimbench/donor-review.json text eol=lf
+benchmarks/bioclaimbench/notice-calendar-plan.json text eol=lf
+benchmarks/bioclaimbench/notice_sources.json text eol=lf
+benchmarks/bioclaimbench/identifier-plan.json text eol=lf
+benchmarks/bioclaimbench/*.gz binary
+benchmarks/bioclaimbench/cpu-traces.zip binary
+benchmarks/bioclaimbench/agent-data.zip binary
+benchmarks/bioclaimbench/studies/**/*.py text eol=lf
+benchmarks/bioclaimbench/studies/**/*.jsonl text eol=lf
+benchmarks/bioclaimbench/studies/**/*.sha256 text eol=lf
+benchmarks/bioclaimbench/studies/**/*.json text eol=lf
+benchmarks/bioclaimbench/studies/**/*.gz binary
+benchmarks/bioclaimbench/studies/**/*.zip binary
+docs/bioclaimbench-results.md text eol=lf

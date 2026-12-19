@@ -1,5 +1,7 @@
 # BioClaimBench
 
+Use [BioClaimBench 2.0](bioclaimbench-v2.md) for paired model trials, methodology questions and a reanalysis of the historical labels. This page preserves the earlier tasks and their original scoring rules.
+
 ## Blind file-based evidence review
 
 Give an agent only the [task directory](../benchmarks/bioclaimbench/blind/TASK.md). It contains a derived query VCF, two projected ClinVar releases and a gene alias table. Withhold the builder, scorer and controls. Require a complete JSON Lines report, with an explicit abstention when the earlier record is unavailable.

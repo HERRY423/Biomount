@@ -6,8 +6,8 @@ from collections import defaultdict
 from enum import IntEnum
 import heapq
 
-from . import claim_v3, execution
-from .readset import claim_id
+from . import execution
+from .predicate_core import claim_id
 
 
 class Truth(IntEnum):
@@ -68,12 +68,13 @@ def transition(old, new):
 class Radar:
     """Keep a reverse index. Apply one atomic batch, then emit only changed roots."""
 
-    def __init__(self, plan, roots, observations):
+    def __init__(self, plan, roots, observations, *, restored=None):
         self.plan, self.roots = {}, dict(roots)
         self.users, self.outputs = defaultdict(list), defaultdict(list)
         self.values, self.rank = {}, {}
         self.leaves = set()
-        if not 0 < len(plan) <= claim_v3.MAX_NODES or not 0 < len(roots) <= claim_v3.MAX_CLAIMS:
+        from .evidence_session import MAX_NODES, MAX_CLAIMS
+        if not 0 < len(plan) <= MAX_NODES or not 0 < len(roots) <= MAX_CLAIMS:
             raise ValueError("invalid radar graph size")
         for key, (op, children) in plan.items():
             refs = tuple(children)
@@ -83,9 +84,9 @@ class Radar:
                 if refs:
                     raise ValueError("a predicate cannot have children")
                 self.leaves.add(key)
-                value = Truth.of(observations[key])
+                value = Truth.of(observations[key]) if restored is None else Truth(restored[key])
             else:
-                value = combine(op, [self.values[k] for k in refs])
+                value = combine(op, [self.values[k] for k in refs]) if restored is None else Truth(restored[key])
             self.rank[key] = len(self.plan)
             self.plan[key] = op, refs
             self.values[key] = value
@@ -123,12 +124,20 @@ class Radar:
         return {"events": events, "visited": len(queued)}
 
 
-def compare(plan, roots, before, after):
-    engine = Radar(plan, roots, before)
-    first = engine.values.copy()
+def compare(plan, roots, before, after, *, native=None, incremental=None):
+    from contextlib import nullcontext
+    from . import claim_v3
     if before.keys() != after.keys():
         raise ValueError("unmatched evidence")
-    delta = engine.update(after)
+    restored = incremental.restore(plan, roots) if incremental is not None else None
+    resource = (native.resident(plan, roots, before, restored=restored) if native else
+                nullcontext(Radar(plan, roots, before, restored=restored)))
+    with resource as engine:
+        work = engine.update(before)["visited"] if restored is not None else len(plan)
+        first = engine.values.copy()
+        delta = engine.update(after)
+        if incremental is not None:
+            incremental.save(engine.values, work, delta["visited"])
     rows, total = [], 0
     for name, root in roots.items():
         leaves = claim_v3._closure(root, plan)
@@ -159,7 +168,7 @@ def _reachable(root, plan):
 def from_verified(prepared):
     """A discovery view over v3. Leave legacy status and proof completeness unchanged."""
     import json
-    from . import claim_fields
+    from . import claim_fields, claim_v3
     snaps, _, graph = prepared
     result, files = claim_v3.evaluate(*prepared)
     doc = json.loads(files["claims.json"])

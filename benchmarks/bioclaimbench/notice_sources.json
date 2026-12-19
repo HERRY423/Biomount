@@ -1,0 +1,83 @@
+[
+  {
+    "bytes": 67562752,
+    "commit": "5338abda2966b2da8b0a84e189f805867bfc5171",
+    "day": "2026-10-16",
+    "indexable": 68082,
+    "projection_sha256": "53750863b541ffea801888e64b8849ffaccf31904775ac261673fca1f63d8707",
+    "sha256": "c415e0a55509247246fed98bd692443e6b76b18b9004001f0e0b1e33ba91d5bc",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/5338abda2966b2da8b0a84e189f805867bfc5171/retraction_watch.csv"
+  },
+  {
+    "bytes": 68076023,
+    "commit": "a987928a816e0a6f8bb7f8ebc68ad15fe44ab3c4",
+    "day": "2026-10-23",
+    "indexable": 68155,
+    "projection_sha256": "30ebf255b347462853b9b0b2326a588ae558b39eb441fdad74871c5336862348",
+    "sha256": "2f116e9ffed718e6b2e37cd6ff652c091fd1971e1ad9c0639f0de16e7f50a655",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/a987928a816e0a6f8bb7f8ebc68ad15fe44ab3c4/retraction_watch.csv"
+  },
+  {
+    "bytes": 67793090,
+    "commit": "a98cc7e2dd37b8affab780096048b261833ecc11",
+    "day": "2026-10-30",
+    "indexable": 68318,
+    "projection_sha256": "2e1e22a8eb1a0a7fce2dd5071a0c1e06380fb5e748dc6d5d041d9c736d1bfb75",
+    "sha256": "7a729a87837985954a34326202cb98c4bff4b2b142fda8695febb613cf45a7f4",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/a98cc7e2dd37b8affab780096048b261833ecc11/retraction_watch.csv"
+  },
+  {
+    "bytes": 67959469,
+    "commit": "bcb455b60862616288b8245e21bfdfdc0610ee34",
+    "day": "2026-11-06",
+    "indexable": 68487,
+    "projection_sha256": "e6bb6767be845990cce50c54fef477e60872e27b54f3d0cbd8c37505460beaa3",
+    "sha256": "f7e2365a7eb06259348b3e859cd6a7df134d0747e6f744a0d76ebf3260c9862c",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/bcb455b60862616288b8245e21bfdfdc0610ee34/retraction_watch.csv"
+  },
+  {
+    "bytes": 68092153,
+    "commit": "560ad745cb621e240501422ad485bd81b4590860",
+    "day": "2026-11-13",
+    "indexable": 68621,
+    "projection_sha256": "d1fccd71761670e63fc1379fe3d428de0eacee084cb0e3a0af1eee1a69ec63c6",
+    "sha256": "4d0509f648ec6dc7f7de43a2260943ed15c56b239d882d73f468f4f40ef917dd",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/560ad745cb621e240501422ad485bd81b4590860/retraction_watch.csv"
+  },
+  {
+    "bytes": 68237842,
+    "commit": "ef74246df088a300e370439ef3101de31074fd4a",
+    "day": "2026-11-20",
+    "indexable": 68764,
+    "projection_sha256": "e6efcc876793c3c9d4bf06cf9d09daf0c48ea3fdf306699b482860ed3dbccfce",
+    "sha256": "98a11329c6a538245f7d273913f2eaee347b0b959a995da9d1645362cf297b56",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/ef74246df088a300e370439ef3101de31074fd4a/retraction_watch.csv"
+  },
+  {
+    "bytes": 68441942,
+    "commit": "4f07abf128fccab0bf2810a59d24dc20ebfe03a7",
+    "day": "2026-11-27",
+    "indexable": 68972,
+    "projection_sha256": "b215d552102990746d6c301c65a798649a5f008f84af2fae176465d8c43db89e",
+    "sha256": "7893466ff7fe6e7a80b2345c67390fd2d318706c371dffa6e231e025b5a46a04",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/4f07abf128fccab0bf2810a59d24dc20ebfe03a7/retraction_watch.csv"
+  },
+  {
+    "bytes": 68650003,
+    "commit": "f2e4432f5162cbed7454b51b1fb19edfb2f49dba",
+    "day": "2026-12-04",
+    "indexable": 69194,
+    "projection_sha256": "c8efd21b183d6661bf01c3ad21dae215e15f8666880ba8b7bdc05464e05be499",
+    "sha256": "438274815fc67eb25edb24db379baf6ebd8d8f4cd2ddec80f3fef6838a4a3ea3",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/f2e4432f5162cbed7454b51b1fb19edfb2f49dba/retraction_watch.csv"
+  },
+  {
+    "bytes": 68829579,
+    "commit": "c7ea946bb01f17f5ae16bac13ea449f0cfacc14a",
+    "day": "2026-12-11",
+    "indexable": 69396,
+    "projection_sha256": "4183a06a5da34ebddd7ecd08cdab1013c9c9ca015014aedcde6d3972b9d29840",
+    "sha256": "3d67061fa9e11cc378e57bc338bfe53088c1d314b027b76fb3ec2c4d33bf1061",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/c7ea946bb01f17f5ae16bac13ea449f0cfacc14a/retraction_watch.csv"
+  }
+]

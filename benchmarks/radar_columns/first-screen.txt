@@ -1,0 +1,27 @@
+Evidence radar  2026-12-18  |  261 findings  |  140 urgent  |  94/503 blocks
+ClinVar  2020-12 to 2026-12
+48 classification availability  34 conflict to tier  105 new conflict  15 other change  22 raw and adjusted missing  2 renamed  1 retraction  34 tier shift
+  #2  GRCh38  236/1056 literal alleles matched  |  820 outside delta  |  3 out of scope  |  0 lack assembly
+  #3  960/982 tested, BH on observed rows consistent
+  #1 L1  retraction  10  doi:10.1002/jcp.22146  2014-04-23  Retraction Watch
+       Read the notice and revisit every claim citing the original.  https://doi.org/10.1002/jcp.24594
+  #2 L11  new conflict  VCV000021487  Uncertain significance -> Conflicting classifications of pathogenicity
+       Review competing submissions for the specific condition.  https://www.ncbi.nlm.nih.gov/clinvar/variation/21487/
+  #2 L38  tier shift  VCV000004645  Pathogenic -> Uncertain significance
+       Recheck conclusions against the changed germline band.  https://www.ncbi.nlm.nih.gov/clinvar/variation/4645/
+  #1 L1  renamed  HGNC:8607  PARK2 -> PRKN
+       Confirm the stable HGNC ID before updating the symbol.  https://www.genenames.org/data/gene-symbol-report/#!/hgnc_id/HGNC:8607
+  #2 L16  other change  VCV000030161  Affects -> Pathogenic
+       Compare the original labels and the condition under review.  https://www.ncbi.nlm.nih.gov/clinvar/variation/30161/
+  #2 L17  conflict to tier  VCV000013682  Conflicting interpretations of pathogenicity -> Pathogenic
+       Reopen the previously disputed conclusion for review.  https://www.ncbi.nlm.nih.gov/clinvar/variation/13682/
+  #2 L31  classification availability  VCV000099433  not provided -> Pathogenic
+       Check why an aggregate classification appeared or disappeared.  https://www.ncbi.nlm.nih.gov/clinvar/variation/99433/
+  #3 L2  raw and adjusted missing  ENSMUSG00000023978
+       Obtain exclusion diagnostics before assigning a cause.
+  #2 L29  new conflict  VCV000047891  Uncertain significance -> Conflicting classifications of pathogenicity
+       Review competing submissions for the specific condition.  https://www.ncbi.nlm.nih.gov/clinvar/variation/47891/
+  #2 L32  new conflict  VCV000099393  not provided -> Conflicting classifications of pathogenicity
+       Review competing submissions for the specific condition.  https://www.ncbi.nlm.nih.gov/clinvar/variation/99393/
+  251 more findings. Use --limit to display more.
+Public change candidates and local quality checks. A miss has no stability implication.

@@ -31,11 +31,14 @@ def _error(code, message, ident=None):
 
 
 def _dispatch(view, request, version):
+    from .code_channel import CodeChannel, NAMES
     method = request["method"]
+    code = type(view) is CodeChannel and view.http_safe and view._http
+    allowed = NAMES if code else READ_TOOLS
     ident, params = request["id"], request.get("params", {})
     if method not in ("initialize", "ping", "tools/list", "tools/call"):
         return _error(-32601, "Method unavailable", ident)
-    if method == "tools/call" and params.get("name") not in READ_TOOLS:
+    if method == "tools/call" and params.get("name") not in allowed:
         return _error(-32601, "Tool unavailable", ident)
     try:
         with policy.mount("offline"):
@@ -44,10 +47,11 @@ def _dispatch(view, request, version):
             requested = params.get("protocolVersion")
             result["protocolVersion"] = requested if requested in VERSIONS else VERSIONS[0]
             result["capabilities"] = {"tools": {"listChanged": False}}
-            result["instructions"] = ("Check fixed public claims with list_claims and evaluate_claims. "
-                                      "Pass the complete report_template to verify_report.")
+            if not code:
+                result["instructions"] = ("Check fixed public claims with list_claims and evaluate_claims. "
+                                          "Pass the complete report_template to verify_report.")
         elif method == "tools/list":
-            result = {"tools": [t for t in result["tools"] if t["name"] in READ_TOOLS]}
+            result = {"tools": [t for t in result["tools"] if t["name"] in allowed]}
         return {"jsonrpc": "2.0", "id": ident, "result": result}
     except server.RpcError as exc:
         return _error(exc.code, "Invalid verification request", ident)
@@ -74,11 +78,25 @@ class Endpoint:
     def __init__(self, view, resource):
         from .report import ReportCompiler
         from .workspace import Workspace
-        if not isinstance(view, Workspace) or not isinstance(getattr(view, "report_compiler", None), ReportCompiler):
+        from .code_channel import CodeChannel
+        self.a2a = None
+        if type(view) is CodeChannel:
+            from . import fact_transport
+            if view.a2a is not None:
+                if (type(view.a2a) is not fact_transport.Endpoint or resource.host != view.a2a.authority
+                        or resource.path in (fact_transport.PATH, fact_transport.DISCOVERY)):
+                    raise ValueError("bind the signed card and OAuth endpoint to distinct paths on one HTTPS host")
+                self.a2a = view.a2a
+            view.restrict_http()
+        elif not isinstance(view, Workspace) or not isinstance(getattr(view, "report_compiler", None), ReportCompiler):
             raise ValueError("expected a verified comparison")
         self.view, self.resource = view, resource
 
     async def __call__(self, scope, receive, send):
+        if self.a2a is not None:
+            from . import fact_transport
+            if scope["path"] in (fact_transport.PATH, fact_transport.DISCOVERY):
+                return await self.a2a(scope, receive, send)
         common = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
         async def start(status, extra):

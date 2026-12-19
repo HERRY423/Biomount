@@ -20,6 +20,43 @@ const [wasm, dir, pin] = process.argv.slice(2);
     const path = require("node:path"), root = path.dirname(dir);
     const states = JSON.parse(fs.readFileSync(path.join(root,"belnap.json"),"utf8"));
     for (const [op,a,b,expected] of states) assert.equal(instance.exports.bm_belnap(op,a,b), expected);
+    const abi = instance.exports;
+    const {vectors,plans} = JSON.parse(fs.readFileSync(path.join(root,"resident.json"),"utf8"));
+    const bounds = abi.bm_new();
+    for (const [index,[op,x,state,q,y,expected]] of vectors.entries()) {
+      assert.equal(abi.bm_subsume(op,x,state,q,y),expected);
+      assert.equal(abi.bm_bound(bounds,index,op,x,state,index),0);
+      assert.equal(abi.bm_find(bounds,index,q,y),expected ? (index << 2) | expected : 0);
+    }
+    assert.equal(abi.bm_drop(bounds),0);
+    for (const invalid of [NaN,Infinity,-Infinity]) {
+      assert.equal(abi.bm_subsume(2,invalid,1,2,1),0);
+      assert.equal(abi.bm_subsume(2,0,1,2,invalid),0);
+    }
+    const first = abi.bm_new(), second = abi.bm_new();
+    assert.notEqual(first,second);
+    assert.equal(abi.bm_append(first,4,0),0);
+    assert.equal(abi.bm_append(second,4,1),1);
+    assert.equal(abi.bm_link(first,0),0);
+    assert.equal(abi.bm_append(first,2,0),0);
+    assert.equal(abi.bm_change(first,0,1),0);
+    assert.equal(abi.bm_commit(first),2);
+    assert.equal(abi.bm_changed(first,1),1);
+    assert.equal(abi.bm_read(first,1),2);
+    assert.equal(abi.bm_read(second,0),1);
+    assert.equal(abi.bm_drop(first),0);
+    assert.equal(abi.bm_read(first,0) >>> 0,0xffffffff);
+    assert.equal(abi.bm_drop(second),0);
+    for (const {root,factors,gains} of plans) {
+      const id = abi.bm_new();
+      for (const [index,[variable,arms]] of factors.entries()) {
+        for (const [child,p] of arms) assert.equal(abi.bm_arm(id,child,p),0);
+        assert.equal(abi.bm_factor(id,variable),index+4);
+      }
+      assert.equal(abi.bm_solve(id,root),0);
+      for (const [i,gain] of gains.entries()) assert.ok(Math.abs(abi.bm_bits(id,i)-gain) < 1e-12);
+      assert.equal(abi.bm_drop(id),0);
+    }
     const folder = path.join(root,"discovery");
     const sessionFiles = fs.readdirSync(folder).map(n => new File([fs.readFileSync(path.join(folder,n))],n));
     const sessionPin = require("node:crypto").createHash("sha256").update(fs.readFileSync(path.join(folder,"statement.json"))).digest("hex");
@@ -28,6 +65,28 @@ const [wasm, dir, pin] = process.argv.slice(2);
     assert.deepEqual(session.discovery, JSON.parse(fs.readFileSync(path.join(root,"transitions.json"),"utf8")));
     const gaps = JSON.parse(fs.readFileSync(path.join(root,"gaps.json"),"utf8"));
     const hash = raw => require("node:crypto").createHash("sha256").update(raw).digest("hex");
+    {
+      const folder = path.join(root, "quantitative-crate");
+      const files = fs.readdirSync(folder).map(n => new File([fs.readFileSync(path.join(folder,n))],n));
+      const raw = fs.readFileSync(path.join(folder,"statement.json"));
+      const stats = await replay(files, hash(raw), instance.exports);
+      assert.deepEqual(Object.fromEntries(stats.discovery.map(row=>[row.id,row.current])),
+        {joint:"conflicted", posterior:"conflicted", missing:"undetermined"});
+      for (const change of [
+        doc => { doc.families[0].precision = [6,6]; },
+        doc => { doc.families[0].rows.find(r=>r[1]!==null && r[2]<0.95)[2] = 0.99; },
+        doc => { doc.families[0].excluded.ENSMUSG00000023978 = "independent_filter_reported"; },
+        doc => { delete doc.nodes.find(n=>n.test?.op==="posterior").readings.current.conflict_reason; },
+        doc => { doc.nodes.find(n=>n.test?.op==="meta").readings.baseline.state = "falsified"; }
+      ]) {
+        const changed = JSON.parse(raw);
+        change(changed.predicate.discovery);
+        const serialized = JSON.stringify(changed);
+        const tamper = files.map(f=>f.name === "statement.json" ? new File([serialized],f.name) : f);
+        await assert.rejects(replay(tamper,hash(serialized),instance.exports));
+      }
+      console.log("Replayed 982 nf-core rows, two statistical conflicts and five tamper controls");
+    }
     for (const name of ["linked","linked-signed"]) {
       const folder = path.join(root,name);
       const files = fs.readdirSync(folder).map(n => new File([fs.readFileSync(path.join(folder,n))],n));
@@ -67,6 +126,37 @@ const [wasm, dir, pin] = process.argv.slice(2);
         await assert.rejects(replay(bad,hash(raw),instance.exports));
       }
     }
+    const preflight = path.join(root,"preflight");
+    const inputs = fs.readdirSync(preflight).map(n => new File([fs.readFileSync(path.join(preflight,n))],n));
+    const pinned = fs.readFileSync(path.join(preflight,"statement.json"));
+    const {evidence:demo} = await replay(inputs,hash(pinned),instance.exports);
+    const strict = demo.roots.get("strict"), loose = demo.roots.get("loose");
+    assert.equal(demo.graph[strict].measurement.length,2);
+    const original = demo.graph.map((_,i) => abi.bm_state(i));
+    for (const [value,a,b] of [[.005,"supported","supported"],[.01,"falsified","supported"],
+                               [.05,"falsified","falsified"]]) {
+      const changed = demo.measure(strict,value);
+      assert.equal(changed.get("strict"),a);
+      assert.equal(changed.get("loose"),b);
+      assert.equal(changed.size,2);
+      assert.deepEqual([...demo.measure(loose,value)], [...changed]);
+      assert.deepEqual(demo.graph.map((_,i) => abi.bm_state(i)),original);
+    }
+    const strong = demo.graph.findIndex(n => n.test?.op === "<" && n.test.value === .001);
+    assert.equal(demo.infer(strong,"<",.05),"supported");
+    assert.equal(demo.infer(strong,">=",.001),"falsified");
+    assert.equal(demo.infer(strong,"<",.0005),"needs_source");
+    assert.equal(demo.infer(demo.roots.get("ruled-out"),"<",.001),"falsified");
+    assert.throws(()=>demo.infer(strict,"<",.05));
+    for (const invalid of [NaN,Infinity,-.1,1.1]) {
+      assert.throws(()=>demo.measure(strict,invalid));
+      assert.throws(()=>demo.infer(strong,"<",invalid));
+    }
+    const contaminated = JSON.parse(pinned);
+    contaminated.predicate.discovery.nodes.find(n=>n.test).readings.current.observations[0].evidence_type = "in_silico_prior";
+    const edit = JSON.stringify(contaminated);
+    const simulated = inputs.map(f=>f.name === "statement.json" ? new File([edit],f.name) : f);
+    await assert.rejects(replay(simulated,hash(edit),instance.exports), /prior cannot establish/);
     const flow = path.join(root,"workflow");
     const flowFiles = fs.readdirSync(flow).map(n => new File([fs.readFileSync(path.join(flow,n))],n));
     const statement = fs.readFileSync(path.join(flow,"statement.json"));

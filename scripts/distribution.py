@@ -57,6 +57,49 @@ def check_metadata(raw, version):
         raise ValueError("missing MCP ownership marker in the PyPI description")
 
 
+def check_radar(read):
+    """Bind data to client constants without importing any code from the distribution."""
+    assets = "biomount/data/radar/"
+    code = read("biomount/_feeds/delta_shards.py").decode()
+    for constant, name in (("BUNDLED_PIN", "radar.json"), ("TRUST_ROOT", "trusted_root.json"),
+                           ("DEMO_TABLE", "treatment_mCherry_hND6_.deseq2.results.tsv"),
+                           ("DEMO_DIAGNOSTICS", "nf-core-diagnostics.tsv"), ("DEMO_FAMILY", "nf-core-family.txt")):
+        pins = re.findall(rf'^{constant} = "([0-9a-f]{{64}})"$', code, re.M)
+        if pins != [sha256(read(assets + name))]:
+            raise ValueError("packaged radar differs from runtime pin for " + name)
+    if sha256(read(assets + "test-datasets-LICENSE")) != "1fa2a62f20d23902c7aad04f3d728fbfc9d153df472e8f2ef163322a8c5557c8":
+        raise ValueError("missing or changed nf-core attribution")
+    meta = json.loads(read(assets + "radar.json"))
+    blocks, index = read(assets + "radar.blocks"), read(assets + "radar.idx")
+    cursor = count = 0
+    for pos, size, items, pin in meta["blocks"]:
+        if pos != cursor or size <= 0 or items <= 0 or sha256(blocks[pos:pos + size]) != pin:
+            raise ValueError("corrupt packaged radar block")
+        cursor += size
+        count += items
+    if (cursor != len(blocks) or count != meta["keys"] or not count or len(index) != 8 * count
+            or sha256(index) != meta["index_sha256"] or meta["codec"] != "bz2"
+            or set(meta["coverage"]) != {"clinvar", "mane", "retractions", "civic", "hgnc"}):
+        raise ValueError("packaged radar does not match its manifest")
+
+
+def check_controls(read):
+    """Check native example data and attribution, including the reduced source rows."""
+    root = "biomount/data/pack-controls/"
+    code = read("biomount/_services/native_packs.py").decode()
+    raw = read(root + "sources.json")
+    if re.findall(r'^CONTROL_PIN = "([0-9a-f]{64})"$', code, re.M) != [sha256(raw)]:
+        raise ValueError("packaged example manifest differs from runtime pin")
+    sources = json.loads(raw)
+    if not isinstance(sources, dict) or not sources:
+        raise ValueError("missing packaged examples")
+    for name, info in sources.items():
+        if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name) or not isinstance(info, dict)
+                or "license" in info and info["license"] not in sources
+                or sha256(read(root + name)) != info.get("sha256")):
+            raise ValueError("unverified packaged example or license")
+
+
 def check_packages(source, wheel, version):
     """Inspect local artifacts as data. Do not extract or import an incoming release."""
     prefix = f"biomount-{version}"
@@ -74,9 +117,22 @@ def check_packages(source, wheel, version):
         runtime = {p for p in binary.namelist() if p.startswith("biomount/") and not p.endswith("/")}
         members = {m.name[len(prefix)+1:]: m for m in archive if m.name.startswith(prefix + "/biomount/")
                    and m.isfile()}
+        # Setuptools maps the source registry under biomount.packs in wheels.
+        members.update({"biomount/" + m.name[len(prefix)+1:]: m for m in archive
+                        if m.name.startswith(prefix + "/packs/") and m.isfile()})
+        # Iterate in archive order so the gzip stream need not repeatedly
+        # decompress the public radar blocks for each small Python module.
         if runtime != set(members) or any(
-                binary.read(p) != archive.extractfile(members[p]).read() for p in runtime):
+                binary.read(p) != archive.extractfile(m).read() for p, m in members.items()):
             raise ValueError("wheel and sdist contain different runtime files")
+        if "biomount/_services/claim_packs.py" in runtime:
+            registry = json.loads(binary.read("biomount/packs/registry.json"))
+            for name, item in registry.items():
+                if item["sha256"] != sha256(binary.read(f"biomount/packs/{name}/{item['version']}.json")):
+                    raise ValueError("pack absent or inconsistent in distribution")
+        if "biomount/_feeds/radar.py" in runtime:
+            check_radar(binary.read)
+            check_controls(binary.read)
         if f'__version__ = "{version}"' not in binary.read("biomount/__init__.py").decode().splitlines():
             raise ValueError("runtime version mismatch")
 
@@ -141,6 +197,7 @@ def build_python(work, dist, version):
     for name in ("LICENSE", "NOTICE", "README.md", "pyproject.toml"):
         shutil.copyfile(ROOT / name, source / name)
     shutil.copytree(ROOT / "biomount", source / "biomount", ignore=shutil.ignore_patterns("__pycache__", ".*"))
+    shutil.copytree(ROOT / "packs", source / "packs", ignore=shutil.ignore_patterns(".*", "*.yml"))
     original = set()
     for name, key in (("pyproject.toml", "version"), ("biomount/__init__.py", "__version__")):
         path = source / name

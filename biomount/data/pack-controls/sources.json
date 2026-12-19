@@ -1,0 +1,70 @@
+{
+  "1wqj-model.tsv": {
+    "license": "AlphaFold3-PPI-LICENSE",
+    "parent": "fold_ssipe_1wqj_job_request.json",
+    "parent_sha256": "def706fe9672ca76f5fb856e89cefe03a30f2fee57c0f3b4d711d4f6ec1e3f88",
+    "sha256": "99c7159350d80e209b037c1ca70655e4d18a4405abbf176e4528154e1c80d6d4",
+    "url": "https://raw.githubusercontent.com/luwei0917/AlphaFold3_PPI/41d8f499109b3001b909e6e0cb7e1dd7c9900107/SSIPe_AF3_WT_results/fold_ssipe_1wqj_job_request.json"
+  },
+  "1wqj-reference.tsv": {
+    "description": "Table 1, IGF1 and NBP4(3-82), reported Kd 865 +/- 78 nM. Reference-only negative control. RCSB canonical sequences for entities 1 and 2. The second chain differs from the model.",
+    "reference": "https://www.rcsb.org/structure/1WQJ",
+    "sha256": "08d0c0bf40b193f4816523ba90dab959bbdd34b04fd041654e5f325f224c17d4",
+    "url": "https://doi.org/10.1073/pnas.0605652103"
+  },
+  "AlphaFold3-PPI-LICENSE": {
+    "sha256": "7917a9a43669ad77a23e9c943181d4c1524b34b39bed0caac1c91cb391b9873d"
+  },
+  "CRISPRGeneEffect-NRAS.csv": {
+    "license": "DepMap-24Q4-NOTICE",
+    "parent": "CRISPRGeneEffect.csv",
+    "parent_sha256": "3d8f3ec6dbf2db7ff834b79b508622ec0b226f3518003fe96ecf5a4fcf167e3b",
+    "sha256": "9249b8e65c6ef308df6e6a13bd2269b6732c6e419305bb6eb1822978f813d268",
+    "url": "https://ndownloader.figshare.com/files/51064667"
+  },
+  "DepMap-24Q4-NOTICE": {
+    "sha256": "351f1778b76733ea2991da6dcc80a8d488f69cb3ea9cf7526463ca3c8490149f"
+  },
+  "annonars-LICENSE": {
+    "sha256": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a"
+  },
+  "association.jsonl": {
+    "parent": "association.parquet",
+    "parent_sha256": "e70b056a1ebddb798aba31660d2497dc4d6d1473efc93dc74f2549eea2c1bd59",
+    "sha256": "d5298c0330ee0b284166dd4663fa0c56d84b3e046978048fe074bd1e8df23897",
+    "url": "https://ftp.ebi.ac.uk/pub/databases/opentargets/platform/25.12/output/association_overall_direct/part-00000-aaa1c63d-a07c-4486-af49-f58da5ca71d5-c000.snappy.parquet"
+  },
+  "citations.bib": {
+    "description": "Two original-work DOIs from Crossref Retraction Watch, IDs 10 and 66501.",
+    "sha256": "c361909340ec739e3f6a391a3ab853607022c58bd157932b6868f058b6eeef78"
+  },
+  "expression.gct": {
+    "parent": "gtex.gct.gz",
+    "parent_sha256": "ee7201ff2f280b0de5657d4b08e9a240362d9757efed7f7bd5dba35a5f8617b8",
+    "sha256": "2e37956b430add40c00643efeb60db82618465b1677eb8582223da834495da76",
+    "url": "https://storage.googleapis.com/adult-gtex/bulk-gex/v8/rna-seq/GTEx_Analysis_2017-06-05_v8_RNASeQCv1.1.9_gene_median_tpm.gct.gz"
+  },
+  "fold_ssipe_1wqj_summary_confidences_3.json": {
+    "license": "AlphaFold3-PPI-LICENSE",
+    "sha256": "1ca7d3385264d9e6981dcc0681d7ace391e418e9ba40c2bcd6732b70c0fc67d1",
+    "url": "https://raw.githubusercontent.com/luwei0917/AlphaFold3_PPI/41d8f499109b3001b909e6e0cb7e1dd7c9900107/SSIPe_AF3_WT_results/fold_ssipe_1wqj_summary_confidences_3.json"
+  },
+  "gnomad-genomes.1.vcf": {
+    "license": "annonars-LICENSE",
+    "sha256": "cdb1f2ee646f4a88d3282621cb49c8bb2855dcd31273c4152d164eda8bce20ab",
+    "url": "https://raw.githubusercontent.com/varfish-org/annonars/5d901e280b24693eecbb71bfb57fdba0cabc66ed/tests/freqs/grch38/v4.0/gnomad-genomes.1.vcf"
+  },
+  "model-groups.csv": {
+    "license": "DepMap-24Q4-NOTICE",
+    "parent": "Model.csv",
+    "parent_sha256": "b7a0c1385e6cef30132b56aff61f1261d11e3f490490b355c430d32ee0dbdcfa",
+    "sha256": "178a8d38cf5c95c3cb472ce9c6ae6ddb5c9b62f7473a7d63ccb6dd3be9bea5f3",
+    "url": "https://ndownloader.figshare.com/files/51065297"
+  },
+  "protein.dat": {
+    "parent": "uniprot.dat.gz",
+    "parent_sha256": "01a6dff2d9cd50910e30e8f6389f236880a1ef3bf4fb3459c667c3e25a9c4cda",
+    "sha256": "716cba87d16a8ae87963019adf06384476ca407f89e7db9e6c4c24a7e5851ce3",
+    "url": "https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/taxonomic_divisions/uniprot_sprot_human.dat.gz"
+  }
+}

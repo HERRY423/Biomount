@@ -76,3 +76,18 @@ jobs:
           if-no-files-found: error
           retention-days: 28
           compression-level: 0
+      - name: Replay the five-source range catalog for independent review
+        if: steps.collect.outputs.candidate == 'true'
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/observatory-candidate"
+          release_id=$(python -c 'import sys,json; print(json.load(open(sys.argv[1]))["release_id"])' "$candidate/manifest.json")
+          python -m scripts.radar_weekly "$candidate" "$RUNNER_TEMP/radar" --expect "$release_id" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.collect.outputs.candidate == 'true'
+        with:
+          name: radar-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/radar/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0

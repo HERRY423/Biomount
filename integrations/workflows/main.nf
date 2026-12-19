@@ -10,6 +10,7 @@ workflow {
     evidence = Channel.value(tuple(file(params.baseline, checkIfExists: true),
                                    file(params.current, checkIfExists: true),
                                    file(params.rules, checkIfExists: true)))
-    UTILS_BIOMOUNT(evidence, params.export_crate)
+    if (!(params.export_crate in [true, false, 'true', 'false'])) error 'export_crate must be true or false'
+    UTILS_BIOMOUNT(evidence, params.export_crate.toString() == 'true')
     UTILS_BIOMOUNT.out.summary.view { it.text }
 }

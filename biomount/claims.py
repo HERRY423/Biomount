@@ -5,7 +5,6 @@ from collections import Counter, defaultdict
 from contextvars import ContextVar
 import json
 import math
-import operator
 from pathlib import Path
 import re
 import tempfile
@@ -14,6 +13,7 @@ from . import advisory_store, drift, execution, observations, policy, review, ro
 from .clinvar_variants import CLASSES
 from .discovery import at
 from .projects import GENE_KEY, json_bytes
+from .predicate_core import OPS, _decode, _invalid_number, _unique, is_number, parse_float
 from .readset import ReadSet, claim_id
 from .recheck import _atomic, _safe_output
 from .snapshots import Snapshot, digest, safe_path
@@ -23,8 +23,6 @@ FORMAT = "biomount.claim.v2"
 FILES = ("claims.json", "baseline.reads.json", "current.reads.json", "review.tsv")
 GRAPH_FILES = (*FILES[:-1], "dependencies.json")
 STATUSES = ("still_holds", "now_false", "undetermined", "baseline_false")
-OPS = {"==": operator.eq, "!=": operator.ne, ">": operator.gt, ">=": operator.ge,
-       "<": operator.lt, "<=": operator.le, "in": lambda actual, expected: actual in expected}
 CLASS = "clinvar.classification"
 AF = "gnomad.af"
 POPMAX = "gnomad.popmax"
@@ -44,25 +42,10 @@ VALID = {
     "clinvar.submitters": lambda x: type(x) is int and x >= 0,
     AF: lambda x: type(x) in (int, float) and 0 <= x <= 1,
     RNA + ".q": lambda x: type(x) in (int, float) and 0 <= x <= 1,
-    RNA + ".log2fc": lambda x: (type(x) is float and math.isfinite(x)) or (type(x) is int and abs(x) <= 2**53),
+    RNA + ".log2fc": is_number,
 }
 VALID[RNA + ".delta_log2_cpm"] = VALID[RNA + ".log2fc"]
 VALID[POPMAX] = VALID[AF]
-
-
-def _unique(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("duplicate JSON key in claim rules")
-    return obj
-
-
-def parse_float(token):
-    # A tiny nonzero threshold must not silently become an equality to zero.
-    value = float(token)
-    if not math.isfinite(value) or (value == 0 and re.search("[1-9]", token.lower().partition("e")[0])):
-        raise ValueError("claim number outside the finite floating-point range")
-    return value
 
 
 def _validate(term):
@@ -113,17 +96,6 @@ def _validate(term):
     targets = term["value"] if op == "in" else [term["value"]]
     if not isinstance(targets, list) or not targets or not all(VALID[field](x) for x in targets):
         raise ValueError("invalid comparison value or empty membership list")
-
-
-def _invalid_number(_):
-    raise ValueError("non-finite number in claim rules")
-
-
-def _decode(raw):
-    try:
-        return json.loads(raw, object_pairs_hook=_unique, parse_float=parse_float, parse_constant=_invalid_number)
-    except RecursionError as exc:
-        raise ValueError("excessive rules nesting") from exc
 
 
 def parse(raw):

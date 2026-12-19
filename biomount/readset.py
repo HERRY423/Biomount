@@ -9,18 +9,13 @@ from pathlib import Path
 
 from . import row_evidence
 from .discovery import at
+from .predicate_core import claim_id
 from .projects import json_bytes
 from .recheck import _safe_output
 from .snapshots import Snapshot, digest
 from .storage import atomic_json, locked
 
 FORMAT = "biomount.read-set.v1"
-
-
-def claim_id(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][A-Za-z0-9_.-]{0,95}", value):
-        raise ValueError("invalid claim identifier")
-    return value
 
 
 DEPENDENCIES = "biomount.claim.dependencies.v1"

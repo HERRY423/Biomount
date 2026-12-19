@@ -2,7 +2,7 @@ FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl g++ make libboost-dev r-base-dev r-bioc-deseq2 r-bioc-edger \
-    r-cran-statmod r-cran-seuratobject r-cran-data.table r-cran-cowplot \
+    r-cran-statmod r-cran-seuratobject r-cran-data.table r-cran-cowplot r-cran-digest \
     r-cran-fastmatch r-cran-bh r-cran-rcpp r-bioc-biocparallel && apt-get clean
 RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt python -m pip install --no-cache-dir pytest jsonschema anndata==0.11.4 rdata==1.1.0 \
     numpy==2.3.5 pandas==2.2.3 scipy==1.17.0 h5py==3.16.0

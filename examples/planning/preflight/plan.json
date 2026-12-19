@@ -1,0 +1,23 @@
+{
+  "name": "preflight",
+  "public": true,
+  "tables": {
+    "measured": {"role": "source", "path": "measured.tsv", "key": "id", "evidence_type": "experimental"},
+    "prediction": {"role": "artifact", "path": "predicted.tsv", "key": "id", "evidence_type": "in_silico_prior"}
+  },
+  "claims": {
+    "strong": ["all", ["<", ["measured", "DEMO:1", "padj"], 0.001], [">", ["measured", "DEMO:1", "log2fc"], 2]],
+    "ruled-out": ["<", ["measured", "DEMO:2", "padj"], 0.05],
+    "masked": ["all", ["<", ["measured", "DEMO:2", "padj"], 0.05], [">", ["measured", "DEMO:2", "score"], 0]],
+    "loose": ["<", ["measured", "DEMO:3", "padj"], 0.05],
+    "strict": ["<", ["measured", "DEMO:3", "padj"], 0.01],
+    "predicted": [">", ["measured", "DEMO:4", "score"], 0],
+    "independent": [">", ["measured", "DEMO:5", "score"], 0],
+    "panel-a": [">", ["measured", "DEMO:6", "score"], 0],
+    "panel-b": [">", ["measured", "DEMO:7", "score"], 0],
+    "disagreement": ["merge", [">", ["measured", "DEMO:8", "score"], 0], [">", ["measured", "DEMO:9", "score"], 0]]
+  },
+  "priors": {
+    "predicted#1": {"source": ["prediction", "DEMO:4", "probability"], "model": "synthetic-score-v1"}
+  }
+}

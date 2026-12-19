@@ -1,0 +1,66 @@
+{
+  "2026-04": {
+    "bytes": 435575707,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-04.txt.gz",
+    "sha256": "86bc45414b3ccaf4dedd0d529cbbf603676e5f90b37b1301257af2b96f773b45",
+    "cohort_sha256": "52541b578acb3dbb4837090bab2cf6eac66911d20e6b92a6381cc01dbb2bca30",
+    "vector_sha256": "e7b42c8d50f31d1c289534d9607e2ad689e468973e4dd26a5af8bf0e448b26f3",
+    "archive_date": "2026-04-02"
+  },
+  "2026-05": {
+    "bytes": 438947296,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-05.txt.gz",
+    "sha256": "be4bcb4e7e9e2331557c95fde65196b3b1d1d6cc035497c8eedbc73b79a42e4a",
+    "vector_sha256": "196cbe2d77b8e8ac948483087de3e93f10dcbb7aaa6230b11bf43f1cd1005bce",
+    "archive_date": "2026-05-07"
+  },
+  "2026-06": {
+    "bytes": 439287089,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-06.txt.gz",
+    "sha256": "6da78082f630ec6f8ccc0288a91b14157190e81110070d499a26e41eaf6b7bf0",
+    "vector_sha256": "522f6cc34db71cf30eb8201ef3895e5f93e10b54688e109a901b81be7ed9c450",
+    "archive_date": "2026-06-04"
+  },
+  "2026-07": {
+    "bytes": 439937684,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-07.txt.gz",
+    "sha256": "b3da921c707ff50cb4822f04d961834a9e89ef864b4c28bb5308245b93ac4077",
+    "vector_sha256": "294b11d72b379731504e217409d4453dfde39fd518310771176ac40d7f7d186d",
+    "archive_date": "2026-07-02"
+  },
+  "2026-08": {
+    "bytes": 441792560,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-08.txt.gz",
+    "sha256": "230ba6d5ac0869bfb46fecb8d19bd8dbfa9a133bfda2e3f8f5b5b662ae7bf500",
+    "vector_sha256": "5ed80731cc8cf80bad96a2f74af9c9f9ad045dc2d1980e5634598cc3eaa24be1",
+    "archive_date": "2026-08-06"
+  },
+  "2026-09": {
+    "bytes": 442495433,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-09.txt.gz",
+    "sha256": "186ad2838a138f0bc7a79b1b7b6dde5533b105175d293e1131652889529804c9",
+    "vector_sha256": "3e2b7705510a08a99a94bba0dbc3e15c093f6f7445dfc7426f5ecbb88c35197a",
+    "archive_date": "2026-09-03"
+  },
+  "2026-10": {
+    "bytes": 450727547,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-10.txt.gz",
+    "sha256": "a6a58df4d9049c9187a79a8fb4e70f1f3b5550e1708c6c74b7be0b268f5032da",
+    "vector_sha256": "fc92b42c61f9927fa0026c55b502fb28e2dee4a1eac7f17fad8046fb1e33f257",
+    "archive_date": "2026-10-01"
+  },
+  "2026-11": {
+    "bytes": 457862838,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-11.txt.gz",
+    "sha256": "7c39f2d875f3cd1ccd2d568662f06a7df647dd91fc0f51a072a758b08004c72e",
+    "vector_sha256": "6b27046207c9ea459b0e50b4f416fc27e2914c148e5aa0a460c14409d14b3cb6",
+    "archive_date": "2026-11-05"
+  },
+  "2026-12": {
+    "bytes": 458604222,
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-12.txt.gz",
+    "sha256": "7d914c8f4bb038110e3a3f79ae6771459a0c4df5b457f72a484fd16cc0cbf647",
+    "vector_sha256": "6d3f4d4d16323b693165f3f9aa37511006dd71404e1962a5837ae14145ef2da7",
+    "archive_date": "2026-12-03"
+  }
+}

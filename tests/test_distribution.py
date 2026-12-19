@@ -12,6 +12,25 @@ from scripts import distribution as release
 VERSION = "1.0.0"
 
 
+def test_packaged_radar_binds_runtime_pins_data_and_license():
+    def read(path):
+        return (release.ROOT / path).read_bytes()
+    release.check_radar(read)
+    for name in ["radar.idx", "radar.json", "radar.blocks", "trusted_root.json",
+                 "test-datasets-LICENSE", "deseq2.results.tsv", "nf-core-diagnostics.tsv", "nf-core-family.txt"]:
+        with pytest.raises(ValueError):
+            release.check_radar(lambda path: read(path) + (b" " if path.endswith(name) else b""))
+
+
+def test_all_packaged_examples_and_licenses_are_pinned():
+    def read(path):
+        return (release.ROOT / path).read_bytes()
+    release.check_controls(read)
+    for file in (release.ROOT / "biomount/data/pack-controls").iterdir():
+        with pytest.raises(ValueError):
+            release.check_controls(lambda path: read(path) + (b" " if path.endswith("/" + file.name) else b""))
+
+
 def test_parser_change_requires_a_changed_sample_test(tmp_path, monkeypatch):
     from scripts import check_surface as guard
 
@@ -133,6 +152,10 @@ def test_release_binds_both_channels_to_original_packages(tmp_path):
     recipe = (out / release.RECIPE).read_text()
     assert release.sha256(source.read_bytes()) in recipe
     assert "noarch: python" in recipe and "@VERSION@" not in recipe
+    for flags, receipt in [("", "long-window.json"), (" --clinvar-from 2026-11", "month.json")]:
+        assert f"bm --mode offline radar --demo{flags} --out {receipt}" in recipe
+        assert f"biomount --mode offline radar --demo{flags} --check {receipt}" in recipe
+    assert "bm --mode offline pack list" in recipe
     for name, value in release.SCRIPTS.items():
         assert f"{name} = {value}" in recipe
     assert (out / "dist" / source.name).read_bytes() == source.read_bytes()

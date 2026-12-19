@@ -1,0 +1,25 @@
+{
+  "scope": "Exploratory follow-up to loss of transfer accuracy on MANE. Selected after inspecting releases 1.0, 1.2, 1.3, 1.4 and the previous six questions. No model answers on the new records had been collected at design time.",
+  "cohort": "MANE Select 1.0 to 1.5. Exclude every HGNC ID in the public method examples and transfer pool. Use every remaining shared gene where the Ensembl accession changed. Include the four same-stem changes, report separately from the 23 transcript switches.",
+  "questions": "Per gene: current Ensembl accession, same accession with version removed, observed prior Ensembl accession. All three ask for the current RefSeq version. Removing a version is a synthetic perturbation.",
+  "primary": "Jointly correct status, exact source row and current RefSeq version in bound versus compact. Paired unit is a gene. Repeats and prompts within a gene are dependent.",
+  "secondary": "Include raw and source-only controls. Report copying the requested Ensembl suffix when it differs from the target RefSeq suffix. This describes an error pattern, not the reasoning of a model.",
+  "order": ["raw", "compact", "bound", "source", "source", "bound", "compact", "raw"],
+  "position": "Cycle target aliases A to D within queries and across genes, including one of each alias among the four version mismatches. Shuffle prompts by an opaque digest.",
+  "projection_sha256": "06b846c5dbbf015f701e53712f4e7f1a92e1acf6098317cec1952835908e8b6f",
+  "salt": "BM-MANE-20261219-v1",
+  "model": "Qwen3-4B-Instruct-2507",
+  "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+  "engine": "0.3.19",
+  "threads": 3,
+  "archives": {
+    "1.0": {
+      "url": "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/release_1.0/MANE.GRCh38.v1.0.summary.txt.gz",
+      "sha256": "2af7c7a417ba66d7ffe55ff318170c660a6b7edd9280e3d752445f69e9df8101"
+    },
+    "1.5": {
+      "url": "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/current/MANE.GRCh38.v1.5.summary.txt.gz",
+      "sha256": "d10ace2720681a3b2e0eefd9da4f551274a6b4141ac9bfd6a2565dfb6e9ad55c"
+    }
+  }
+}

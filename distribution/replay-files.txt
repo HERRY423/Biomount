@@ -20,6 +20,7 @@ _evidence/drift_compare.py
 _evidence/drift_records.py
 _evidence/drift_schema.py
 _evidence/observations.py
+_evidence/predicate_core.py
 _evidence/row_evidence.py
 _evidence/scientific.py
 _feeds/advisory_store.py

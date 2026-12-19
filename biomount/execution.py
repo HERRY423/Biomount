@@ -29,7 +29,8 @@ CLAIM_SEMANTICS = "1.0"
 COMPARISON_FILES = ("drift_schema.py", "drift_compare.py", "drift_records.py", "drift.py",
                     "scientific.py", "observations.py", "row_evidence.py", "data/clinvar-review-stars.v1.tsv")
 CLAIM_FILES = ("claims.py", "claim_fields.py", "claim_v3.py", "readset.py",
-               "discovery.py", "snapshots.py", "projects.py", "clinvar_variants.py")
+               "discovery.py", "snapshots.py", "projects.py", "clinvar_variants.py",
+               "predicate_core.py", "storage.py")
 PLANNER_FILES = COMPARISON_FILES + CLAIM_FILES + (
     "execution.py", "workflow.py", "workspace.py", "drift_capture.py", "clinvar_index.py",
     "variants.py", "reference.py", "assemblies.py", "local/literature.py",

@@ -27,6 +27,7 @@ REGISTRY = "ghcr.io/herry423/biomount-observatory"
 OBJECT = re.compile(r"objects/[0-9a-f]{64}\.parquet")
 INDEX = "rolling.json"
 ASSET = "observatory.zip"
+RADAR_PROOF = "radar.sigstore.json"
 
 
 def command(*args, cwd=None, stdout=subprocess.PIPE):
@@ -112,16 +113,16 @@ def download(artifact_id, release_id, target, *, require_digest=False):
     return manifest["observed"]
 
 
-def check_signature(target):
-    if not 0 < (target / SIGNATURE).stat().st_size <= LIMIT:
+def check_signature(target, proof=SIGNATURE, document="manifest.json"):
+    if not 0 < (target / proof).stat().st_size <= LIMIT:
         raise ValueError("invalid Sigstore bundle size")
-    bundle = json.loads((target / SIGNATURE).read_bytes())
+    bundle = json.loads((target / proof).read_bytes())
     entries = bundle["verificationMaterial"]["tlogEntries"]
     if (not bundle.get("messageSignature") or not isinstance(entries, list) or not entries
             or not all(entry["inclusionProof"]["checkpoint"]["envelope"] for entry in entries)):
         raise ValueError("missing Rekor inclusion proof")
-    command("cosign", "verify-blob", "--bundle", SIGNATURE, "--certificate-identity", OBSERVATORY_IDENTITY,
-            "--certificate-oidc-issuer", ISSUER, "manifest.json", cwd=target)
+    command("cosign", "verify-blob", "--bundle", proof, "--certificate-identity", OBSERVATORY_IDENTITY,
+            "--certificate-oidc-issuer", ISSUER, document, cwd=target)
 
 
 def sign_or_check(target):
@@ -339,7 +340,44 @@ def release_archive(target, archive):
         raise ValueError("oversized observatory asset")
 
 
-def publish_release(target, release_id, observed, history, existing):
+def _client_replay(out, release_id, observed, expected):
+    """Require the offline client and its shipped trust root to accept every signed page."""
+    from biomount.delta_shards import SOURCES, Shards
+    with Shards(out, expect=expected, signature=out / RADAR_PROOF) as reader:
+        report = reader.verify_all()
+        parent = reader.inputs.get("observatory")
+        if (report["trust"] != "sigstore" or report["observed"] != observed
+                or report["codec"] != "parquet" or report["coverage"].keys() != SOURCES
+                or not isinstance(parent, dict) or parent.get("release_id") != release_id
+                or parent.get("scope") != "full" or parent.get("allele_projection") is not True
+                or parent.get("current_events") is not True):
+            raise ValueError("signed radar does not cover the reviewed Observatory release")
+
+
+def reviewed_radar(target, release_id, observed, existing, expected):
+    """Rebuild only from the reviewed Observatory and fixed monthly CIViC URLs."""
+    from scripts.radar_weekly import prepare
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("missing independent radar manifest digest")
+    out = target.parent / "ranges"
+    result = prepare(target, out, release_id)
+    if result["manifest_sha256"] != expected or result["observed"] != observed:
+        raise ValueError("radar inputs changed since the independent review")
+    proof = out / RADAR_PROOF
+    if existing and any(a["name"] == RADAR_PROOF for a in existing["assets"]):
+        command("gh", "release", "download", "observatory-" + observed, "--repo", REPO,
+                "--pattern", RADAR_PROOF, "--output", proof)
+    else:
+        command("cosign", "sign-blob", "--yes", "--oidc-provider", "github-actions",
+                "--bundle", RADAR_PROOF, "radar.json", cwd=out)
+    check_signature(out, RADAR_PROOF, "radar.json")
+    # An online verifier can accept newer trust material than installed clients.
+    # Check both newly issued and resumed signatures before writing any mirror.
+    _client_replay(out, release_id, observed, expected)
+    return out
+
+
+def publish_release(target, release_id, observed, history, existing, *, radar=None):
     """Finish a matching draft after an interrupted upload. Never overwrite a public asset."""
     tag = "observatory-" + observed
     archive, index = target.parent / ASSET, target.parent / INDEX
@@ -364,12 +402,16 @@ def publish_release(target, release_id, observed, history, existing):
              f"Verify both pins independently. Index pins are `--expect {release_id} --history-sha256 {pin}`.\n\n"
              f"{guidance}")
     assets = [archive, index]
+    if radar:
+        assets.extend(radar / name for name in ["radar.json", "radar.idx", "radar.blocks", RADAR_PROOF])
+        digest = hashlib.sha256((radar / "radar.json").read_bytes()).hexdigest()
+        notes += f"\n\nRadar manifest SHA-256 {digest}. Use the dated public release for selective queries."
     if existing is None:
         command("gh", "release", "create", tag, "--repo", REPO, "--target", os.environ["GITHUB_SHA"],
                 "--draft", "--title", tag, "--notes", notes)
         existing = {"draft": True, "assets": [], "body": notes}
     present = {a["name"]: a for a in existing["assets"]}
-    if (len(present) != len(existing["assets"]) or not present.keys() <= {ASSET, INDEX}
+    if (len(present) != len(existing["assets"]) or not present.keys() <= {asset.name for asset in assets}
             or existing["body"].replace("\r\n", "\n").strip() != notes):
         raise ValueError("conflicting observatory release metadata")
     # Check what is already there before adding anything to a draft.
@@ -405,9 +447,11 @@ def main():
         observed = download(artifact, ident, target, require_digest=True)
         catalog = release_catalog()
         history = prepare_index(target, ident, observed, catalog)
+        expected = os.environ.get("RADAR_SHA256")
+        radar = reviewed_radar(target, ident, observed, catalog.get(observed), expected) if expected else None
         publish_git(target, ident, root / "mirror.git", history=history, catalog=catalog)
         publish_registry(target, ident, observed, root / "layout")
-        publish_release(target, ident, observed, history, catalog.get(observed))
+        publish_release(target, ident, observed, history, catalog.get(observed), radar=radar)
 
 
 if __name__ == "__main__":

@@ -19,8 +19,31 @@ jobs:
           mkdir "$RUNNER_TEMP/parity"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/parity:/report" biomount-native
+      - name: Refit the unmodified nf-core test export in its pinned BioContainer
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/parity:/report" -w /src \
+            --entrypoint /usr/local/bin/Rscript \
+            quay.io/biocontainers/bioconductor-deseq2@sha256:c06884d353effb957123c0e966554f0690fb6ae1ecce8c02919a1877a82339f4 \
+            --vanilla scripts/verify_nf_core_de.R /report/nf-core
+          cmp biomount/data/radar/nf-core-family.txt "$RUNNER_TEMP/parity/nf-core/nf-core-family.txt"
+          python -m biomount --mode offline pack run rnaseq/nf-core-de \
+            tests/upstream/treatment_mCherry_hND6_.deseq2.results.tsv \
+            --source family="$RUNNER_TEMP/parity/nf-core/nf-core-family.txt" \
+            --source diagnostics="$RUNNER_TEMP/parity/nf-core/nf-core-diagnostics.tsv" \
+            --out "$RUNNER_TEMP/parity/nf-core/review.json" --summary
+          python - "$RUNNER_TEMP/parity/nf-core/review.json" <<'PY'
+          import json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_bytes())["result"]
+          assert result["status"] == "supported" and result["missing"] == {"cook_outlier_replayed": 22}
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: native-parity
-          path: ${{ runner.temp }}/parity/native-parity.json
+          path: |
+            ${{ runner.temp }}/parity/native-parity.json
+            ${{ runner.temp }}/parity/filtering.json
+            ${{ runner.temp }}/parity/nf-core/review.json
+            ${{ runner.temp }}/parity/nf-core/environment.txt
           if-no-files-found: error

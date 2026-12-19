@@ -1,0 +1,10 @@
+{
+  "question": "Does switching only the two records in each BioMCP question change the answer attached to the same work?",
+  "reason": "Post hoc. In the original study every one-positive pair got P- on both arms. The reversed prompts had not yet been run.",
+  "unit": "The same 80 article pairs. Two identical repetitions per arm. No new articles or independent subjects.",
+  "primary": "For one-positive pairs, count how many have a correct, supported answer for both works in BOTH layouts. Compare with per-layout correctness. Score repeat stability separately.",
+  "secondary": "Report answer equivalence after mapping back to the same work. Count grounded pairs and records among responses passing a visible cue check. The cue check sees only fields accessible to the solver.",
+  "fixed": "Keep keys, question order, prompt template, model, constraints, runner, two evidence sources and ABBA batch order unchanged. Only exchange fields A and B. Count all prompts, even identical or previously observed ones.",
+  "original_archive": "cc3d5a67f61964f527e172c2a94c7ddf0dcfcf23a71c2b85cd482910853eaaa5",
+  "original_plan": "b5838a5c9cce247deb0a74b2f16b0cdd0ad8a95043ccfc513293a249acbc2080"
+}

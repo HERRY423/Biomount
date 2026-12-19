@@ -1,0 +1,98 @@
+nextflow_process {
+    name "Verify a Biomount evidence comparison"
+    script "../main.nf"
+    process "BIOMOUNT_VERIFY"
+    tag "modules"
+    tag "modules_nfcore"
+    tag "biomount"
+    tag "biomount/verify"
+
+    test("Replay two releases and keep the study metadata") {
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    [id: 'archived'],
+                    file(System.getenv('BM_TEST_BEFORE'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_AFTER'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_RULES'), checkIfExists: true)
+                ])
+                input[1] = true
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.proof[0][0].id == 'archived'
+            assert process.out.summary[0][0].id == 'archived'
+            def data = new groovy.json.JsonSlurper().parseText(path(process.out.summary[0][1]).text)
+            assert data.summary == [still_holds: 1, now_false: 1, undetermined: 1, baseline_false: 1]
+            assert path(process.out.receipt[0][1]).resolve('statement.json').exists()
+            assert process.out.versions_biomount[0][1] == 'biomount'
+        }
+    }
+
+    test("Keep the proof local when export is disabled") {
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    [id: 'local'],
+                    file(System.getenv('BM_TEST_BEFORE'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_AFTER'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_RULES'), checkIfExists: true)
+                ])
+                input[1] = false
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.proof[0][0].id == 'local'
+            assert process.out.receipt.size() == 0
+        }
+    }
+
+    test("Skip verification without emitting a proof when the host disables it") {
+        config "./disabled.config"
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    [id: 'disabled'],
+                    file(System.getenv('BM_TEST_BEFORE'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_CHANGED'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_RULES'), checkIfExists: true)
+                ])
+                input[1] = true
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert process.out.proof.size() == 0
+            assert process.out.summary.size() == 0
+            assert process.out.receipt.size() == 0
+        }
+    }
+
+    test("Refuse a changed evidence file") {
+        when {
+            process {
+                """
+                input[0] = Channel.of([
+                    [id: 'changed'],
+                    file(System.getenv('BM_TEST_BEFORE'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_CHANGED'), checkIfExists: true),
+                    file(System.getenv('BM_TEST_RULES'), checkIfExists: true)
+                ])
+                input[1] = true
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert process.out.receipt.size() == 0
+        }
+    }
+}

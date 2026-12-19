@@ -1,0 +1,34 @@
+{
+  "design": "PCSK9 window plus separate stratified check of transcript selection. No clinical endpoint.",
+  "date_utc": "2026-12-18",
+  "prior_inspection": "PCSK9 responses, ClinVar prefix counts and existing pack. Other VEP results unseen at selection.",
+  "population": "gnomad-genomes.1.vcf",
+  "population_sha256": "cdb1f2ee646f4a88d3282621cb49c8bb2855dcd31273c4152d164eda8bce20ab",
+  "weekly_file": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/weekly/clinvar_20261215.vcf.gz",
+  "weekly_sha256": "559c4c4f9cd354a0c99d502634a6420e8f3f93ca16e6265ce8abc59a030baa47",
+  "prefix_records": 100000,
+  "strata": [
+    "Pathogenic",
+    "Likely_pathogenic",
+    "Benign",
+    "Likely_benign",
+    "Uncertain_significance",
+    "Conflicting_classifications_of_pathogenicity"
+  ],
+  "per_stratum": 10,
+  "eligible": "Chromosome 1 biallelic SNV, MC includes missense_variant, numeric RS, one GENEINFO symbol, outside PCSK9 and its reference window. Rank by SHA-256 of vep1: followed by the ClinVar ID. Take one per gene within stratum. Use distinct rs IDs across strata. No replacement for unmatched or missing VEP data.",
+  "source": "https://rest.ensembl.org/vep/human/id/",
+  "params": {
+    "REVEL": "1",
+    "mane": "1",
+    "canonical": "1",
+    "transcript_version": "1"
+  },
+  "window": "1:55039864..55040000:1",
+  "comparisons": [
+    "VEP identity, strand and assembly. For two PCSK9 insertions require the same edited reference window.",
+    "MANE Select, consequence and score against an independent per-allele reference. Tabulate neutral, PP3 and BP4 weights separately.",
+    "Reorder transcripts. Withhold per-transcript scores and provide only site scores. Duplicate selected transcripts. Check the original gnomAD input separately.",
+    "Report mismatches, missing evidence, score differences under first or maximum per ID, and whether a posterior was emitted. No comparison of predictor performance against potentially dependent ClinVar labels."
+  ]
+}

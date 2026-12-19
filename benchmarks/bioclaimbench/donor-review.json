@@ -1,0 +1,117 @@
+{
+  "counts": {
+    "cell_range": [
+      461,
+      2738
+    ],
+    "conditions": {
+      "ctrl": 12315,
+      "stim": 12358
+    },
+    "different_donors": 207,
+    "matched_singlets": 24673,
+    "observed": 24673,
+    "other_rows": {
+      "ambs": 1217,
+      "doublet": 3169,
+      "singlet": 6
+    },
+    "paired_units": 8,
+    "reused_barcodes": 234,
+    "source_rows": 29065,
+    "unit_condition_pairs": 16
+  },
+  "inputs": {
+    "GSE96583_batch2.total.tsne.df.tsv.gz": {
+      "sha256": "1d57e72e92ca8695250e88cc0f1c3fa8c0be1175d974f8b427c58f1274dc6c09",
+      "url": "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE96nnn/GSE96583/suppl/GSE96583_batch2.total.tsne.df.tsv.gz"
+    },
+    "kang_2018.h5ad": {
+      "sha256": "e6a5adac64dcdeb36eaba27db49b63e0c64bb0ed4a64c6705971506b41c39830",
+      "url": "https://exampledata.scverse.org/pertpy/kang_2018.h5ad"
+    }
+  },
+  "scope": "Public observation metadata from two exports of the same study. No expression or fitted model.",
+  "screens": {
+    "donor_blocked": {
+      "checks": {
+        "adjustment": null,
+        "family_inventory": null,
+        "replication": null
+      },
+      "design_only": true,
+      "receipt_sha256": "9f54e17f7ffd03f4923162feb482f11491a4af415b0f4292481e175614635ccd",
+      "replication": {
+        "cells": 24673,
+        "check": "replication",
+        "model": "donor_blocked",
+        "paired_units": 8,
+        "passed": null,
+        "reasons": [
+          "within_unit_replication_unverified"
+        ],
+        "repeated_rows": 24657,
+        "units": 8,
+        "units_per_condition": [
+          8,
+          8
+        ]
+      },
+      "status": "undetermined"
+    },
+    "independent": {
+      "checks": {
+        "adjustment": null,
+        "family_inventory": null,
+        "replication": false
+      },
+      "design_only": true,
+      "receipt_sha256": "f66f5bdc521340e9b2a9c54e77d29a0e757b93c0aa7c712cc17ba658f380e9b4",
+      "replication": {
+        "cells": 24673,
+        "check": "replication",
+        "model": "independent",
+        "paired_units": 8,
+        "passed": false,
+        "reasons": [
+          "pseudoreplication",
+          "unmodeled_pairing"
+        ],
+        "repeated_rows": 24657,
+        "units": 8,
+        "units_per_condition": [
+          8,
+          8
+        ]
+      },
+      "status": "falsified"
+    },
+    "pseudobulk": {
+      "checks": {
+        "adjustment": null,
+        "family_inventory": null,
+        "replication": false
+      },
+      "design_only": true,
+      "receipt_sha256": "bacf39529557ba696c3792b566e5ab04678e2d7133386c9981314479e75f8d74",
+      "replication": {
+        "cells": 24673,
+        "check": "replication",
+        "model": "pseudobulk",
+        "paired_units": 8,
+        "passed": false,
+        "reasons": [
+          "pseudoreplication",
+          "unmodeled_pairing"
+        ],
+        "repeated_rows": 24657,
+        "units": 8,
+        "units_per_condition": [
+          8,
+          8
+        ]
+      },
+      "status": "falsified"
+    }
+  }
+}

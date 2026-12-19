@@ -309,6 +309,9 @@ class Request:
         if (self.secrets or self.secret_headers) and (parts.scheme != "https" or parts.username is not None):
             raise ValueError("secret injection requires an HTTPS origin without userinfo")
         public_headers = {"accept", "content-type"}
+        if (self.source == "Biomount Radar" and self.input_class == "S2" and set(self.headers) == {"Range"}
+                and re.fullmatch(r"bytes=[0-9]{1,12}-[0-9]{1,12}", self.headers.get("Range", ""))):
+            public_headers.add("range")
         if self.source == "Inciteful" and all(v in MCP_HTTP_VERSIONS
                                              for k, v in self.headers.items() if k.lower() == "mcp-protocol-version"):
             public_headers.add("mcp-protocol-version")

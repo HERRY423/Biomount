@@ -5,9 +5,106 @@
 
 **数据库更新后，论文里哪句话需要改？** Biomount 在本地比较两版记录，列出仍然成立、已失效和缺少证据的条件。同事可以拿着同一份规则和快照，离线复算报告。
 
-### 五分钟核对一条结论
+## 先找出需要复查的行
 
-从当前源码目录安装（`python -m pip install .`），在新建的公开练习目录内锁定两个版本，给引用加上收据，复算并交给同事。已发布的 0.3.0 早于这套命令。
+在本轮源码目录里执行第一条命令即可。已发布的 0.4.0 早于这个入口。只有在安装了本轮构建之后，才能直接使用 `bm radar`。
+
+```sh
+python -m biomount radar --demo
+python -m biomount radar --demo --clinvar-from 2026-11 --out review.json
+python -m biomount radar --demo --clinvar-from 2026-11 --check review.json
+```
+
+默认演示有 29 条发现，优先看其中 3 条。参考文献中的原文有撤稿公告，VCV000004645 从致病变为意义未明，VCV000021487 出现分类冲突。每条提示都有输入文件序号和行号。演示还会发现两个旧基因名、一个转录本版本不一致和一条 CIViC 记录变动。
+
+原始 nf-core 测试表的 960 行通过 BH 校验，22 行同时缺失两种概率。演示附有独立复算结果。按上游的无截距设计、模拟转录本长度和六份测试样本重做拟合，982 行的基因编号与五个数值列全部对齐。22 行的 Cook 距离都超过阈值 18，关闭 Cook 过滤后原始 p 值全部恢复。只提供原表时，这 22 行仍显示为原因未定。
+
+换成自己的文件时，可同时检查多份材料。下面的第二行把扫描范围缩到最近两期快照。
+
+```sh
+bm radar paper.bib cohort.vcf deseq2.tsv
+bm radar deseq2.tsv --diagnostics diagnostics.tsv
+bm radar paper.bib cohort.vcf deseq2.tsv --clinvar-from 2026-11 --json
+```
+
+内置资料编制于 2026 年 12 月 18 日。ClinVar 默认比较 2020 年 12 月与 2026 年 12 月，也可选 2026 年 11 月作为起点。其他来源各有自己的快照日期。VCF 使用明确的组装版本、位置与等位基因做匹配。结果中的 `outside_delta` 表示没有匹配到变化，原因可能是未变，也可能是覆盖不足。`counts` 按出现位置计数，`unique_records` 按来源记录去重。默认展示 10 条，`--limit` 控制展示数量。收据可能含有研究标识，请按原始材料的权限保存。
+
+默认扫描可全程离线。若改用已发布的签名分片，查询范围可能透露访问模式，需要显式开启开放模式并同意分段请求。详见[来源、校验与隐私边界（英文）](../radar.md)。
+
+### 追踪中途出现又消失的冲突
+
+VCV000001333 在 2026 年 4 月和 12 月的汇总标签一致，7 月至 10 月曾有冲突。用 4 月单独选定的 100 万个位点回放 9 份月度快照，发现 106 个位点中途变化后回到起始分组，其中 102 个涉及冲突。另有 583 个位点至少一次无法比较。
+
+进一步核对 4 月全部合格坐标时，GRCh37 有 4,139,397 个，GRCh38 有 4,139,142 个。两套坐标均找到相同的 139 个回到起始分组的 VCV，合计 282 次分组变化，其中 133 个 VCV 曾涉及冲突。同一记录只计一次。可[独立重读 9 份原始月表并逐行校验（英文）](../bioclaimbench-v2.md#audit-every-eligible-baseline-site-in-both-assemblies)。
+
+使用已核对摘要的[本地逐月分片（英文）](../radar.md#follow-a-site-across-months)时，执行 `bm radar cohort.vcf --shards history --expect "$MANIFEST_SHA256" --out history.json`。`intermediate_change` 保留首尾分组相同的中途变化。遇到 `history_gap` 时，比较停在第一个缺口，请先核对缺失原因和位点身份。常规五源筛查仍使用内置目录。
+
+## 复核五种原始研究材料
+
+如果已有可信的 DESeq2 拟合对象，在同一个 R 会话中加载 `source("biomount/deseq2_diagnostics.R")`。使用原对比和实际过滤参数执行 `biomount_deseq2_diagnostics(dds, c("condition", "treated", "control"), "deseq2.tsv", "diagnostics.tsv", alpha=0.1)`。此函数针对默认 Cook 阈值、按均值独立过滤和 BH 校正。请替换示例中的对比字段和组名。核对时加 `--source diagnostics=diagnostics.tsv`，可同时用 `--source family=feature-ids.txt` 提供独立的全集清单。输入表和诊断文件要一起保护。
+
+```sh
+bm pack list
+bm pack run acmg/clingen-svi-bayesian --demo --summary
+bm pack run rnaseq/nf-core-de --demo --summary
+bm pack run protein/af3-design --demo --summary
+bm pack run paper/live-shield --demo --summary
+bm pack run target/evidence-graph --demo --summary
+```
+
+去掉 `--summary` 查看逐项判定，用 `--out` 写入新收据，用 `--check` 复算。实际运行时把 `--demo` 换成原始文件，按需要加 `--source 角色=文件` 和 `--set 字段=值`。阅读判定前先看每项规则回答的问题。
+
+| 规则 | 核对重点 |
+| --- | --- |
+| 变异证据 | 按 ALT 拆分 AF、CSQ 和群体频率，分开显示正负分值。证据冲突或缺失时暂停输出后验概率。 |
+| RNA | 核对检验全集与精度，根据明确标记区分 Cook 离群和独立过滤。单细胞复核需要供体和条件标签。 |
+| 蛋白 | 1WQJ 的预测 ipTM 为 0.87。预测和参考结构的一条链分别有 62 和 70 个残基。保留文献报告的 865 nM，结合力仍待定。只有组分、拷贝数和文件摘要匹配的实测 Kd 才参与判断。 |
+| 稿件 | `supported` 表示找到了应复核的记录。样例中的两篇原文分别有撤稿和恢复公告。 |
+| 靶点 | 联结 Open Targets、UniProt、GTEx 和 Chronos。示例覆盖 DepMap 24Q4 全部 1,178 个模型，NRAS 效应中位数为 −0.20591。提供 `--source models=Model.csv` 后还会在每组内先取中位数，再对 1,129 组等权汇总，结果为 −0.20536。两种口径均未达到 −0.5 阈值。GTEx 组织筛选不会改变模型面板。 |
+
+完整输入列、阈值和来源见[规则包指南（英文）](../claim-packs.md)。[BioClaimBench 2.0（英文）](../bioclaimbench-v2.md)提供历史记录复算、百万位点检查、方法学盲题和配对评测。执行 `python -m benchmarks.bioclaimbench.v2 controls` 可离线运行软件对照。模型评测需要另外保存独立运行的原始回答。
+
+让代理读同一组示例时，执行 `python -m biomount --mode offline serve --profile examples/discovery/screens.json`。在 MCP 客户端中先向 `schema_search` 提交 `{"domain":"screen"}`，再向 `epistemic_exec` 提交 `{"script":[{"op":"screen","name":"changes"},{"op":"screen","name":"rna"}]}`。主机在启动时复算，后续只提供固定摘要。真实数据要使用审阅过的 `--out` 文件的 SHA-256，重启服务后文件变化会让原摘要失效。请注意客户端是否会把结果转发给外部模型。详见[主机授权说明（英文）](../mcp-agent.md#read-a-fixed-local-screen)。
+
+## 找出需要重写的两段话
+
+从**本次源码工作区**执行以下命令。演示读入两版已归档的 ClinVar 记录和一份 nf-core 结果，运行中不会调用语言模型。
+
+```sh
+python -m examples.discovery.living --out note
+```
+
+先看 `note/revised/report.md`，再打开同目录下的 JSON 文件。VCV000598618 从第 1 版更新到第 10 版，星级从 1 升至 2，提交方从 1 增至 3。
+
+| 位置 | 更新结果 | 作者需要做什么 |
+| --- | --- | --- |
+| 第 3、6、7 段 | 星级、提交方数量和日期已替换 | 核对读数 |
+| 第 4、11 段 | “不足两星”从成立变为不成立 | 重写两句依赖这一条件的判断 |
+| 其余 13 段 | 绑定的内容没有变化 | 沿用原文 |
+
+在模板里写 `@val:stars`、`@table:record` 和 `@status:below_two`。只有状态引用和显式声明的 `depends` 会触发解释复核。数值或表格会随上游更新。编译器保留原句，让作者处理冲突。它会提示未绑定的数字和可能越界的措辞。作者仍需对自由文本负责。
+
+```sh
+bm --mode offline serve --profile note/host.json
+```
+
+在 MCP 客户端里用 `schema_search` 查询 `{"domain":"all"}`，然后把 `note/program.json` 交给 `epistemic_exec`。程序只接受有限的 JSON 操作。主机决定可见的数据、工具和接收策略。`bm serve --classic` 保留旧的 14 工具目录。完整模板、统计检查和复算方法见[活文档指南（英文）](../living-reports.md)。
+
+## 让第二个代理独立核对签名证据
+
+```sh
+python -m pip install '.[agents]'
+python -m examples.discovery.facts --out packets --note note
+python -m examples.discovery.facts --replay packets
+```
+
+这个合成示例用两把临时密钥对同一规则的两组观测签名。第二个进程只读取签名包和示例公钥，重新验证后生成与 `packets/adjudication.json` 一致的裁决。相反证据出现后，系统暂停自动放行。重复消息不会产生额外票数。真实部署需从独立渠道取得公钥，并使用接收方的日期。打开 `packets/table-audit.json` 可以看到接收方独立复算 nf-core 原表的结果。960 行参与 BH 检验，22 行保留缺失。原表未提供观测日期与撤回检查，接收方仍会暂停自动放行。若要每次都在准入前独立复算，请在接收策略中加入 `"require_table_replay":true`，并在主机上固定公开参照表的锁和摘要。
+
+私有采集经人工确认后，主机先预览逐字段公开清单，再用预览摘要创建新的公开锁。MCP 程序无权自行批准公开。详见[签名、脱敏、远程交接与五种框架接入（英文）](../signed-facts.md)。
+
+## 用旧版格式核对一条结论
+
+从当前源码目录安装（`python -m pip install .`），在新建的公开练习目录内锁定两个版本，给引用加上收据，复算并交给同事。需要验证历史稿件时可继续使用带签名标记的正文。
 
 ~~~sh
 bm init study

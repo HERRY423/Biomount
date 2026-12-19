@@ -85,9 +85,75 @@ def discovery_fixture(root):
         {k: row[k] for k in names} for row in model.radar["claims"]]), encoding="ascii")
 
 
+def resident_fixture(root, native):
+    """Check implication on open intervals and exact cutoffs, then compare all marginals."""
+    from biomount import decision_diagram, epistemic_cache, native_graph
+    kernel = native_graph.Kernel(native)
+    api = kernel._resident_api()
+    vectors = []
+    domain = (-2, -1, -.5, 0, .5, 1, 2)
+    for op, q, x, y, state in itertools.product(range(2, 6), range(2, 6), (-1, 0, 1), (-1, 0, 1), range(4)):
+        outcomes = {reference(q, z, y) for z in domain if reference(op, z, x) == (state == 1)}
+        expected = 0 if state in (0, 3) or len(outcomes) == 2 else 1 if 1 in outcomes else 2
+        py = epistemic_cache._implies(native_graph.COMPARISONS[op], x, state, native_graph.COMPARISONS[q], y)
+        if py != expected or api.bm_subsume(op, x, state, q, y) != expected:
+            raise ValueError("Boundary implication mismatch")
+        vectors.append([op, x, state, q, y, expected])
+    handle = api.bm_new()
+    try:
+        for i, (op, x, state, q, y, expected) in enumerate(vectors):
+            if (api.bm_bound(handle, i, op, x, state, i)
+                    or api.bm_find(handle, i, q, y) != ((i << 2) | expected if expected else 0)):
+                raise ValueError("Indexed implication mismatch")
+    finally:
+        api.bm_drop(handle)
+    plans = []
+    for n in (2, 5, 128):
+        # A binary control, a shared three-outcome decision, then a wide graph.
+        keys = list(range(n))
+        weights = {k: {"probabilities": [.99, .01] if n == 128 else [.5, .5]} for k in keys}
+        if n == 5:
+            weights[0]["probabilities"] = [.35, .45, .2]
+        diagram = decision_diagram.Diagram(keys, weights)
+        leaves = [diagram.node(i, (0, 1, 2, 3) if i == 0 and n == 5 else (0, 1, 2)) for i in keys]
+        if n == 5:
+            a = diagram.fold("any", leaves[:3])
+            b = diagram.fold("all", leaves[2:])
+            root_id = diagram.pair("merge", a, b)
+        else:
+            root_id = diagram.fold("all", leaves)
+        live = diagram.reachable(root_id)
+        expected = diagram.information(root_id, live)
+        actual = kernel.information(diagram, root_id, live)
+        if any(abs(actual[k] - expected.get(k, 0.)) > 1e-12 for k in keys):
+            raise ValueError("Native decision marginal mismatch")
+        ids = {i: i for i in range(4)}
+        factors = []
+        for j in live:
+            var, arms = diagram.nodes[j]
+            factors.append([var, [[ids[x], p] for x, p in zip(arms[1:], diagram.weights[var])]])
+            ids[j] = len(factors) + 3
+        plans.append(dict(root=ids[root_id], factors=factors, gains=[expected.get(k, 0.) for k in keys]))
+    (root / "resident.json").write_text(json.dumps(dict(vectors=vectors, plans=plans), allow_nan=False))
+    return len(vectors), sum(len(plan["gains"]) for plan in plans)
+
+
 def planning_fixture(root, native):
     """Compare every exported single-action scenario with browser replay."""
     from biomount import gap_planner, linked_study, native_graph, session_review
+    import biomount as bm
+    quant = root / "estimates.tsv"
+    quant.write_text("id\teffect\tse\tbf\nA\t-3\t0.1\t10\nB\t3\t0.1\t0.1\n")
+    with bm.session("statistics", root=root / "quantitative", public=True) as run:
+        t = run.bind_table(quant, key="id")
+        a, b = t["A"], t["B"]
+        run.claim("joint", run.meta((a.effect, a.se), (b.effect, b.se), minimum=0, max_i2=50))
+        run.claim("posterior", run.posterior(a.bf, b.bf, prior=.5, minimum=.5))
+        de = run.bind_table(ROOT / "tests/upstream/treatment_mCherry_hND6_.deseq2.results.tsv",
+                            key="gene_id", check_bh=True)
+        run.claim("missing", de["ENSMUSG00000023978"].padj < .05)
+    study.locked("publish", ["--locked", str(run.lock), "--native", str(native), "--full-graph",
+                             "--out", str(root / "quantitative-crate")])
     folder = shutil.copytree(ROOT / "examples/planning", root / "gap-study")
     if linked_study.command(["--root", str(folder), "--plan", "plan.json"]):
         raise ValueError("linked study failed")
@@ -99,6 +165,12 @@ def planning_fixture(root, native):
     for name, extra in (("linked", []), ("linked-signed", ["--identity", "test@example.org",
                                                             "--key", str(root / "review")])):
         study.locked("publish", ["--locked", str(lock), "--out", str(root / name), *extra])
+
+    preflight = folder / "preflight"
+    if linked_study.command(["--root", str(preflight), "--plan", "plan.json"]):
+        raise ValueError("preflight study failed")
+    study.locked("publish", ["--locked", str(preflight / "biomount.lock"), "--native", str(native),
+                             "--out", str(root / "preflight")])
 
     flow = root / "flow"
     shutil.copytree(folder / "workflow", flow)
@@ -184,6 +256,7 @@ def build(wasm, engine, native, output):
         (pair.parent / "belnap.json").write_text(json.dumps(states), encoding="ascii")
         discovery_fixture(pair.parent)
         planning_fixture(pair.parent, native)
+        bounds, marginals = resident_fixture(pair.parent, native)
         probe = b"leaf 0\nleaf 2\nmerge 0 1\nprobe 0 1 2\nread 2\n"
         if subprocess.check_output([engine.resolve(), "--graph"], input=probe) != b"0\n2\n2\n3\n2\n":
             raise ValueError("Rust graph probe changed committed state")
@@ -191,6 +264,7 @@ def build(wasm, engine, native, output):
         subprocess.run(["node", viewer / "check.cjs", wasm, crate, pin, "extended"], check=True)
         print("Linked study checks passed for signed and unsigned receipts, graph probes and tamper controls")
         print(f"{len(states)} Belnap decisions and 16 discovery transitions matched after paired receipt replay")
+        print(f"{bounds} implication cases and {marginals} information gains matched in Python, native FFI and WASM")
         print(f"{len(grid)} typed comparisons matched in Python, native FFI and WASM")
     html = (viewer / "index.html").read_text(encoding="utf-8").replace(
         "/* REPLAY */", (viewer / "replay.js").read_text(encoding="utf-8")

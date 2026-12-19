@@ -1,8 +1,10 @@
 # Review a research claim with an MCP client
 
+See [Code Mode and living reports](living-reports.md) to combine a live session, study, workspace and preflight cache. [Signed A2A facts](signed-facts.md) add a receiver with independent keys.
+
 For automatic capture and agent handoffs, [preview a claim, confirm it and start a pinned receiver](agent-handoff.md).
 
-In the public session author workspace, call `evidence_gaps` with `{}` to [rank unresolved observations](planning.md) under the default equal-odds policy. The read-only tool returns the lock digest and both outcomes for each check. The receiving workspace still exposes only `accept_evidence`.
+In the current checkout, use [frozen preflight](planning.md#give-an-agent-two-read-only-tools) to let an agent query a pinned edition with `evidence_query` and rank its next checks with `evidence_triage`. The public session author workspace also offers `evidence_gaps` for all modeled outcomes and `evidence_triage` for live preflight. The receiving workspace exposes only `accept_evidence`.
 
 Ask your client which condition on ClinVar record `VCV000598618` failed. In the example below, the rating rises from one star to two. One condition fails and the other still holds. Both answers come from the same pair of archived records.
 
@@ -10,7 +12,7 @@ Use the [0.4.0 wheel](quickstart.md#using-a-released-wheel) or the current check
 
 ## Connect an MCP client
 
-For local lookup, `bm --mode offline serve` exposes 14 core tools. In Claude Code run the following command.
+In this checkout, `bm --mode offline serve` exposes two tools. Discover available operations with `schema_search` and pass a JSON program to `epistemic_exec`. Use `serve --classic` for clients that call the 14 tools by name. The published 0.4.0 wheel still uses that earlier catalog by default. In Claude Code run the following command.
 
 ```sh
 claude mcp add --transport stdio biomount -- bm --mode offline serve
@@ -26,7 +28,39 @@ In Cursor or Claude Desktop, add the entry below to the client's MCP settings.
 }
 ```
 
-Ask for `gene_lookup` on `HBB` and check for Entrez ID `3043`. For claim review, [connect a verification workspace or a team client](#prepare-one-comparison). Choose records approved for your client and its model provider.
+Call `schema_search` with domain `lookup/gene_lookup` to inspect its parameters. Submit this tool call to look up HBB.
+
+```json
+{"name":"epistemic_exec","arguments":{"script":[{"op":"lookup","name":"gene_lookup","arguments":{"gene":"HBB"}}]}}
+```
+
+Check `structuredContent.results[0].entrez_id` for `3043`. For claim review, [connect a verification workspace or a team client](#prepare-one-comparison). Choose records approved for your client and its model provider.
+
+## Read a fixed local screen
+
+Use the [offline profile](../examples/discovery/screens.json) from this checkout to let an agent review [radar findings](radar.md) and [native pack results](claim-packs.md) through the two existing MCP tools.
+
+```sh
+python -m biomount --mode offline serve --profile examples/discovery/screens.json
+```
+
+Ask `schema_search` for `{"domain":"screen"}`. Pass this program to `epistemic_exec`.
+
+```json
+{"script":[{"op":"screen","name":"changes"},{"op":"screen","name":"rna"}]}
+```
+
+The host verifies each result **at startup**. A running session serves the same summary until restarted. A profile can grant up to twelve named screens. Agents cannot supply paths, change settings or ask for more detail. By default they receive counts or checks and a digest of the reviewed receipt file. Only `radar` and `paper/live-shield` accept `"examples":true`, which exposes up to five findings including record IDs and line numbers. Review the disclosure before connecting a client. A local stdio client may forward its context to its own model provider.
+
+For your own data, create and inspect a private receipt with `bm radar paper.bib cohort.vcf --out review.json`. Record the SHA-256 of **the file bytes** on a trusted host. Put the relative paths and the digest in a local profile alongside the files.
+
+```json
+{"screens":{"paper":{"files":["paper.bib","cohort.vcf"],"sha256":"REPLACE_WITH_REVIEWED_FILE_SHA256"}}}
+```
+
+For a pack add `"pack":"rnaseq/nf-core-de"`, use the native pack's files, and supply optional `sources` and `settings` objects mapping roles and fields to the same inputs as `bm pack run`. Use the digest of the file saved by `--out`, distinct from its internal `receipt_sha256`. For a radar screen the allowed settings are `assembly`, `limit` and `clinvar_from`. All files must sit below the profile directory without links. This capability uses offline stdio. Profiles combining it with HTTP, live lookup, capture or a remote daemon are rejected.
+
+The bundled catalog is the default. To mount a [monthly history](radar.md#follow-a-site-across-months), save the receipt with `--shards history --expect "$MANIFEST_SHA256"` and add `"catalog":{"path":"history","sha256":"REPLACE_WITH_MANIFEST_SHA256"}` inside the named radar screen. The same option works with `paper/live-shield` and a local paper catalog. The host checks both digests. Agents see the release dates and counts. They cannot change catalogs, supply native libraries or initiate range requests through a screen.
 
 ## Prepare one comparison
 
@@ -65,16 +99,16 @@ Declining, cancelling, sending malformed consent or waiting 120 seconds yields n
 
 ## Look up a source from a local session
 
-Start `bm --mode offline serve` for 14 general lookup tools. For local study, spatial and literature-network adapters, supply a configured `--project FILE` or explicitly request the 29-tool `--full-catalog`. The selected project still controls which datasets may be queried. Frozen snapshots supply resources. The comparison above has a separate, small verification catalog.
+Use `bm --mode offline serve --classic` for the previous 14 general lookup tools. For local study, spatial and literature-network adapters, supply a configured `--project FILE` or explicitly request the 29-tool `--full-catalog`. The selected project still controls which datasets may be queried. Frozen snapshots supply resources. The comparison above has a separate, small verification catalog.
 
 ### Long calls on stdio
 
 The Python SDK 1.30.0 still exposes experimental Tasks for MCP `2025-11-25`. Its deprecation notice announces removal of this API in SDK 2.0. Keep a synchronous path and check both capabilities at connection time.
 
-For protocol `2025-11-25`, check the server's `capabilities.tasks.requests.tools.call` and the tool's `execution.taskSupport`. All 14 general lookup tools support optional task execution. Local study adapters and fixed workspace tools use ordinary requests. On a session with the appropriate sources, send a request like this one.
+For protocol `2025-11-25`, check the server's `capabilities.tasks.requests.tools.call` and the tool's `execution.taskSupport`. Code Mode accepts optional tasks for read-only programs through `epistemic_exec`. In the classic catalog, all 14 general lookup tools support optional task execution. Local study adapters and fixed workspace tools use ordinary requests. On a session with the appropriate sources, send a request like this one.
 
 ~~~json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"clinvar_search","arguments":{"query":"BRAF"},"task":{"ttl":60000},"_meta":{"progressToken":"lookup-1"}}}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"epistemic_exec","arguments":{"script":[{"op":"lookup","name":"clinvar_search","arguments":{"query":"BRAF"}}]},"task":{"ttl":60000},"_meta":{"progressToken":"lookup-1"}}}
 ~~~
 
 Keep `result.task.taskId`. Use `tasks/get` with `{"taskId":"…"}` for status or `tasks/result` to wait for the outcome. Use `tasks/cancel` to stop waiting for a query or `tasks/list` to recover task IDs within the same session. A shared upstream fetch can finish for other callers. Follow `notifications/progress` by token and `notifications/tasks/status` by task ID. Progress counts elapsed ticks, not percent complete.

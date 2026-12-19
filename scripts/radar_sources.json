@@ -1,0 +1,52 @@
+{
+  "01-Dec-2026.tsv": {
+    "release": "01-Dec-2026",
+    "sha256": "f0939052f19ee64154061ed6183a9cdc1e406a96db90fccce14fcddcda427d08",
+    "url": "https://civicdb.org/downloads/01-Dec-2026/01-Dec-2026-ClinicalEvidenceSummaries.tsv"
+  },
+  "01-Nov-2026.tsv": {
+    "release": "01-Nov-2026",
+    "sha256": "cd0a120b3d1e31bc2237733efa0cb58c4bb9302c34817f926b2caf595aeb615c",
+    "url": "https://civicdb.org/downloads/01-Nov-2026/01-Nov-2026-ClinicalEvidenceSummaries.tsv"
+  },
+  "hgnc_complete_set.txt": {
+    "observed": "2026-12-17",
+    "sha256": "40c6b8be5076a51627fad2ce94a7d3b454d02eeae29a235548b1d73834bca4ea",
+    "url": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt"
+  },
+  "mane-1.4.txt.gz": {
+    "release": "1.4",
+    "sha256": "4b3992457556e302a5e47e18a305bb4763718377696ca37d5a6b34df7db630d2",
+    "url": "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/release_1.4/MANE.GRCh38.v1.4.summary.txt.gz"
+  },
+  "mane-1.5.txt.gz": {
+    "release": "1.5",
+    "sha256": "d10ace2720681a3b2e0eefd9da4f551274a6b4141ac9bfd6a2565dfb6e9ad55c",
+    "url": "https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/current/MANE.GRCh38.v1.5.summary.txt.gz"
+  },
+  "retractions.csv": {
+    "release": "2026-12-11",
+    "sha256": "3d67061fa9e11cc378e57bc338bfe53088c1d314b027b76fb3ec2c4d33bf1061",
+    "url": "https://gitlab.com/crossref/retraction-watch-data/-/raw/c7ea946bb01f17f5ae16bac13ea449f0cfacc14a/retraction_watch.csv"
+  },
+  "variant_summary_2020-12.txt.gz": {
+    "release": "2020-12",
+    "sha256": "c0a58a61189e56dc173b5c54a738f82ef8c0b28c3c32db98d40f152f181b72c3",
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/2020/variant_summary_2020-12.txt.gz"
+  },
+  "variant_summary_2026-11.txt.gz": {
+    "release": "2026-11",
+    "sha256": "7c39f2d875f3cd1ccd2d568662f06a7df647dd91fc0f51a072a758b08004c72e",
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-11.txt.gz"
+  },
+  "variant_summary_2026-12.txt.gz": {
+    "release": "2026-12",
+    "sha256": "7d914c8f4bb038110e3a3f79ae6771459a0c4df5b457f72a484fd16cc0cbf647",
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/archive/variant_summary_2026-12.txt.gz"
+  },
+  "withdrawn.txt": {
+    "observed": "2026-12-18",
+    "sha256": "7bb6d1188de1ad822fa09babc1f6187cb2f24d487c567994f928061269663127",
+    "url": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/withdrawn.txt"
+  }
+}

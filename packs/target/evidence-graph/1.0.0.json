@@ -1,0 +1,24 @@
+{
+  "name": "target/evidence-graph",
+  "profile": "native",
+  "scope": "Check a declared association, protein identity, expression and median gene effect. The result applies to the supplied panel.",
+  "settings": {
+    "disease": "",
+    "gene": "",
+    "max_effect": -0.5,
+    "max_existence": 1,
+    "min_evidence": 2,
+    "min_models": 3,
+    "min_score": 0.5,
+    "min_tpm": 1.0,
+    "protein": "",
+    "tissue": ""
+  },
+  "sources": [
+    "uniprot",
+    "gtex",
+    "chronos",
+    "models"
+  ],
+  "version": "1.0.0"
+}

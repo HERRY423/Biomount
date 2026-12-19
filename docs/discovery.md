@@ -22,7 +22,7 @@ Open `radar.html` to filter the changed claims or inspect gaps and conflicts. Ea
 
 The [example](../examples/discovery/demo.py) checks file digests before sealing. It matches GRCh38 rows in the December 2020 and December 2026 extracts by allele, variation, HGNC ID, coordinates and alleles. Absence is relative to the supplied panel. The expression checks reuse one [pinned output](../tests/upstream/sources.tsv) on both sides. These are checks on recorded values. Clinical interpretation and independent replication require separate evidence.
 
-#[Rank open checks](planning.md) with `bm gaps --locked screen/biomount.lock` to see how each possible answer changes the affected claims.
+[Rank open checks](planning.md) with `bm gaps --locked screen/biomount.lock` to see how each possible answer changes the affected claims.
 
 ## Revisit the complete panel
 
@@ -59,7 +59,7 @@ print(review.rows["up"]["current"])
 
 Use parentheses around comparisons. A clean exit seals `biomount.lock` and a hash-chained `.biomount/session.ledger`. Short handles such as `@e1` point into `.biomount/objects`. Keep the hidden directory with the lock and record the SHA-256 separately. Replay checks the archived bytes and reader version. Changing the original file has no effect until you provide a new edition.
 
-Sessions are private by default. `public=True` permits detailed reports, BCR export and handoffs. Use it only for shareable inputs. Each table is archived **in full** even when `where` selects a subset. Treat the lock, query responses and archive as sensitive. The local limits are 64 MiB per object, 256 MiB of distinct objects and 4,096 observations. A failed session can leave a working directory without a sealed lock.
+Sessions are private by default. `public=True` permits detailed reports, BCR export and handoffs. Use it only for shareable inputs. The Python `bind_table` method archives the whole table even when `where` selects a subset. Use a [projected linked plan](planning.md#select-fields-from-large-sources) for large files. Treat the lock, query responses and archive as sensitive. The local limits are 64 MiB per object, 256 MiB of distinct objects and 4,096 observations. A failed session can leave a working directory without a sealed lock.
 
 - Use `before="previous.tsv"` for two editions, `where={"Assembly": "GRCh38"}` to select a population and `identity=["VariationID", "HGNC_ID"]` to enforce stable identifiers. Duplicate keys within the selection fail. Missing rows and missing cells stay undetermined.
 - Set `check_bh=True` only when the selected rows are the complete tested family with both `pvalue` and `padj`. A filtered output with missing adjusted values needs the original family to check the adjustment.
@@ -116,6 +116,10 @@ bm lock --session screen-flow --table result.tsv --key gene_id --row ENSMUSG0000
 
 ## Write a report
 
+Use [a living Markdown report](living-reports.md) in the current checkout. Bind fields with `@val`, `@table` and `@status`. A second edition updates the values and identifies affected interpretations.
+
+### Replay legacy authenticated spans
+
 Keep the random key with the verifier. Let a writer choose explicit premises such as `{{cite:new-label#1}}`. Run the following commands in a trusted process with the screen created above.
 
 ```sh
@@ -140,7 +144,7 @@ bm serve --locked screen/biomount.lock --expect-lock "$PIN" --author
 bm serve --locked screen/biomount.lock --expect-lock "$PIN"
 ```
 
-The author has `evidence_radar`, `evidence_gaps`, `evidence_envelope`, `report_template`, `repair_report` and `verify_report`. See [agent handoffs](agent-handoff.md) for capture-time confirmation, editable reports and multi-study admission. The receiver exposes only `accept_evidence`. Route incoming envelopes through the host before adding anything to a model context. Release only the accepted result. The same policy is available in Python.
+The author has `evidence_radar`, `evidence_gaps`, `evidence_triage`, `evidence_envelope`, `report_template`, `repair_report` and `verify_report`. See [agent handoffs](agent-handoff.md) for capture-time confirmation, editable reports and multi-study admission. The receiver exposes only `accept_evidence`. Route incoming envelopes through the host before adding anything to a model context. Release only the accepted result. The same policy is available in Python.
 
 ```python
 import biomount as bm

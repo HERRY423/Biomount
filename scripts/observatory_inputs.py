@@ -349,6 +349,11 @@ def _save_projection(source, directory, receipt, path, budget):
     if stamp[2] != receipt["bytes"] or local._hash(original) != "sha256:" + receipt["sha256"]:
         raise ValueError("captured bytes changed before checkpoint")
     records = observatory_sources.iter_records(source, original)
+    if source == "retractions":
+        keys = obs._temporary_removals(original, receipt["sha256"])
+        receipt.pop("temporary_removals", None)
+        if keys is not None:
+            receipt["temporary_removals"] = keys
     _write_projection(source, records, receipt, path, budget)
     if local._stamp(original) != stamp:
         raise ValueError("captured bytes changed during checkpoint")
@@ -444,6 +449,8 @@ def _compare_projected(source, baseline, current, scope, *, reference_windows=Fa
             raise ValueError("incompatible ClinVar checkpoint. Rebuild the baseline from the original XML")
         obs._coverage(source, scope, raw["rows"])
         info[name] = {k: raw[k] for k in ("sha256", "bytes", "rows")}
+        if source == "retractions" and name == "current" and "temporary_removals" in raw:
+            info["temporary_removals"] = raw["temporary_removals"]
         streams.append(_projection(directory, source, raw))
     with closing(streams[0]), closing(streams[1]):
         rows = obs._diff_rows(*streams, source, info["counts"])

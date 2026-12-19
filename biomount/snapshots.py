@@ -19,7 +19,8 @@ from . import __version__, execution, policy, scientific
 from .config import CONFIG
 from .fetch import LocalMiss, NotFound, start_call
 from .drift_capture import enrich, entity_identity
-from .projects import JSON, PROJECT_FORMAT, WINDOWS_DEVICES, Project, acquire, json_bytes, render
+from .storage import safe_path
+from .projects import JSON, PROJECT_FORMAT, Project, acquire, json_bytes, render
 from .resources import SKILLS, ResourceNotFound, list_skills
 from .sources import usage_notices
 
@@ -74,18 +75,6 @@ def _observed_versions(lock, by_record):
     if any(datasets[k] != inherited[k] for k in datasets.keys() & inherited.keys()):
         raise ValueError("inherited dataset differs from observed project releases")
     return {"datasets": datasets, "providers": providers, "inherited_datasets": inherited}
-
-
-def safe_path(root: Path, relative: str) -> Path:
-    parts = relative.split("/")
-    for part in parts:
-        if (not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part.endswith(".")
-                or part.split(".")[0].upper() in WINDOWS_DEVICES):
-            raise ValueError(f"invalid snapshot path: {relative!r}")
-    path = root.joinpath(*parts)
-    if path.resolve() != path:
-        raise ValueError(f"snapshot path contains a link: {relative!r}")
-    return path
 
 
 class FrozenResources:

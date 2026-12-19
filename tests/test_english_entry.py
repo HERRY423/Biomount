@@ -104,12 +104,14 @@ def test_mcp_setup_returns_promised_record(tmp_path):
         {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {},
                                                      "clientInfo": {"name": "readme", "version": "1"}}},
         {"method": "notifications/initialized"},
-        {"id": 2, "method": "tools/call", "params": {"name": "gene_lookup", "arguments": {"gene": "HBB"}}},
+        {"id": 2, "method": "tools/call",
+         "params": json.loads(re.findall(r"```json\n(.*?)\n```", guide, re.S)[1])},
     ]
     incoming = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages)
     response = _run(tmp_path, config["args"], incoming, entry="biomount.brief_cli")
     result = {m["id"]: m["result"] for m in map(json.loads, response.splitlines())}[2]["structuredContent"]
-    assert result["symbol"] == "HBB" and result["entrez_id"] == 3043
+    record, = result["results"]
+    assert record["symbol"] == "HBB" and record["entrez_id"] == 3043
 
 
 def test_signed_example_is_offline_and_reproducible(tmp_path):

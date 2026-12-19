@@ -56,7 +56,31 @@ def session(name=None, *, root=None, public=False, out=None, observed=None, trac
     return scoped_session(out=out, observed=observed, trace=trace)
 
 
-def open_session(lock, *, expect_lock):
+def open_session(lock, *, expect_lock, native=None):
     """Rebuild an evidence session against a separately trusted lock digest."""
     from .session_review import load
-    return load(_Path(lock), expect_lock)
+    if native is not None:
+        from .native_graph import Kernel
+        native = Kernel(native)
+    return load(_Path(lock), expect_lock, native=native)
+
+
+def evidence_cache(path, *, native=None, readonly=False):
+    """Open a local cache. Only pass an independently trusted native library path."""
+    from .epistemic_cache import EvidenceCache
+    if native is not None:
+        from .native_graph import Kernel
+        native = Kernel(native)
+    return EvidenceCache(path, native=native, readonly=readonly)
+
+
+def fact_signer(issuer, private_key):
+    """Create a host-held Ed25519 issuer for the A2A 1.0 fact profile."""
+    from .a2a_facts import Signer
+    return Signer(issuer, private_key)
+
+
+def fact_bus(trusted, *, packs, **policy):
+    """Receive portable signed observations against independently trusted keys and rules."""
+    from .fact_replica import FactBus
+    return FactBus(trusted, packs=packs, **policy)

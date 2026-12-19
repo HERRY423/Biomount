@@ -372,16 +372,22 @@ class _Annotations:
         return by_alt
 
 
-def _references(path, vcf, checksum, resolver=None, *, public_delta=False, vcv_ids=None, annotation_counts=None):
+def _references(path, vcf, checksum, resolver=None, *, public_delta=False, vcv_ids=None, annotation_counts=None,
+                numbered_vcf=None):
     """Only explicit identifiers unless a local reference assembly was selected."""
     header = clinvar = opaque_index = False
     assembly = resolver.assembly if resolver else None
     lengths = {}
     bib = not vcf and path.name.lower().endswith((".bib", ".bib.gz"))
     annotations = _Annotations(annotation_counts if annotation_counts is not None else Counter())
+    literal = getattr(resolver, "literal", None)
     with _input(path, public_delta and vcf) as stream:
-        lines = _lines(stream, checksum)
-        for number, raw in enumerate(_bib_lines(lines) if bib else lines, 1):
+        if vcf and numbered_vcf is not None:
+            numbered = numbered_vcf(stream, checksum)
+        else:
+            lines = _lines(stream, checksum)
+            numbered = enumerate(_bib_lines(lines) if bib else lines, 1)
+        for number, raw in numbered:
             line = raw.rstrip("\r")
             if vcf:
                 if line.startswith("##"):
@@ -393,6 +399,11 @@ def _references(path, vcf, checksum, resolver=None, *, public_delta=False, vcv_i
                         explicit = resolver is not None and resolver.assembly is not None
                         assembly, opaque = _vcf_build(line, assembly, explicit, lengths)
                         opaque_index |= opaque
+                    continue
+                # A coordinate resolver can handle literal sites without
+                # identifiers or annotations. All other rows take the full path.
+                if header and literal and (tokens := literal(line)) is not None:
+                    yield number, assembly, tokens
                     continue
                 columns = line.split("\t", 8)
                 if line.startswith("#CHROM\t"):

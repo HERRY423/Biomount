@@ -1,0 +1,20 @@
+{
+  "name": "Public identifiers at two observation dates",
+  "locked_utc": "2026-12-18T23:38:48Z",
+  "sequence": "After the six monthly panels, the September BioMCP panel and the shared-ID audit. Before the December PubMed query. The frozen catalogs already incorporate public information about some of these notices.",
+  "query": "2026/12/01:2026/12/17[EDAT]",
+  "types": ["Retraction Notice", "Published Erratum"],
+  "selection": "Use all reciprocal notice-original PMID pairs and explicit erratum exclusions as in notice_links. Require a single in-window PubMed history date on the notice for time strata. Report excluded counts. Do not require either DOI.",
+  "partition": ["2026-12-01/2026-12-11", "2026-12-12/2026-12-17"],
+  "catalogs": {
+    "bundled": "21dcd7be522da8e29e1d21d906d1ce4d3740d86ac288546a2cc16540605db715",
+    "weekly": "6098bffa4a4b052a2ec519022ab1a73c9a093f34d5186a9cf50ca6276ded3daf"
+  },
+  "wheel": "6cd4bffcf7b2f495cae058979e290d909cc7d3654e9b77e182aaca7dd3546005",
+  "scorer": "48c9c22083efa6574b3b4a1e37359fca7c66bd0907d25a421170f925545a34d7",
+  "endpoint": "On identical original PMID plus DOI lines, count exact retraction notice DOI pairs, gains, losses and other or unconfirmed retraction cues by stratum. Count control pairs with any retraction cue. Check radar and paper/live-shield equality. Also report unique notices and equal-notice differences.",
+  "historical": "Separately examine retrospective raw Watch coverage for notices entered 2026-10-17 through 2026-12-17 using all nine Friday observations and the 2026-12-17 update. For the first Friday on or after entry and 7 or 28 days later use the same pairs with complete follow-up at the chosen endpoint. Count late entries separately. Do not treat the last Thursday as a full Friday interval.",
+  "snapshots": "7f5bd99036aadb7e2625d6e831e3a71dda592217dff9bfdf121b8b37266aa725",
+  "last_watch_projection_gzip": "6b357146733c871c48fb6d1dd86719fd30e2787a503623a0d7265bd711dd9efd",
+  "limits": "Dates of database entry and snapshot capture are distinct from article publication and ingestion times. Current PubMed article identifiers are used retrospectively. Overlapping source deposits, repeated notices and administrative cutoffs prevent independent or prospective sensitivity estimates. Do not change the reference or training panels."
+}

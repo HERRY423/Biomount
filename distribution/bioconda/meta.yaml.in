@@ -33,6 +33,11 @@ test:
     - biomount.local
   commands:
     - biomount --mode offline check
+    - bm --mode offline radar --demo --out long-window.json
+    - biomount --mode offline radar --demo --check long-window.json
+    - bm --mode offline radar --demo --clinvar-from 2026-11 --out month.json
+    - biomount --mode offline radar --demo --clinvar-from 2026-11 --check month.json
+    - bm --mode offline pack list
     - bm watch --help
     - bm claim --help
     - bm report --help

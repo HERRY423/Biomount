@@ -374,3 +374,36 @@ stopifnot(sealed$summary$supported == 1)
     lock = output / "biomount.lock"
     model = bm.open_session(lock, expect_lock=sha256(lock.read_bytes()).hexdigest())
     assert model.config["reviewed"]["result"]["via"] == "table_bridge"
+
+
+def test_official_client_frozen_planning_only(tmp_path):
+    mcp = pytest.importorskip("mcp")
+    from mcp.client.stdio import stdio_client
+
+    source = tmp_path / "observations.tsv"
+    source.write_text("id\tv\nA\t4\nB\tNA\n")
+    with bm.session("local", root=tmp_path / "study", public=True) as s:
+        m = s.bind_table(source, key="id")
+        s.claim("known", m["A"].v > 2)
+        s.claim("missing", m["B"].v > 2)
+    db = tmp_path / "cache.sqlite"
+    with bm.evidence_cache(db) as cache:
+        pin = cache.index(s.lock, expect_lock=s.receipt["sha256"])["snapshot_sha256"]
+    (tmp_path / "study").rename(tmp_path / "offline")
+
+    async def run():
+        cmd = ["-m", "biomount", "serve", "--evidence-cache", str(db), "--expect-snapshot", pin,
+               "--expect-lock", s.receipt["sha256"]]
+        program = mcp.StdioServerParameters(command=sys.executable, args=cmd)
+        async with stdio_client(program) as (reader, writer):
+            async with mcp.ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=30)) as client:
+                await client.initialize()
+                assert [t.name for t in (await client.list_tools()).tools] == ["evidence_query", "evidence_triage"]
+                hit = await client.call_tool("evidence_query", {"expression": [">", ["@e1", "A", "v"], 1]})
+                assert hit.structuredContent["state"] == "supported"
+                assert hit.structuredContent["level"] == "L2" and json.loads(hit.content[0].text)["decision"] == "skip"
+                plan = await client.call_tool("evidence_triage", {})
+                assert plan.structuredContent["counts"]["proceed"] == 1
+                assert plan.structuredContent["snapshot_sha256"] == pin
+                assert (await client.call_tool("evidence_query", {"expression": ["bad"], "snapshot": pin})).isError
+    asyncio.run(run())

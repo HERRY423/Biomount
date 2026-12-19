@@ -8,12 +8,12 @@ import re
 import tempfile
 
 from . import advisory, attest, feed_signature, workflow
-from .config import CONFIG, runtime_pin
+from .config import runtime_pin
 from .execution import digest
 from .projects import json_bytes
 from .recheck import _atomic, _safe_output
 from .snapshots import safe_path
-from .storage import locked
+from .storage import _feed_root as _root, locked
 
 INDEX = "bio://drift/index.json"
 PREFIX = "bio://drift/"
@@ -29,10 +29,6 @@ def pin():
         yield
     finally:
         _pinned.reset(token)
-
-
-def _root():
-    return safe_path(CONFIG.data_dir.resolve(), "drift")
 
 
 def summary(feed):

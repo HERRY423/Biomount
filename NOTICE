@@ -23,3 +23,46 @@ agct registry at bee14d88d933115de3a4a9229e86c6ce738921ef. MT uses NC_012920.1.
 
 The optional Rust runtime in rust/mcpfs incorporates openai/mcpfs.
 Copyright 2026, OpenAI. Licensed under Apache-2.0. See rust/mcpfs/NOTICE.
+
+Evidence radar
+
+Public change records carry the original providers' terms. See the dated
+input URLs and SHA-256 values in biomount/data/radar/radar.json. Credit
+NCBI ClinVar, the HUGO Gene Nomenclature Committee, the MANE collaboration
+(NCBI and EMBL-EBI), CIViC contributors (CC0) and the Retraction Watch
+Database distributed by Crossref. The projection omits publication prose
+and keeps original-work identifiers distinct from notice identifiers.
+
+The example DESeq2 table is from nf-core/test-datasets at revision
+96f0de878b5a5758e0ab5d0a461a6a00c5bf24f3, under the MIT license.
+Copyright (c) 2018 nf-core. See biomount/data/radar/test-datasets-LICENSE.
+The matched family and diagnostic tables were derived with DESeq2 1.34.0
+and ashr 2.2.54 using the same test data, the contrast and simulated
+lengths from revision 66fed0f04399d8c14ce56b8b8fe933f423b269fe and the
+test profile of nf-core/differentialabundance, revision
+9a84f4bf1e581425c0fcb7edcec772998265eeb1. See scripts/verify_nf_core_de.R.
+Credit Love et al. (2014), doi.org/10.1186/s13059-014-0550-8, and
+Stephens (2016), doi.org/10.1093/biostatistics/kxw041.
+The independent public trust material comes from the Sigstore public-good
+root repository, https://tuf-repo-cdn.sigstore.dev/.
+
+Native policy controls
+
+The input manifest in biomount/data/pack-controls/sources.json identifies
+the releases and exact checksums. The directory includes the annonars
+gnomAD v4 example, the AlphaFold3_PPI confidence summary and job component
+digests with their upstream notices. Credit the gnomAD consortium and
+Wei Lu. The NRAS review retains one effect column across 1,178 models and
+the per-model group membership from DepMap, Broad (2024). DepMap 24Q4
+Public. Figshare+. Dataset. https://doi.org/10.25452/figshare.plus.27993248.v1
+(CC BY 4.0). The patient labels have been replaced with local group numbers.
+The review also uses an Open Targets
+Platform 25.12 direct association, one row from the GTEx Project v8
+gene median TPM resource and selected UniProtKB P01111 metadata. Credit
+the GTEx Consortium, Open Targets and the UniProt Consortium (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/). The source extract recipe
+in scripts/pack_controls.py records the selection and conversion.
+The protein reference uses RCSB PDB entry 1WQJ, entities 1 and 2,
+and the reported NBP4(3-82) observation from Table 1 of
+https://doi.org/10.1073/pnas.0605652103. The reference is a negative
+control for joining a prediction to a measurement by name alone.

@@ -6,14 +6,14 @@ Run `python scripts/check_surface.py --write` after source changes. Review the g
 
 | Measure | Count |
 | --- | ---: |
-| Repository files | 827 |
-| Runtime source lines | 56,549 |
-| Core Python lines | 40,837 |
+| Repository files | 1,080 |
+| Runtime source lines | 66,121 |
+| Core Python lines | 49,427 |
 | Optional statistics lines | 2,018 |
-| All source lines | 96,024 |
+| All source lines | 125,153 |
 | Top-level package modules | 25 |
 | Runtime versioned identifiers | 76 |
-| Long CLI commands | 33 |
+| Long CLI commands | 34 |
 | Public bm routes | 8 |
 | Claim operations | 5 |
 | mcpfs workspace files | 42 |
@@ -40,7 +40,7 @@ Local release checks do not establish publication, remote policy enforcement, ex
 
 The two executables share [eight study operations](study.md). The help screen also lists `serve`, `pack` and `x`. Use `bm serve --daemon DIR` for a local session. Older scripts can keep `biomountd serve DIR` and `biomountd request`. Without arguments, `bm` displays help and `biomount` keeps stdio startup for existing mounts. The compatibility launcher retains long maintenance commands. Author new rules in [one text format](claim-language.md). The public claim command compiles them and imports v2 JSON into a v3 graph with a 4 MiB input cap. Keep the original inputs and versions for signed replays.
 
-The default unscoped stdio catalog now lists 14 general tools. Start with `--full-catalog` to restore all 29, or select a project that declares the local studies or networks. Use [a fixed comparison](mcp-agent.md#prepare-one-comparison) to expose only verification tools. For an existing acquisition or analysis workflow, keep its engine and register its evidence for review. Changes to adapters must keep the [core import tests](../tests/test_core_imports.py) green.
+The default stdio catalog lists `schema_search` and `epistemic_exec`. Use `--classic` for the previous 14 general tools. Start with `--full-catalog` to restore all 29, or select a project that declares the local studies or networks. Use [a fixed comparison](mcp-agent.md#prepare-one-comparison) to expose only verification tools. For an existing acquisition or analysis workflow, keep its engine and register its evidence for review. Changes to adapters must keep the [core import tests](../tests/test_core_imports.py) green.
 
 | Development builds | Candidate |
 | --- | --- |

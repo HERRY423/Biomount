@@ -1,0 +1,17 @@
+plugins {
+    id 'io.nextflow.nextflow-plugin' version '1.0.0-beta.17'
+}
+
+version = '0.1.0'
+
+nextflowPlugin {
+    nextflowVersion = '25.10.4'
+    provider = 'Biomount contributors'
+    className = 'biomount.BiomountPlugin'
+    extensionPoints = ['biomount.BiomountFactory']
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

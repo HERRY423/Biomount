@@ -1,0 +1,20 @@
+{
+  "name": "rnaseq/nf-core-de",
+  "profile": "native",
+  "scope": "Check printed BH adjustment, completeness, reported missingness and declared biological replication.",
+  "settings": {
+    "alpha": 0.05,
+    "condition": "condition",
+    "donor": "donor",
+    "min_effect": 0.0,
+    "model": "independent",
+    "require_design": false
+  },
+  "sources": [
+    "family",
+    "design",
+    "samples",
+    "diagnostics"
+  ],
+  "version": "1.0.0"
+}

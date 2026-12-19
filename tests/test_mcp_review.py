@@ -129,15 +129,15 @@ def test_timeout_never_returns_a_confirmed_draft(monkeypatch):
     assert sent[-1]["params"]["requestId"] == sent[0]["id"]
 
 
-def test_default_catalog_hides_and_refuses_optional_tools(tmp_path):
-    for options in ([], ["--full-catalog"]):
+def test_classic_catalog_hides_and_refuses_optional_tools(tmp_path):
+    for options in (["--classic"], ["--full-catalog"]):
         with channel(tmp_path, *options) as (send, read):
             send(0, "initialize", protocolVersion="2025-11-25")
             read()
             send(1, "tools/list")
             page = read()["result"]
             tools = page["tools"]
-            if options:
+            if "--full-catalog" in options:
                 send(2, "tools/list", cursor=page["nextCursor"])
                 tools.extend(read()["result"]["tools"])
                 assert len(tools) == 29

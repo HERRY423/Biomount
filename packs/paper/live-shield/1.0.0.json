@@ -1,0 +1,10 @@
+{
+  "name": "paper/live-shield",
+  "profile": "native",
+  "scope": "Flag public notice, identifier, transcript and variant changes in the supplied text. No match leaves coverage open.",
+  "settings": {
+    "limit": 1000
+  },
+  "sources": [],
+  "version": "1.0.0"
+}

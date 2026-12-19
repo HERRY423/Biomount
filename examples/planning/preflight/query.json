@@ -1,0 +1,1 @@
+["all", ["<", ["measured", "DEMO:1", "padj"], 0.05], [">", ["measured", "DEMO:1", "log2fc"], 1]]

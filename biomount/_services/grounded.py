@@ -61,6 +61,8 @@ def _compile(compiler, key):
     return info, rows
 
 
+# Compatibility verifier for explicitly requested legacy authenticated spans.
+# Declarative reports use living_report.Template without these lexical restrictions.
 _SPAN = re.compile(r"⟦[^⟦⟧\r\n]*⟧")
 _SIGNAL = re.compile(
     r"(?i:(?<![a-z])(?:af|or|hr|rr|log2?fc|fdr|[npq](?:[ -]?value)?)\s*[<>=≤≥:]+"
@@ -299,7 +301,8 @@ def _check_prose(text, rows):
         failures.append(dict(kind="missing", repair="restore_missing_premises", count=missing,
                              placeholders=["{{cite:" + row["ref"] + "}}" for i, row in enumerate(rows)
                                            if i not in seen][:8]))
-    return {"verified": not missing and errors == 0, "grounded_entities": authenticated,
+    return {"verified": not missing and errors == 0, "narrative_verified": False,
+            "grounded_entities": authenticated,
             "citations_sha256": _catalog_digest(rows),
             "total_entities": authenticated + 3 * missing + errors, "issues": failures,
             "missing_premises": missing, "rejected_lines": len(rejected), "issue_count": errors + int(bool(missing)),

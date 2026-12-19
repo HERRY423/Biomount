@@ -1,0 +1,15 @@
+{
+  "date_utc": "2026-12-18",
+  "scope": "Exploratory record-identity stress test, designed after seeing the aggregate weekly labels, an earlier synthetic identity failure and primary method outcomes. Not an unseen clinical benchmark.",
+  "source": "GRCh38 only. Two complete public ClinVar VCFs, 2026-12-08 and 2026-12-15. Start with all SNV positions in the independent dated VCF panel, excluding the two walkthrough records VCV000004645 and VCV000001583. No patient data.",
+  "panel_sha256": "11b431cfbc9598ecdee58f5861dec1990ed280317aef46f1a0075518e2c594af",
+  "catalog_sha256": "6098bffa4a4b052a2ec519022ab1a73c9a093f34d5186a9cf50ca6276ded3daf",
+  "eligibility": "Exactly one class-changing primary SNV per locus and at least one alternative with a different ALT, same REF and site, same VariationID and AlleleID between dates, different identifiers from the changed record, unchanged primary label at both dates. Require one identity per retained ALT at both dates. Exclude secondary labels. Choose the lexicographically first qualifying alternative. Use no radar result to decide eligibility.",
+  "selection": "Sort within each change type by ascending SHA256 of biomount-pair/v1/<VCV>. Cycle new_conflict, conflict_to_tier, tier_shift, skipping empty strata. Take up to 16 loci without replacement. Balance ALT order, registry order and Number=A/R by position in selection.",
+  "max_loci": 16,
+  "arms": ["direct", "radar", "radar", "direct"],
+  "trials": "Make three merged VCF controls per locus, with correct, permuted or one missing ALLELEID value. Matched query order and one host-required read_comparison tool through the installed Biomni ReAct graph. First arm sees the two VCF-derived entries. Second sees the same entries and a minimal projection of actual bm radar on that query. No free tool choice, dynamic code, service calls, retriever or Biomni data lake. One local model completion per case per arm and repeat. ABBA, greedy, fresh graph per query.",
+  "primary": "Exact changed ALT ordinal and audit action. Correctly handle all three perturbations at a locus within a repeat. Compare arm differences by locus, first pass separately. Count a review on wrong or incomplete IDs as a false clearance even when the ordinal is wrong.",
+  "secondary": "Ordinal and action accuracy separately, breakdown by ID condition and A/R, repeat agreement, repeat correctness, total input and output tokens, graph time and tool time. Exclude runtime initialization, model load and data acquisition. Context is reset; deterministic repeats are not independent observations.",
+  "weights": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+}

@@ -2,6 +2,19 @@
 
 The [collection workflow](../.github/workflows/observatory.yml) creates a candidate. A maintainer can start the [publication workflow](../.github/workflows/publish-observatory.yml) after review. Each release contains a canonical `manifest.json`, a detached `manifest.sigstore.json` and the `objects/<sha256>.parquet` shards named in the manifest. Current manifests use `current_events` to retain literature notices even for weeks without changes. Older releases may have no shards. Use an up-to-date reader for current manifests.
 
+## Review the optional five-source range catalog
+
+Use the [weekly review](observatory-weekly.md) candidate and the matching `radar-RUN-ATTEMPT` artifact. Keep the exact PyArrow version used by the production jobs. After checking the source licenses, dates and coverage, rebuild in a fresh directory and compare all three files.
+
+```sh
+python -m scripts.radar_weekly candidate rebuilt --expect "$RELEASE_ID" \
+  --civic previous/ClinicalEvidenceSummaries.tsv current/ClinicalEvidenceSummaries.tsv
+for file in radar.json radar.idx radar.blocks ; do cmp "reviewed/$file" "rebuilt/$file" || exit 1 ; done
+sha256sum rebuilt/radar.json
+```
+
+The optional `radar_sha256` input to the protected publisher is the reviewed hash of `radar.json`. The publisher retrieves the two dated CIViC exports again and requires a matching rebuild before signing. The four range assets, including `radar.sigstore.json`, accompany the dated GitHub release. The Git and OCI copies retain the original four-source release. Leave the field empty to publish only the original assets. Verify the [reader](radar.md#check-a-different-catalog) against an approved release before enabling remote reads. The local sample rehearsal cannot satisfy full publication checks.
+
 ## Install a signed observation with the development CLI
 
 Obtain the publisher's `observatory.zip`, the reviewed 64-digit release ID

@@ -1,5 +1,8 @@
 //! Stateful conjunctions over prevalidated scalar observations, with sparse invalidation.
 pub mod graph;
+pub mod resident;
+#[cfg(not(target_arch = "wasm32"))]
+mod radar;
 
 use std::mem::discriminant;
 

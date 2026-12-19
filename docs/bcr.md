@@ -2,7 +2,11 @@
 
 A recipient can tell which claim changed, inspect the exact field on each side and rerun the comparison offline. This local profile has a [JSON Schema for its in-toto statement](../schemas/bcr-v1.schema.json). The predicate URI identifies this contract. Registration with RO-Crate, GA4GH and SchemaStore remains pending.
 
-Use the original build for exact replay. The statement includes the kernel digest and the RO-Crate metadata records the package version. Keep the original wheel and its trusted digest.
+Keep the original wheel and its trusted digest. Standard snapshot evaluations bind the comparison and claim implementations, with the package version in the RO-Crate metadata.
+
+In the current checkout, new [named and linked sessions](planning.md) identify the session evaluator by its semantic version, executable conformance vectors and mapping to the two claim bits. Moving a parser or rebuilding the package can preserve this identity. A change to the decision contract requires a new version. Live replay still compares every proof file, read receipt, subject digest and statement, including the signature when provided. A cached answer cannot issue or verify a receipt.
+
+The verifier recognizes the original 0.4.0 kernel under matching comparison rules. Historical sessions must also reconstruct the original lock with a known reader. Unknown digests fail verification. Retain the original inputs and independent statement pin for each edition.
 
 ## Export and replay
 

@@ -26,7 +26,7 @@ from .local import _hash, pin_releases, release_overrides
 from .local.vep import pin_workers
 from .projects import Project, json_bytes
 from .snapshots import Snapshot, freeze
-from .storage import locked
+from .storage import _private_output, _safe_output, locked
 
 
 def release_label(value):
@@ -93,34 +93,6 @@ def markdown(report):
             if claims[i]:
                 lines.append("  " + msg(", ").join(claims[i]))
     return "\n".join(lines) + "\n"
-
-
-def _safe_output(out):
-    for parent in (out, *out.parents):
-        for name, format_name in (("manifest.json", "snapshot|observatory|columnar"), ("workspace.json", "workspace"),
-                                  ("feed.json", "drift-feed")):
-            path = parent / name
-            if path.is_file():
-                try:
-                    value = json.loads(path.read_bytes())
-                except (ValueError, OSError):
-                    continue
-                match = isinstance(value, dict) and re.fullmatch(
-                    rf"biomount\.({format_name})\.v[0-9]+", str(value.get("format")))
-                if match:
-                    raise ValueError(f"output would modify an immutable {match[1]}")
-
-
-def _private_output(path):
-    """Keep local review products out of public feeds and sealed evaluations."""
-    from . import advisory_store
-    target = path.resolve()
-    _safe_output(target)
-    if advisory_store._root() in (target, *target.parents):
-        raise ValueError("keep private outputs outside the public feed store")
-    if any((p / "claims.json").is_file() and (p / "current.reads.json").is_file()
-           for p in target.parents):
-        raise ValueError("store outputs outside the immutable evaluation")
 
 
 def _atomic(path, data):

@@ -20,3 +20,5 @@ BIOMOUNT_MODE=offline python examples/rna/native_check.py --fgsea \
     --work "$work/native" > "$work/parity.json"
 python -m json.tool "$work/parity.json" "$report/native-parity.json"
 cat "$report/native-parity.json"
+bash tests/native-ci/filtering.sh "$reference/airway.RData" "$work/filters"
+cp "$work/filters/filtering.json" "$report/filtering.json"
