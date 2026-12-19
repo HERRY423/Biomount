@@ -57,7 +57,14 @@ jobs:
             if (Buffer.byteLength(schema) >= 22000 || count >= limit) process.exit(1);
           }
           JS
-      - name: Run all adapters and mount policy tests without a network interface
-        run: sudo unshare --net -- "$(command -v python)" -m pytest -q
+      - name: Exercise the temporary package index with only loopback enabled
+        run: |
+          sudo unshare --net -- sh -ec '
+            ip link set dev lo up
+            "$1" -c "import socket; assert [name for _, name in socket.if_nameindex()] == [\"lo\"]"
+            exec "$1" -m pytest -q tests/test_radar_index.py
+          ' sh "$(command -v python)"
+      - name: Run the rest of the suite with all network interfaces down
+        run: sudo unshare --net -- "$(command -v python)" -m pytest -q --ignore=tests/test_radar_index.py
       - name: Inspect the offline mount
         run: sudo unshare --net -- "$(command -v python)" -m biomount check --mode offline
