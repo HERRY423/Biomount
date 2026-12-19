@@ -40,7 +40,7 @@ else:
         from importlib import import_module
         return import_module(".experimental." + name, __name__)
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 
 def session(name=None, *, root=None, public=False, out=None, observed=None, trace=None):

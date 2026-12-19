@@ -6,7 +6,7 @@ A bibliography cites a retracted article. A variant has moved from pathogenic to
 python -m biomount radar --demo
 ```
 
-Run this from the checkout with Python 3.9 or later. From an installed build containing the scanner, use `bm radar --demo`. The 0.4.0 release predates this command. For an already downloaded, verified candidate wheel, `uvx --offline --no-cache --from ./biomount-0.4.1-py3-none-any.whl biomount radar --demo` runs it without a package index.
+Run this from the checkout with Python 3.9 or later. With the [0.4.1 wheel](quickstart.md#using-a-released-wheel) installed, use `bm radar --demo`. The 0.4.0 release predates this command. For an already downloaded, verified candidate wheel, `uvx --offline --no-cache --from ./biomount-0.4.1-py3-none-any.whl biomount radar --demo` runs it without a package index.
 
 Start with the three priority findings. Follow the [notice for the cited work](https://doi.org/10.1002/jcp.24594), compare [VCV000004645](https://www.ncbi.nlm.nih.gov/clinvar/variation/4645/) across the two releases and inspect the conflicting classifications of [VCV000021487](https://www.ncbi.nlm.nih.gov/clinvar/variation/21487/). The live web pages may have changed again.
 
@@ -136,7 +136,7 @@ The compiler starts with unique literal alleles on primary chromosomes in the fi
 
 ## How often does the three-file command finish in five seconds?
 
-A fresh offline `uvx` launch using a local 0.4.1 wheel finished in **1.15 s at the median** and 1.49 s at the 95th percentile. All 60 runs finished in under five seconds. With the package already installed, the median was 0.84 s. These tests finish when the command has returned the complete text output.
+A fresh offline `uvx` launch using the local 0.4.1 candidate wheel finished in **1.15 s at the median** and 1.49 s at the 95th percentile. All 60 runs finished in under five seconds. With the package already installed, the median was 0.84 s. These tests finish when the command has returned the complete text output.
 
 The transfer cost matters. The [startup test](../benchmarks/radar_startup.py) uses a bibliography with one article and two past gene symbols, 1,059 variant queries and 982 result rows. Every run must produce the same first page. Its 261 findings include 140 priority reviews, and its 22 missing p-value pairs lack diagnostics. The short demo supplies those diagnostics separately.
 
@@ -159,10 +159,12 @@ In 324 homogeneous pages the experiment stores integer fields in columns, reuses
 
 The first experimental build produced the correct three-file screen but rejected its bundled paper control. The receipt records the manifest, codec and total bytes. All three changed. After comparing all other fields, the second build pinned the reviewed replacement receipt. Both the original archive and the new trial reject receipts from the other layout. The table reports the second build. In the earlier trial the 20 Mbit/s figures were 0/60 and 59/60. Those 480 launches are separate.
 
-Run the following from the checkout. Use Python 3.12, Git and the offline build dependencies. The recorded build used build 1.6.1, setuptools 84.2.1, wheel 0.48.0 and zlib 1.3.2. The first step [stages the ordinary release](distribution.md). Compare the two input hashes with the reviewed constants in the layout experiment. Review the plan before allowing either trusted wheel to run.
+Run the following from the checkout. Use Python 3.12, Git and the offline build dependencies. The recorded build used build 1.6.1, setuptools 84.2.1, wheel 0.48.0 and zlib 1.3.2. The benchmark used the [candidate source](https://github.com/HERRY423/Biomount/tree/2b75340b3e7ac310c6bfc579bd266ff0e76f2de0) before the README download links were updated. Use a full Git checkout that includes this commit. The released wheel has different package metadata. To reproduce the original bytes, build from the exported candidate with the [release toolchain](distribution.md). Compare the two input hashes with the reviewed constants in the layout experiment. Review the plan before allowing either trusted wheel to run.
 
 ~~~sh
-python scripts/distribution.py build --version 0.4.1 --out reference
+mkdir candidate
+git archive 2b75340b3e7ac310c6bfc579bd266ff0e76f2de0 | tar -x -C candidate
+python candidate/scripts/distribution.py build --version 0.4.1 --out reference
 python -I -B benchmarks/radar_columns/build_columns.py reference/dist trial
 python -m benchmarks.radar_crossover reference/dist/*.whl trial/*.whl benchmarks/radar_columns/first-screen.txt --plan
 ~~~

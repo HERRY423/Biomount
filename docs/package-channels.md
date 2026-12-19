@@ -7,7 +7,7 @@ Use one [verified Python release](distribution.md) to prepare the same software 
 Set `RELEASE` to the original release directory containing `dist/`, `recipes/`, `server.json` and `SHA256SUMS`. Supply the independently reviewed SHA-256 of that release's `SHA256SUMS` as `TRUSTED_MANIFEST_SHA256`. Use the exact candidate version for both commands.
 
 ~~~sh
-version=0.4.0
+version=0.4.1
 python scripts/stage_channels.py "$RELEASE" --version "$version" \
   --expect "$TRUSTED_MANIFEST_SHA256" --out channels
 python scripts/stage_channels.py "$RELEASE" --version "$version" \

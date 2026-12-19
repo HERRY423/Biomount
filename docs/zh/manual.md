@@ -7,7 +7,7 @@
 
 ## 先找出需要复查的行
 
-在本轮源码目录里执行第一条命令即可。已发布的 0.4.0 早于这个入口。只有在安装了本轮构建之后，才能直接使用 `bm radar`。
+在源码目录执行下面的示例，或先[下载 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1)，核对 SHA256SUMS 并安装 wheel。安装后也可直接运行 `bm radar --demo`。
 
 ```sh
 python -m biomount radar --demo

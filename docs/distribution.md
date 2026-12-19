@@ -1,13 +1,13 @@
-# Verify the 0.4.0 release
+# Verify the 0.4.1 release
 
-Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.4.0). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
+Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
 
 ## Install the reference engines separately
 
 For table locks, claim evaluation, receipts and replay of the workflow example install only the core wheel. The reference RNA and spatial implementations and R scripts ship in the separate `biomount-reference-stats` wheel. Use an exact matching core version in the same environment to run those tools or read older snapshots that depend on the reference implementations. The optional package still needs the analysis dependencies for the requested operation.
 
 ```sh
-python -m pip install --no-index ./biomount-0.4.0-py3-none-any.whl ./biomount_reference_stats-0.4.0-py3-none-any.whl
+python -m pip install --no-index ./biomount-0.4.1-py3-none-any.whl ./biomount_reference_stats-0.4.1-py3-none-any.whl
 python -m pip check
 ```
 
@@ -21,9 +21,9 @@ Use a clean checkout with Python 3.12 and the [release build versions](../distri
 set -eu
 python -m pip install -r distribution/build-requirements.txt
 work=$(mktemp -d)
-out="$work/biomount-0.4.0"
-python scripts/distribution.py build --version 0.4.0 --out "$out"
-python scripts/distribution.py verify "$out" --version 0.4.0
+out="$work/biomount-0.4.1"
+python scripts/distribution.py build --version 0.4.1 --out "$out"
+python scripts/distribution.py verify "$out" --version 0.4.1
 ```
 
 The local builder normalizes archive ownership, mode and timestamp metadata before generating hashes. `SOURCE_DATE_EPOCH` defaults to the first date supported by ZIP, 1 January 1980. Use the same value and build environment in independent runs. Compare the two `SHA256SUMS` files. Supplying existing artifacts via `--from-dist` preserves those bytes without rewriting either archive.
@@ -56,10 +56,10 @@ With uv installed, use only the local release files to check the same MCP initia
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"check","version":"0"},"capabilities":{}}}' |
-  uvx --offline --no-index --find-links "$out/dist" biomount@0.4.0 --mode offline serve
+  uvx --offline --no-index --find-links "$out/dist" biomount@0.4.1 --mode offline serve
 ```
 
-Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.4.0`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
+Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.4.1`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
 
 ## Build the optional Linux runtime
 

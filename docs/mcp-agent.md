@@ -8,11 +8,11 @@ In the current checkout, use [frozen preflight](planning.md#give-an-agent-two-re
 
 Ask your client which condition on ClinVar record `VCV000598618` failed. In the example below, the rating rises from one star to two. One condition fails and the other still holds. Both answers come from the same pair of archived records.
 
-Use the [0.4.0 wheel](quickstart.md#using-a-released-wheel) or the current checkout for task support and direct text rules. Add the optional HTTP dependencies for remote deployments.
+Use the [0.4.1 wheel](quickstart.md#using-a-released-wheel) or the current checkout for task support and direct text rules. Add the optional HTTP dependencies for remote deployments.
 
 ## Connect an MCP client
 
-In this checkout, `bm --mode offline serve` exposes two tools. Discover available operations with `schema_search` and pass a JSON program to `epistemic_exec`. Use `serve --classic` for clients that call the 14 tools by name. The published 0.4.0 wheel still uses that earlier catalog by default. In Claude Code run the following command.
+In 0.4.1, `bm --mode offline serve` exposes two tools. Discover available operations with `schema_search` and pass a JSON program to `epistemic_exec`. Use `serve --classic` for clients that call the 14 tools by name. Version 0.4.0 used the earlier catalog by default. In Claude Code run the following command.
 
 ```sh
 claude mcp add --transport stdio biomount -- bm --mode offline serve

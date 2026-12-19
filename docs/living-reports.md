@@ -2,7 +2,7 @@
 
 One ClinVar record gained a review star. Which sentences depend on the old count? The offline example updates five paragraphs and asks for a decision on only two. It also checks a separate, unchanged expression table from nf-core.
 
-This page describes the current checkout. The released 0.4.0 wheel predates these commands.
+The [0.4.1 wheel](quickstart.md#using-a-released-wheel) includes the report commands. Run the example scripts from the checkout.
 
 ## Run the archived example
 

@@ -1,6 +1,6 @@
 # Review upstream evidence with a Claim Pack
 
-Run a public case from a checkout or from a wheel that includes the native packs. The file registry, source digests, licenses and five offline examples ship with this build. The released 0.4.0 wheel predates them.
+Run a public case from a checkout or install the [0.4.1 wheel](quickstart.md#using-a-released-wheel). The registry, source digests, licenses and five offline examples ship with the package.
 
 ```sh
 python -m biomount pack list

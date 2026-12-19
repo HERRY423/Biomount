@@ -7,17 +7,17 @@ Biomount keeps measurements, rules and their sources together. Replay the same r
 
 [Run the discovery radar](docs/discovery.md) · [Screen costly checks](docs/planning.md) · [Check an agent handoff](docs/agent-handoff.md) · [Connect an agent](docs/mcp-agent.md#connect-an-mcp-client) · [Documentation](docs/README.md) · [中文手册](docs/zh/manual.md)
 
-[Download Biomount 0.4.0](https://github.com/HERRY423/Biomount/releases/tag/v0.4.0) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
+[Download Biomount 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
 
 ### Find the exact line to check
 
-From this checkout, run the offline example with Python 3.9+. The current checkout adds this command after the 0.4.0 release.
+Run the offline example with Python 3.9+ from this checkout or after installing the 0.4.1 wheel.
 
 ```bash
 python -m biomount radar --demo
 ```
 
-Start with the retracted reference and the two changed ClinVar classifications. Follow the notice link or jump to a file and line. For your own files, use `bm radar paper.bib cohort.vcf deseq2.tsv` after installing the checkout. The bundled index keeps the scan local.
+Start with the retracted reference and the two changed ClinVar classifications. Follow the notice link or jump to a file and line. For your own files, use `bm radar paper.bib cohort.vcf deseq2.tsv` after installation. The bundled index keeps the scan local.
 
 [Choose a comparison window](docs/radar.md) · [Review five types of evidence](docs/claim-packs.md) · [Run a blinded comparison](docs/bioclaimbench-v2.md)
 

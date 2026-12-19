@@ -4,7 +4,7 @@ To track new support and conflicting observations across releases, [start a disc
 
 Compare the same condition on two versions of a record. Your colleague can repeat the check with the original evidence, your rule and one trusted digest.
 
-Install the [0.4.0 wheel](quickstart.md#using-a-released-wheel) or the current checkout with `python -m pip install .` in a new virtual environment. Start with a fresh directory. The commands below run offline and use a small public ClinVar example.
+Install the [0.4.1 wheel](quickstart.md#using-a-released-wheel) or the current checkout with `python -m pip install .` in a new virtual environment. Start with a fresh directory. The commands below run offline and use a small public ClinVar example.
 
 ```sh
 bm init study
