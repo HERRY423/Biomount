@@ -1,13 +1,13 @@
-# Verify the 0.4.1 release
+# Verify the 0.5.0 release
 
-Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
+Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
 
 ## Install the reference engines separately
 
 For table locks, claim evaluation, receipts and replay of the workflow example install only the core wheel. The reference RNA and spatial implementations and R scripts ship in the separate `biomount-reference-stats` wheel. Use an exact matching core version in the same environment to run those tools or read older snapshots that depend on the reference implementations. The optional package still needs the analysis dependencies for the requested operation.
 
 ```sh
-python -m pip install --no-index ./biomount-0.4.1-py3-none-any.whl ./biomount_reference_stats-0.4.1-py3-none-any.whl
+python -m pip install --no-index ./biomount-0.5.0-py3-none-any.whl ./biomount_reference_stats-0.5.0-py3-none-any.whl
 python -m pip check
 ```
 
@@ -15,7 +15,7 @@ In a source checkout both trees are available. Test the wheel from an unrelated 
 
 ## Build on a trusted machine
 
-The following commands build and test the 0.5.0 source tree locally. Keep the published 0.4.1 downloads above separate from the local build.
+The following commands build and test the 0.5.0 source tree locally. Use a separate directory for the local build so you can compare it with the published files.
 
 Use a clean checkout with Python 3.12 and the [release build versions](../distribution/build-requirements.txt). Building executes the source without build isolation. Verification uses the standard library and reads archives as data. The commands below run in a POSIX shell.
 

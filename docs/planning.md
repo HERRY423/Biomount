@@ -2,7 +2,7 @@
 
 Before an agent requests another data source, ask two questions. Does a previous decision already answer this question? If a measurement is missing, could the result actually change a decision? `bm triage` answers both for a locked study. `bm gaps` shows the counterfactuals behind the ranking.
 
-Use the [0.4.1 wheel](quickstart.md#using-a-released-wheel) or install the checkout in a fresh environment with `python -m pip install -e .`.
+Use the [0.5.0 wheel](quickstart.md#using-a-released-wheel) or install the checkout in a fresh environment with `python -m pip install -e .`.
 
 ## Try a preflight
 

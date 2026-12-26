@@ -2,7 +2,7 @@
 
 [Bind tables or AnnData with a named session](discovery.md#capture-a-study) to keep evidence and rules together across runs.
 
-The [0.4.1 wheel](quickstart.md#using-a-released-wheel) provides three offline entry points. They run without a mount, a daemon or an MCP client. The wheel includes Python annotations, a `py.typed` marker and the R bridge.
+The [0.5.0 wheel](quickstart.md#using-a-released-wheel) provides three offline entry points. They run without a mount, a daemon or an MCP client. The wheel includes Python annotations, a `py.typed` marker and the R bridge.
 
 ## Review a study
 

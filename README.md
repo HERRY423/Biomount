@@ -7,11 +7,11 @@ Biomount keeps measurements, rules and their sources together. Replay the same r
 
 [Run the discovery radar](docs/discovery.md) · [Screen costly checks](docs/planning.md) · [Check an agent handoff](docs/agent-handoff.md) · [Connect an agent](docs/mcp-agent.md#connect-an-mcp-client) · [Documentation](docs/README.md) · [中文手册](docs/zh/manual.md)
 
-[Download Biomount 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
+[Download Biomount 0.5.0](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
 
 ### Review an existing report with 0.5.0
 
-From this checkout, run the offline example and open `draft/review.html`. The same label change breaks a strict rule while a broader rule still holds.
+After installing the wheel or from this checkout, run the offline example and open `draft/review.html`. The same label change breaks a strict rule while a broader rule still holds.
 
 ```bash
 python -m biomount review --demo --out draft
@@ -27,7 +27,7 @@ Run `python examples/report-review/corrections.py edits` to [audit a reader's an
 
 ### Find the exact line to check
 
-Run the offline example with Python 3.9+ from this checkout or after installing the 0.4.1 wheel.
+Run the offline example with Python 3.9+ from this checkout or after installing the 0.5.0 wheel.
 
 ```bash
 python -m biomount radar --demo

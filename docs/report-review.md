@@ -1,6 +1,6 @@
 # Review an existing report
 
-Use `bm review` in the 0.5.0 checkout or a locally built 0.5.0 wheel. Start with existing text and local evidence. No template, account, model, daemon, mount or network connection is required. The command suggests individual checks. The author decides which ones to monitor.
+Install the [0.5.0 wheel](quickstart.md#using-a-released-wheel) or run `bm review` from the matching checkout. Start with existing text and local evidence. No template, account, model, daemon, mount or network connection is required. The command suggests individual checks. The author decides which ones to monitor.
 
 **Keep the entire output directory private.** It contains the original report and complete input files, including unreferenced columns. Use the smallest adequate exports. Prepare a site-only VCF before running the command. Never share the HTML, JSON or a decision file without checking its contents.
 

@@ -19,7 +19,7 @@ On a trusted, native GNU/Linux build host, use Python with `wheel==0.48.0` and r
 
 ```sh
 bash scripts/install_mcpfs.sh
-python scripts/distribution.py runtime --version 0.4.1 \
+python scripts/distribution.py runtime --version 0.5.0 \
   --binaries rust/mcpfs/target/release --out dist/native
 (cd dist/native && sha256sum --check SHA256SUMS)
 python -m pip install --no-index --no-deps dist/native/*.whl

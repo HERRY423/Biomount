@@ -6,7 +6,7 @@ A bibliography cites a retracted article. A variant has moved from pathogenic to
 python -m biomount radar --demo
 ```
 
-Run this from the checkout with Python 3.9 or later. With the [0.4.1 wheel](quickstart.md#using-a-released-wheel) installed, use `bm radar --demo`. The 0.4.0 release predates this command. For an already downloaded, verified candidate wheel, `uvx --offline --no-cache --from ./biomount-0.4.1-py3-none-any.whl biomount radar --demo` runs it without a package index.
+Run this from the checkout with Python 3.9 or later. With the [0.5.0 wheel](quickstart.md#using-a-released-wheel) installed, use `bm radar --demo`. The 0.4.0 release predates this command. For an already downloaded, verified candidate wheel, `uvx --offline --no-cache --from ./biomount-0.4.1-py3-none-any.whl biomount radar --demo` runs it without a package index.
 
 Start with the three priority findings. Follow the [notice for the cited work](https://doi.org/10.1002/jcp.24594), compare [VCV000004645](https://www.ncbi.nlm.nih.gov/clinvar/variation/4645/) across the two releases and inspect the conflicting classifications of [VCV000021487](https://www.ncbi.nlm.nih.gov/clinvar/variation/21487/). The live web pages may have changed again.
 

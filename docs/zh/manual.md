@@ -7,7 +7,7 @@
 
 ## 0.5.0 复核已有报告
 
-在 0.5.0 源码目录或安装本地构建的同版 wheel 后运行下面的命令。内置示例使用模拟数据。
+[下载 0.5.0](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0) 并核对 SHA256SUMS 后安装 wheel，或在同版源码目录直接运行下面的命令。内置示例使用模拟数据。
 
 ~~~bash
 python -m biomount review --demo --out draft
@@ -205,7 +205,7 @@ bm review --verify edits/draft --expect "$DRAFT_PIN" --attach edits/answers.json
 
 ## 先找出需要复查的行
 
-在源码目录执行下面的示例，或先[下载 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1)，核对 SHA256SUMS 并安装 wheel。安装后也可直接运行 `bm radar --demo`。
+在源码目录执行下面的示例，或先[下载 0.5.0](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0)，核对 SHA256SUMS 并安装 wheel。安装后也可直接运行 `bm radar --demo`。
 
 ```sh
 python -m biomount radar --demo
