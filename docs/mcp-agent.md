@@ -1,5 +1,11 @@
 # Review a research claim with an MCP client
 
+For an existing manuscript, [serve one private review](report-review.md#connect-an-agent) with `bm review --serve DIR --expect PIN` from the current 0.5.0 build. This dedicated endpoint exposes six read-only calls. It does not grant access to the general catalog, a shell or other files.
+
+The host can [prepare a mapped review](table-import.md) from a local CSV, TSV, JATS article or XLSX workbook before connecting. Use the review pin with `--serve`. Inspect `next_action` on mapped statements and use `find_evidence_gaps` to handle complete contradictions first. A row marked `inspection_only` is available only with excerpt sharing and cannot authorize a citation.
+
+Pass the reader's verdict and both saved pins to [`verify_claim`](report-review.md#attach-evidence-to-an-answer) for a row and field audit. A matching verdict can receive a review trace. A disagreement preserves the original verdict. Only `accept_evidence` can establish eligibility to cite an approved statement. The host applies [selected edits](report-review.md#select-a-correction) separately and reconnects to the new pin.
+
 See [Code Mode and living reports](living-reports.md) to combine a live session, study, workspace and preflight cache. [Signed A2A facts](signed-facts.md) add a receiver with independent keys.
 
 For automatic capture and agent handoffs, [preview a claim, confirm it and start a pinned receiver](agent-handoff.md).

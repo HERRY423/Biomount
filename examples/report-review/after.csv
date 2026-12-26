@@ -1,0 +1,7 @@
+gene,padj,log2FoldChange,contrast
+Zeta,0.04,0.7,cases vs controls
+Gamma,0.03143,0.5,cases vs controls
+Alpha,0.03,1.5,cases vs controls
+Delta,0.03,0.3,cases vs controls
+Beta,0.02,-1.1,cases vs controls
+Epsilon,0.02,-0.9,cases vs controls

@@ -15,15 +15,17 @@ In a source checkout both trees are available. Test the wheel from an unrelated 
 
 ## Build on a trusted machine
 
+The following commands build and test the 0.5.0 source tree locally. Keep the published 0.4.1 downloads above separate from the local build.
+
 Use a clean checkout with Python 3.12 and the [release build versions](../distribution/build-requirements.txt). Building executes the source without build isolation. Verification uses the standard library and reads archives as data. The commands below run in a POSIX shell.
 
 ```sh
 set -eu
 python -m pip install -r distribution/build-requirements.txt
 work=$(mktemp -d)
-out="$work/biomount-0.4.1"
-python scripts/distribution.py build --version 0.4.1 --out "$out"
-python scripts/distribution.py verify "$out" --version 0.4.1
+out="$work/biomount-0.5.0"
+python scripts/distribution.py build --version 0.5.0 --out "$out"
+python scripts/distribution.py verify "$out" --version 0.5.0
 ```
 
 The local builder normalizes archive ownership, mode and timestamp metadata before generating hashes. `SOURCE_DATE_EPOCH` defaults to the first date supported by ZIP, 1 January 1980. Use the same value and build environment in independent runs. Compare the two `SHA256SUMS` files. Supplying existing artifacts via `--from-dist` preserves those bytes without rewriting either archive.
@@ -56,10 +58,10 @@ With uv installed, use only the local release files to check the same MCP initia
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"check","version":"0"},"capabilities":{}}}' |
-  uvx --offline --no-index --find-links "$out/dist" biomount@0.4.1 --mode offline serve
+  uvx --offline --no-index --find-links "$out/dist" biomount@0.5.0 --mode offline serve
 ```
 
-Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.4.1`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
+Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.5.0`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
 
 ## Build the optional Linux runtime
 

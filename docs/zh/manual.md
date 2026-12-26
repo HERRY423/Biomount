@@ -5,6 +5,204 @@
 
 **数据库更新后，论文里哪句话需要改？** Biomount 在本地比较两版记录，列出仍然成立、已失效和缺少证据的条件。同事可以拿着同一份规则和快照，离线复算报告。
 
+## 0.5.0 复核已有报告
+
+在 0.5.0 源码目录或安装本地构建的同版 wheel 后运行下面的命令。内置示例使用模拟数据。
+
+~~~bash
+python -m biomount review --demo --out draft
+~~~
+
+打开 `draft/review.html`。同一个位点从 `Pathogenic` 变为 `Likely pathogenic`，精确相等的判断会翻转，P/LP 宽口径仍成立。页面会分别显示原句所在行、证据行、原始字段、规则、两版观察值和判断。未关联的文字会单独列出。
+
+用自己的 Markdown、Quarto 或纯文本报告和本地数据做一次复核。只有一版数据时省略 `--baseline`，系统只做现状检查。
+
+~~~bash
+bm review paper.md new.tsv --baseline old.tsv --assembly GRCh38 --out first
+~~~
+
+在页面里逐项确认规则，也可更正关联、驳回或延期并记录理由。点击 **Show selected** 可跨筛选条件复查本轮已选项。点击 **Save decisions** 下载 `reviewed.json`，把命令中的路径换成实际保存位置。不要直接改动封存目录里的文件。
+
+~~~bash
+bm review --update first --decisions reviewed.json --out tracked
+~~~
+
+单独保存命令打印的 SHA-256。下一版数据到达后，用它作为 `TRACKED_PIN` 核验旧目录，再复算规则。多份表按原来的顺序提供。只更新一份表时可以用 `--replace s2=latest.tsv` 指定第二份表，其他来源会标为本轮未刷新。每次都写入新目录，便于追溯。
+
+~~~bash
+bm review --verify tracked --expect "$TRACKED_PIN"
+bm review --update tracked latest.tsv --expect "$TRACKED_PIN" --out next --fail-on attention
+~~~
+
+Markdown 表格可以直接复核。表头需要一个标识列和不同的测量列，例如 `Gene ID`、`padj` 和 `log2FC`，分隔行每列至少三个短横线。复核页保留表头行号、单元格序号、原行和来源记录。单元格里的 `< 5%` 会按阈值复核，单独的数字默认按精确相等提议。原稿有四舍五入时，请确认精度或设置有依据的范围。
+
+**State changes** 筛选判断发生变化的规则，**Value only** 只显示观察值变化但判断不变的规则，两者都会显示待确认的候选项。若研究有自定义分类口径，在编辑器中选择 **Custom labels**，填写 `[["通过","复现"],["未通过"],["证据冲突"]]` 这样的三组互不重叠的标签，依次代表支持、反驳和冲突。其他标签保留为无法判定。
+
+**Editorial queue** 按段落汇总待处理项。**Reviewed · keep tracking** 表示本次变化已看过，保留后续监测。证据再次变化时会重新提醒。缺行、缺字段、身份不一致和新增覆盖各有标记。公共 Radar 线索不代替研究所需的直接证据。命令按需运行，不安装后台服务。
+
+### 从论文原表和工作簿导入
+
+遇到表头不标准、同一论文多组比较或新增计数列时，先预览本地的 CSV、TSV、JATS XML 或 XLSX。下例的 `PREVIEW_PIN` 是第一步打印的预览指纹，`DRAFT_PIN` 是导入成功后打印的复核指纹。把指纹独立保存。若文件来自他人，先从可信渠道取得指纹，验证后再打开页面。
+
+~~~bash
+bm review paper.md supplement.xlsx --preview --out prep
+bm review --verify-preview prep --expect "$PREVIEW_PIN"
+bm review --import prep --expect "$PREVIEW_PIN" --mapping selected.json --out draft
+bm review --verify draft --expect "$DRAFT_PIN"
+~~~
+
+在 `prep/preview.html` 查看原表头、表注和行样本，先选表和比较组，再核对唯一键、参照方向、研究方法、单位和比较符。除开头的四行外，页面还会按原表顺序显示最多四个命中候选标识符的后续行和相应列号。命中可能重复，正文里的数值不会影响排序。用 **Add table or comparison** 从同一文件再选一张表或一组列。更换文件时，共用该文件的选择会一起刷新。**Keys in columns** 可从有名称的行中提取多个计数。已识别的研究条件不能随意丢弃。
+
+若报告写明方法或有顺序的组别，检查导入建议中的方法名和比较方向是否真的适用于这张表。表注提到的方法也可能用于其他分析。若表内另有方法列，以逐行记录为准。旧表和新表中任一方的方向标签存在疑点，都要核对正负号对应的组别。除非表格单元格明确跨行，否则空白方向不会沿用前一行的标注。
+
+若表头是 `Heat Stress`，报告中使用 `[condition=heat]`，可在 **Required report condition** 里选择经核对的简称。该选择要求报告中写明此条件，只有一组数据也不能省略。不同标题共用的简称不会列入建议，组别顺序也不可反转。若使用适用于整篇报告的 `where` 或 `context`，它可以补充正文中省略的条件。包含 `Year 1` 和 `Year 2` 等时间点的列会分开显示，不能跨组拼接效应与概率。
+
+表中明确约定负数代表目标组上调时，需核对原文后选择 `negative_is_up`。它只影响方向词，显式数字比较仍使用原始符号。若方向标签与数值不一致，该行方向结论保持未核验。不能确定符号含义时可选 `numeric_only`，只核验显式数值。原始 P 值、校正 P 值、FDR 和 Q 值应分别确认。自定义数值声明为 `count`、`number` 或 `probability`，填写单位和允许的运算符。只有明确指定分组格式后，整数计数才接受逗号或空格分隔的千位组。无法可靠还原的日期标识符、公式缓存、百分比样式和缺失值都不能直接用于数值证明。检查受影响的坐标后，才能明确排除缺失或不可读的键。
+
+在每个字段的 **Comparisons** 里选择 **Choose a set…** 可单独限定允许的比较符。初始为空，至少要选一个。例如给 log2 数值勾选 `>` 和 `<=`，给校正概率勾选 `<` 和 `>=`。未勾选的比较符会让相应陈述显示为不适用。区间、取舍精度或容差可能用到 `between`，计数不提供此选项。更换字段或类型后重新检查并确认。第一版 P1 预览在数据未改时仍可验证，需要新控件时请重新生成预览。
+
+下载 `selected.json`，在命令行明确传入。每次改动会清除对应确认。编辑 `prep/mapping.json` 也可以，但只有显式传给 `--mapping` 才生效。表意确认与科研结论审批分开。所有文件均为 `ready` 时可用 `--auto-map` 直接创建复核。预览时用 `--fail-on mapping` 可在仍需确认时返回 1，并保留可检查的页面。`--link-symbols` 在导入时另行启用。原始数据和未选中的工作表也包含在私有目录中。
+
+安装本地版本后，从源码根目录运行 `python examples/report-review/published_correction.py example`。依次打开 `example/preview/preview.html`、`example/draft/review.html` 和 `example/revised/review.html`。示例根据[作者更正](https://pmc.ncbi.nlm.nih.gov/articles/PMC9187703/)构造 12 条旧计数测试句，明确指定同一份 XML 里的两对原表和新表。11 处变化、1 处不变。按建议修正后仍需作者逐项审阅。表头、脚注或研究身份变化时应重新预览。
+
+`checks[].current.origin` 保留表名、原始键、完整表头路径、物理坐标和单位等声明。JATS 从表体第一行开始计数，包含分段标题，跨行标签记录其原坐标。工作簿保留原工作表名与单元格地址。Agent 先处理完整反驳，再看冲突和缺口。`inspect_source_table` 提示回读原表，`withhold_missing_value` 要求保留缺值，`check_applicability` 要求重查适用条件。即使宿主允许分享摘录，`inspection_only` 行也不能用于引用。详见[导入格式和上限](../table-import.md)。
+
+### 如何读懂整句核验
+
+安装当前源码后，从仓库根目录运行 `python examples/report-review/walkthrough.py work`，打开 `work/edited/review.html`。这是用模拟数据做的五句演示。
+
+| 句子 | 为什么需要分别核对 |
+| --- | --- |
+| S0001 | Beta 的 log2FC 从 1.1 变为 −1.1，两次都满足“大于 −2”，但原文“上调”已经与数据矛盾。 |
+| S0002 | Alpha 的两个数值条件都满足，修订稿却写成了“下调”。页面会单独标出方向矛盾。 |
+| S0003 | Gamma 的实际值 0.03143 按所报精度可写成 0.0314，这条规则已获确认。 |
+| S0004 | 数据支持 Delta 的数值条件。后面“因此能改善生存”的推断缺少直接证据。 |
+| S0005 | Zeta 的陈述是本次新增的，虽然符合数据，仍要单独审阅。 |
+
+在页面选择 **Unchecked text** 看未核实片段，选择 **Contradictions** 看矛盾，选择 **Statement changes** 看整句状态变化。展开句子可查看判断依据。`review.json` 的 `statements` 以 `S` 编号，通过 `check_ids` 关联 `R` 编号的字段检查。`parts` 和 `unverified` 中的 `start`、`end` 是相对于原始片段的 Unicode 字符下标，从 0 开始，包含起点、排除终点。行号和列号从 1 开始。`coverage.excluded_ranges` 另列未进入正文核验的行号区间，两端都包含在内。
+
+- “患者组相对对照组的 TP53 显著上调（log2FC 大于 1，padj 小于 0.05）”会分别核对方向、比较顺序、显著性条件和两个数字。方向词使用有符号的 `log2FoldChange`，“未上调”包括零。`contrast` 需要记录组别顺序。系统不会自行反转符号，也不会擅设显著性阈值。“未显著上调”可能有多种解释，会留给作者。
+- 可用 `[species=human]`、`[tissue=liver]`、`[population=adult]`、`[condition=treated]`、`[timepoint=24h]`、`[unit=TPM]` 等标注范围。证据表应有同名元数据列。缺失、范围相反、已确认的来源身份变化、跨表关系未核实分别处理。表格也支持方向、物种、组织和对比等列。自然语言词表有边界，不会根据基因名称推断物种。
+- 同一记录上的多个条件可用 AND、OR、NOT 以及“且”“或”“非”。混合逻辑请明确加括号。例如 `gene:X padj < .05 且（log2FC > 1 或 baseMean > 20）`。单个分支失败时，整句仍可能满足“或”条件。无法确定否定范围、条件缺失或有多种主体时，不能直接采纳。
+- 正文与表格中的连续量用单个等号和小数表示时，按写出的精度四舍五入，恰好在中点时向远离零的方向取整。`padj = 0.0314` 的十进制范围是 `[0.03135, 0.03145)`。`==`、整数计数和表格里的裸数字保留精确比较。`log2FC = 1.4 ± 0.1` 使用显式绝对容差，含两端。百分数先换算成比例。例如实测值 `0.0314` 满足表格中的 `3.14%`，不满足 `< 3.14%`。表格中可用 `≈` 表示近似。`~` 可能是 Markdown 标记，只在正文中识别。其他单位须匹配。大小比较不会因打印精度而放宽。
+- `complete`、`partial`、`unverified` 描述覆盖程度，和通过、反驳、冲突、无法判定分开。没有覆盖的因果推断、跨句指代、未提供的证据和偏离原文的自定义规则都不能获得整句采纳。标为“已看过”也不能消除这些缺口。
+
+### 先定位同一项测量
+
+同一基因可以在一张表里出现多次。核验器先用标识符和陈述中声明的范围定位记录，再读数值。它不会按数值是否符合结论选行。例如，`gene:DemoA [condition=late] [method=DESeq2] [adjustment=BH] 处理组相对对照组上调（padj < 0.05）。` 要求阶段、方法、校正方式和比较方向同时适用。
+
+- 证据可写成 `contrast` 列，也可分为 `group` 与 `reference` 两列，或用 `condition` 与 `reference` 表达组别和参考组。原文可写 `[group=treated] [reference=controls]` 或 `[contrast=treated vs controls]`。只要证据给出了有序比较，原文就要写明两组和顺序。这条规则也适用于单行导出、合写在一列的 `contrast` 和只报告概率的句子。方向相反、信息缺失或多行同时命中时，保留未验证状态。升级旧报告时，依赖隐含比较的批准不再生效。
+- 若证据行给出了 `condition`、`timepoint` 或 `method`，即使只有一个取值，也要在陈述中明确写出。表头可用中英文，英文范围列名忽略大小写。例如，正文可用 `[时间点=24h]` 和 `[方法=edgeR]` 对应表中的“时间点”和“方法”。仅在预定义的组别、物种和组织词表内识别同义词。其他标签区分大小写。可再用 `[timepoint=24h]`、`[method=edgeR]`、`[adjustment=BH]` 和 `[effect_unit=log2]` 约束范围。`padj` 和 `FDR` 分别读取。若 `log2FC` 的效应单位标成 `ln` 或其他无法核实的尺度，该项保留未验证状态。涉及 OR 或 NOT 时，把适用于整个表达式的方括号标签写在表达式前面。
+- 原文以大小写混合的基因名开头时，新建复核可加 `--link-symbols`，Python 对应 `link_symbols=True`。只在名称和范围唯一匹配时，才在另存的 `linked.md` 里补 `gene:` 标记。`report.md` 保留原始字节。`markers` 记录原文位置和两份片段指纹。应使用原句指纹提交回答，逐项确认标记。改稿时先在上一版证据上重新定位，再更新数据。
+
+### 试用纠错和重审
+
+安装本地构建后，在仓库根目录运行下列示例。它使用模拟结果，不涉及真实研究结论。
+
+~~~bash
+python examples/report-review/corrections.py edits
+~~~
+
+打开 `edits/draft/review.html`，选择 **Suggested edits**。第一句的实际效应为 −1.32，校正值恰好为 0.050。建议把“上调”改为“下调”，把 `padj < 0.05` 改为 `padj >= 0.05`。第二句的结论正确，模拟读者却引错了行并漏引一个字段。查看 `edits/traces.json` 可以看到提交的原引用、问题和补齐后的证据。
+
+示例只改了第一句。对照 `edits/revised/report.md` 和 `edits/revised/review.html`，可以看到一条已修复、一条仍有矛盾、三条仍未解决，审批数保持为零。页面勾选框只生成命令。用自己保存的原稿指纹替换 `DRAFT_PIN`，执行后再用新指纹替换 `NEW_PIN`。
+
+~~~bash
+bm review --update edits/draft --expect "$DRAFT_PIN" --apply S0001 --out another
+bm review --verify another --expect "$NEW_PIN" --parent edits/draft
+~~~
+
+可重复 `--apply` 逐条选择。Python 使用 `report_review.update("edits/draft", expect=pin, apply=["S0001"], out="another")`。应用建议时单独生成新目录，不能同时改数据、提交审批或指定另一份文稿。修改过的陈述需要逐项重审。确认规则后仍需核对作者原意和研究设计。
+
+系统只建议局部改动，包括方向词、比较符和部分可明确表示的表达量或统计数值。每项改动都要先在原证据行和字段上重新核验。缺证、比较方向不对应、效应为零且需要翻转方向、复杂否定、未验证的推论或证据冲突都不会产生这类改法。`summary.recheck` 分别记录 `resolved`、`remaining`、`introduced` 及证据覆盖变化。只保留复合陈述的一部分、改写并移动到另一个章节，或用成立的 OR 分支掩盖冲突，都不能算作已修复。
+
+### 改稿后复用证据
+
+~~~bash
+bm review --update tracked --revise revised.md --expect "$TRACKED_PIN" --out revised
+bm review --verify revised --expect "$REVISED_PIN" --parent tracked
+~~~
+
+第二条命令中的 `REVISED_PIN` 使用第一条命令新打印的值。`--parent` 让系统读取上一份已核验的报告并重新计算对应关系。若同时换了数据，可在第一条命令追加 `--replace s1=new.tsv`，新测量会对照旧的当前值。原始目录保持不变。
+
+只有原文、标题路径、文首元数据、段落内以冒号结尾的范围说明、表头与列位置、字段判断均一致而且可以唯一对应时，才会沿用审批和跟进记录。移行、换序后编号可能变。修订面板标出新增、改写、上下文变化、重复歧义以及旧稿中没有唯一对应项的检查。相近文字只提示候选来源，需要逐项重审。`--confirm-all` 不会越过这个限制。审批文件始终绑定当时的指纹。若审批、改稿和数据更新同时发生，系统先在旧稿旧证据上应用审批，再匹配改稿，最后更新数据。仍应人工检查上下文含义是否改变。
+
+软件版本继续使用 0.5.0。普通复核采用 `report-review/3`，选择预览导入或 `--auto-map` 后生成 `report-review/4`。旧的 `report-review/1` 和 `report-review/2` 按原口径回放。用 `bm review --update OLD --expect "$OLD_PIN" --out NEXT` 生成新版。解释或身份发生变化的条目需要重审。第二版仍可供 Agent 读取。联合匹配、自动附证和纠错建议需要第三版或第四版。
+
+### 让科研 Agent 直接核验
+
+用安装了当前 0.5.0 构建的本地环境，按客户端导出配置。第一条命令打印通用 MCP 配置，把 `mcp` 换成 `biomni`、`langchain` 或 `codex` 可得到对应格式。第二条命令启动只读标准输入输出服务，供客户端自行拉起。
+
+~~~bash
+bm review --serve tracked --expect "$TRACKED_PIN" --client-config mcp
+bm review --serve tracked --expect "$TRACKED_PIN"
+~~~
+
+Python 可用 `bm.review_report("paper.md", ["data.csv"], out="draft")` 创建复核，返回结果与指纹。对已经复核的目录使用以下接口。
+
+~~~python
+import os
+import biomount as bm
+
+agent = bm.open_review("tracked", expect=os.environ["TRACKED_PIN"])
+page = agent.review_report()
+while True:
+    for statement in page["statements"]:
+        key = statement["id"]
+        details = agent.verify_claim(key)
+        receipt = agent.accept_evidence(key, page["review_sha256"], statement["span_sha256"])
+        print(key, details["statement"]["state"], receipt["accepted"])
+    if page["next_offset"] is None:
+        break
+    page = agent.review_report(offset=page["next_offset"])
+~~~
+
+`review_report` 分页列出陈述，`verify_claim` 检查具体陈述，`explain_change` 比较两版观察，`find_evidence_gaps` 定位缺口，`monitor_study` 列出冻结版本中的变化和未接续的监测项。`accept_evidence` 核对报告与原句的两个指纹，只回答这条陈述在当前规则下是否可引用。返回 `accepted=false` 或调用出错时应停止引用。六个工具都没有批准、改文件或访问任意路径的权限。新数据由宿主执行 `--update`，再按新指纹连接。
+
+默认只给出编号、位置、状态、原因和摘要指纹。`--share-excerpts` 会把原句、判断规则和实测值交给客户端。`--allow-drafts` 单独允许对现有证据输入新文字，可能被用来探查其他记录，只对可信客户端开启。临时陈述使用 `D` 编号，不能获准引用。服务本身离线运行，客户端仍有可能把返回值发送给外部模型。客户端配置包含本地绝对路径和指纹，也应妥善保存。
+
+### 给 Agent 的原始回答附上证据
+
+先记录 Agent 自己的判断，不要用核验器的输出覆盖它。以下代码用示例第二句演示，`pin` 表示单独保存的原稿指纹。
+
+~~~python
+import biomount as bm
+
+agent = bm.open_review("edits/draft", expect=pin, share_excerpts=True)
+s = agent.review_report()["statements"][1]
+answer = {"verdict": "supported", "review_sha256": pin, "span_sha256": s["span_sha256"]}
+checked = agent.verify_claim(s["id"], answer=answer)
+print(checked["delivery"]["status"], checked["delivery"]["attachment"])
+~~~
+
+MCP 的 `verify_claim` 接收 `claim_id` 和 `answer`。`verdict` 可为 `supported`、`falsified`、`undetermined` 或 `conflicted`。选填的 `citation` 包含 `source_sha256`、`line`、`fields`，也可加入 `row_sha256`。行号从 1 开始，包含表头。多行 CSV 记录使用最后一行。字段名使用证据表的原列名。默认隐藏原文、原值、列名和具体改稿文字，此时列名检查返回 `fields_redacted`。
+
+只有判断明确、一致且证据完整时才返回 `attached`。`disagreement` 保留分歧和对照依据。`unverified`、`abstained`、`pending_review`、`omitted` 都不生成附件。`purpose=review_only` 可以记录反驳理由，不能授权引用。即使 OR 的一项为真，只要另一项证据冲突也不放行引用。发布前检查 `accept_evidence` 的 `accepted`。
+
+批量调用使用 `agent.attach_evidence(payload)` 或下列命令。输入结构见 `edits/answers.json`，包括一个 `review_sha256` 和一组 `answers`，每项有 `claim_id`、`span_sha256`、`verdict` 和可选的 `citation`。未知或重复编号、过期指纹会使整批失败。命令行输出含私密字段和实测值，请妥善保管。
+
+~~~bash
+bm review --verify edits/draft --expect "$DRAFT_PIN" --attach edits/answers.json \
+  --fail-on answers > private-audit.json
+~~~
+
+`--fail-on answers` 在有陈述未附证或提交的引用有误时返回 1。未提交引用但已自动补齐时可通过。这组演示故意包含分歧，预期返回 1。`--fail-on change` 包括监测到的整句变化。`--fail-on semantic` 在有任一已扫描陈述不满足引用条件时返回 1。`--fail-on revision` 在有待逐项确认的新关联或原有监测项失去唯一对应时返回 1。上述门槛不会覆盖跳过的非正文内容。核验结果只针对已声明的研究规则，不代表论文整体可靠或临床结论成立。
+
+### 区分工具回执和模型答卷
+
+用 `agent.audit_delivery(payload, receipts)` 核对宿主实际收到的 `verify_claim` 结果。`receipts` 是一个列表，每项包含请求发出时的 `claim_id` 和实际返回的 `response`。MCP 客户端按 JSON-RPC 请求 ID 取回相应的 `structuredContent`。响应可能乱序，请勿按到达顺序配对。两边的原文共享设置应一致。若宿主在模型答题前调用的是 `verify_claim(claim_id)`，加上 `prefetched=True`。
+
+核对器按固定版本重算。`retry_ids` 列出回执缺失或不匹配的条目，`unanswered_ids` 单列模型漏答的条目。重复和未知的请求编号会导致整批失败。宿主可重试相关请求，也可明确标注交付不完整。`delivery_complete` 只说明回执吻合且答案齐全，不能说明模型答对、读过回执或有权引用。回执必须来自可信宿主保存的实际调用记录。示例的 `edits/delivery.json` 展示完整结果。
+
+
+### 把修订建议交回结构化读者
+
+运行 `python examples/report-review/structured_feedback.py` 可以离线演示怎样把建议转换为读者需要的行号、方向和 FDR 判断。[示例函数](../../examples/report-review/structured_feedback.py) `feedback(agent, payload, receipts)` 先核对带答案的实际回执，再按原稿顺序给出逐项状态、原始数值和需要复查的候选。若只引错行，保留原有判断。将反馈交回读者后，保存实际输出，再用 `--revise` 建立新稿复核。
+
+示例只适用于原稿形如 `gene:Demo [condition=A] was upregulated (FDR < 0.05).` 的任务，阈值固定为 0.05。宿主须有权查看原文和测量值。CSV 必须只有一行表头且每条记录占一行，因而证据文件第 3 行对应答案中的 `row=02`。缺回执、缺值、单位或格式不符时，交给作者检查。这个示例不会调用外部模型，也不会批准引用。
+
+**隐私提示**　目录内含完整原稿和输入文件，包括没有用到的列。VCF 只接受去掉样本列的位点文件。原稿和导出结果应留在受控环境。中英文规则识别是保守的候选提议，逐字段核对无法证明整句话或临床判断正确。详见[规则、覆盖范围与退出码](../report-review.md)。
+
 ## 先找出需要复查的行
 
 在源码目录执行下面的示例，或先[下载 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1)，核对 SHA256SUMS 并安装 wheel。安装后也可直接运行 `bm radar --demo`。

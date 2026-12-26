@@ -5,6 +5,7 @@ sample/** -text
 tests/upstream/** -text
 # Retain the tab-delimited empty table cells in the exact PMC object.
 tests/upstream/PMC4796320.1.txt binary
+tests/upstream/PMC*.xml binary
 tests/upstream/SRP254919.spoofed_lengths.tsv binary
 docs/demo/review.html -text
 # Public evidence and the pack registry are pinned by their byte digests.

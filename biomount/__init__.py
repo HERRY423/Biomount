@@ -40,7 +40,7 @@ else:
         from importlib import import_module
         return import_module(".experimental." + name, __name__)
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 
 def session(name=None, *, root=None, public=False, out=None, observed=None, trace=None):
@@ -84,3 +84,16 @@ def fact_bus(trusted, *, packs, **policy):
     """Receive portable signed observations against independently trusted keys and rules."""
     from .fact_replica import FactBus
     return FactBus(trusted, packs=packs, **policy)
+
+
+def review_report(report, evidence=(), *, out, baseline=(), assembly=None, link_symbols=False, auto_map=False):
+    """Create a private manuscript review and return the result and its independent pin."""
+    from .report_review import create
+    return create(report, evidence, out=out, baseline=baseline, assembly=assembly,
+                  link_symbols=link_symbols, auto_map=auto_map)
+
+
+def open_review(folder, *, expect, share_excerpts=False, allow_drafts=False):
+    """Replay one manuscript review and expose the same six operations as the isolated MCP server."""
+    from .report_agent import ReviewAgent
+    return ReviewAgent(folder, expect=expect, share_excerpts=share_excerpts, allow_drafts=allow_drafts)

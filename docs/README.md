@@ -24,6 +24,8 @@ python -m biomount watch --demo --text --html review.html
 
 | You have | Run | What to inspect |
 | --- | --- | --- |
+| A workbook, JATS article or table with unfamiliar headings | [Preview and map tables](table-import.md) | Original cell addresses, units, comparison choices and explicit review |
+| An existing report and local measurements | [`bm review`](report-review.md) | Statement checks, unchecked phrases, revision links and [agent access](report-review.md#connect-an-agent) |
 | A draft, a VCF and a DESeq2 export | [`bm radar`](radar.md) | Which lines need review against a dated public catalog |
 | A model or an agent to evaluate | [BioClaimBench 2.0](bioclaimbench-v2.md) and [local results](bioclaimbench-results.md) | Correct answers with exact supporting rows, costs and repeatability |
 | Several open claims and a limited budget | [`bm gaps`](planning.md) | Which observations change a decision, require a second check or have no effect |

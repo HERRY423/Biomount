@@ -15,7 +15,7 @@ from urllib.request import urlopen
 import zipfile
 
 REPO = "HERRY423/Biomount"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 WHEEL = f"biomount-{VERSION}-py3-none-any.whl"
 LIMIT = 1536 << 20
 HEX = re.compile("[a-f0-9]{64}")

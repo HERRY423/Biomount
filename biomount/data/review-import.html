@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@SHA@@'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Review table mappings · Biomount</title>
+<style>
+:root{--ink:#162f36;--muted:#51676c;--line:#d5e0de;--accent:#096354;--mist:#eef5f2;--amber:#834610}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,header>div{width:min(1240px,94%);margin:auto}
+header{background:#103833;color:white}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header>div{height:60px;font-size:14px}
+header strong{font-size:19px;letter-spacing:-.5px}
+header span{color:#d5f1e5}
+header strong:before{content:"";display:inline-block;width:14px;height:14px;border:3px solid #7bdab8;border-radius:50% 50% 50% 0;vertical-align:-2px;margin-right:10px}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:clamp(26px,3vw,36px);letter-spacing:-1.3px;line-height:1.2}
+h2{font-size:18px;letter-spacing:-.35px}h3{font-size:15px}
+p{color:var(--muted);margin-top:6px}
+small,.mini,summary{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#intro{margin:28px 0 24px}
+#intro .row{align-items:end}
+#pin{overflow-wrap:anywhere}
+button,select,input{font:inherit;font-size:14px;color:var(--ink);background:white;min-height:38px;padding:7px 10px;border:1px solid #aec1bd;border-radius:7px;max-width:100%;min-width:0}
+input,select{width:100%}
+button,select,summary,label:has(input[type="checkbox"]){cursor:pointer}
+button{font-weight:600}
+button:hover,button:focus-visible{background:var(--mist)}
+:focus-visible{outline:3px solid #289682;outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:white;padding:10px 20px}
+button.primary:hover{background:#164639}
+button:disabled{opacity:.55;cursor:default}
+label{display:block;color:var(--muted);min-width:0;font-size:13px;font-weight:600}
+label input,label select{display:block;margin-top:4px;font-weight:400}
+input[type=checkbox]{display:inline-block;vertical-align:middle;width:17px;height:17px;min-height:0;margin:0 9px 0 0;accent-color:var(--accent)}
+code,pre,.num,td{font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+code{overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--mist);padding:12px;border-radius:6px}
+.layout{display:grid;grid-template-columns:minmax(200px,23%) minmax(0,1fr);gap:20px;align-items:start}
+aside{position:sticky;top:14px;max-height:calc(100vh - 32px);overflow:auto}
+.panel,.card{background:white;border-radius:13px;border:1px solid var(--line);padding:20px;min-width:0}
+.panel+.panel,.card+.card{margin-top:16px}
+#slots{display:grid;gap:6px;margin:12px -8px}
+#drop,#earlier:not(:empty){margin-top:12px}
+#earlier{overflow-wrap:anywhere}
+#earlier pre{margin:8px 0 0}
+#slots button{width:100%;text-align:left;display:block;border-color:transparent;overflow-wrap:anywhere}
+#slots button[aria-current=true]{background:var(--mist);border-color:#80b9a9}
+#slots button small{display:block;font-weight:500;margin-top:4px}
+.warn{color:var(--amber)}.good{color:var(--accent)}
+.badge{color:var(--accent);border-radius:6px;background:var(--mist);padding:5px 9px;font-size:13px;font-weight:600}
+.badge.warn{background:#fff1db;color:var(--amber)}
+#explain{border-left:3px solid #cf8033;background:#ffF7ec;padding:11px 13px;border-radius:2px 6px 6px 2px;margin-top:14px;color:#6e4117;font-size:14px}
+details{margin-top:14px}summary{font-weight:600}
+#pick{margin-top:14px}#choice{font-weight:600}
+.pair,.key,.measure,.coordinate{display:grid;gap:12px;align-items:end;margin-top:13px}
+.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.key{grid-template-columns:1fr 1.6fr 1fr}
+.coordinate{grid-template-columns:1fr 2fr auto}
+.measure{grid-template-columns:1.5fr 1.25fr 1fr 1fr 1fr auto;padding:12px 0;border-top:1px solid var(--line)}
+.measure .extra{grid-column:1/-1}
+.rules{margin:0;padding:8px 12px 12px;border-radius:8px;min-width:0;border:1px solid var(--line)}
+.rules legend{font-size:13px;color:var(--muted);padding:0 5px}
+.rules .actions{margin-top:2px}
+.rules label{display:flex;align-items:center;padding:9px;background:white;border:1px solid var(--line);border-radius:7px}
+.rules label:has(:checked){border-color:#76b5a3;color:#124e41;background:var(--mist)}
+.rules label code{font-weight:600;font-size:14px}
+.measure.first{border-top:0;padding-top:0}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px}
+.actions button{font-size:13px;color:var(--accent);border-color:var(--line)}
+.delete{color:#89360f;background:#fff8f4;border-color:#f3ded4;font-size:18px;width:38px;line-height:1}
+#sheet{overflow:auto;max-height:350px;border:1px solid var(--line);margin-top:16px;border-radius:8px;overscroll-behavior-inline:contain}
+table{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content}
+th,td{text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:9px 12px;width:150px;max-width:250px}
+th{font-size:13px;position:sticky;top:0;z-index:1;background:#f2f6f5}
+th small{display:block;font-weight:500;margin-bottom:4px}
+tr:last-child td{border-bottom:0}
+tr>*:first-child{position:sticky;left:0;width:70px;max-width:90px;z-index:2;background:#f2f6f5}
+thead th:first-child{z-index:3}
+.compact{table-layout:fixed;width:100%}.compact tr>*:first-child{width:56px}.compact th,.compact td{width:auto;padding-inline:9px}
+.selected{background:#eef9f5}th.selected{color:#065648;background:#daf0e7}
+#confirm{margin-top:15px;padding:14px;background:var(--mist);border-radius:8px;display:flex;align-items:flex-start;gap:2px;font-size:14px;color:var(--ink);font-weight:500}
+#confirm input{flex:0 0 17px;margin-top:2px}
+[hidden]{display:none!important}
+#finish{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+#editor,section{min-width:0}
+#message{margin:8px 0 0;font-weight:500}
+#caption{max-height:120px;overflow:auto}#study{margin-top:16px;border-top:1px solid var(--line);padding-top:6px}#study label{margin-top:7px;overflow-wrap:anywhere}
+footer{margin:16px 0 50px}
+@media(max-width:1050px){.measure{grid-template-columns:repeat(3,minmax(0,1fr))}.panel,.card{padding:16px}.layout{gap:12px}}
+@media(max-width:760px){.layout{display:block}aside{position:static;max-height:none;margin-bottom:14px}.panel.guide{display:none}.key,.pair,.measure{grid-template-columns:repeat(2,minmax(0,1fr))}.key label:nth-child(2){grid-column:span 2;grid-row:2}.measure{background:#f8faf9;padding:12px;border:1px solid var(--line);border-radius:7px}.measure.first{padding:12px;border-top:1px solid var(--line)}.coordinate{grid-template-columns:1fr auto}.coordinate label:first-child{grid-column:span 2}.row{gap:8px}#intro{margin:20px 0}#slots{max-height:220px;overflow:auto}#finish button{width:100%}header>div{height:52px}.card+.card{margin-top:12px}}
+@media(max-width:480px){
+  .measure{grid-template-columns:minmax(0,1fr) auto}
+  .measure>label{grid-column:1/-1}
+  .measure>label:has(select[aria-label="Comparisons"]):has(+.delete){grid-column:1}
+}
+</style>
+</head>
+<body>
+<header><div><strong>Biomount</strong><span>Private · Offline</span></div></header>
+<main>
+<div id="intro"><div class="row"><h1>Review table mappings</h1><span class="badge" id="progress" role="status"></span></div>
+<p id="report"></p></div>
+<noscript>Use preview.json and edit a copy of mapping.json to choose columns without JavaScript.</noscript>
+<div class="layout">
+<aside>
+<section class="panel"><h2>Sources</h2><nav id="slots" aria-label="Source files"></nav>
+<button type="button" id="another">+ Add table or comparison</button>
+<p class="mini" id="same">Add another selection from this file. Both update together.</p>
+</section>
+<section class="panel guide"><h3>How to review</h3>
+<p class="mini">Check the table and comparison first. Match the report’s identifier to one key column. Keep every relevant condition and the original units.</p>
+<p class="mini">Suggestions use headings and exact identifiers. Matching a value in the report never selects a table.</p>
+<p class="mini">Confirming a mapping leaves the scientific claims for separate review.</p></section>
+</aside>
+<div id="editor">
+<section class="card">
+<div class="row"><h2 id="source">Source table</h2><span id="state" class="badge"></span></div>
+<div id="explain"></div>
+<div id="pick"></div>
+<button type="button" id="drop" hidden>Remove extra selection</button>
+<p id="caption"></p>
+<div id="sheet" role="region" aria-label="Original rows" tabindex="0"></div>
+<p id="sample" class="mini"></p>
+<div id="earlier"></div>
+<details><summary>Source details and unreadable tables</summary><div id="details"></div></details>
+</section>
+<section id="edit" class="card">
+<div class="row"><h2>Identity and context</h2><button type="button" id="reset">Restore suggestion</button></div>
+<div id="key"></div><div id="coordinates"></div><div id="context" class="actions"></div>
+<div id="study"></div>
+</section>
+<section id="metrics" class="card">
+<h2>Measurements</h2>
+<p class="mini">Column numbers start at 1. For a new measure, use a lower-case name as written in the report. Use 1 for a dimensionless ratio.</p>
+<div id="fields"></div>
+<div id="more" class="actions"></div>
+<p id="message" class="warn" role="status"></p>
+<label id="confirm"><input type="checkbox" id="sign">I checked this table, comparison, key, units and measurement rules against the report.</label>
+</section>
+<section class="card">
+<div id="finish"><div><h2>Save choices</h2><p class="mini" id="remaining"></p></div><button class="primary" type="button" id="download">Download selected.json</button></div>
+<details><summary>Import from the command line</summary><pre id="command"></pre>
+<p class="mini">Replace PREVIEW_DIR and REVIEW_DIR with local paths. Add --link-symbols to suggest leading gene identifiers. Verify the pin separately before import.</p></details>
+<details><summary>Inspect mapping JSON</summary><pre id="json"></pre></details>
+</section>
+</div>
+</div>
+<footer><small>Preview SHA-256 · <code id="pin"></code></small></footer>
+</main>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+
+
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent);
+const {view,mapping,operators}=data, slots=Object.keys(view.sources).sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+const descriptions={
+  confirm_baseline:"Another table has the same caption and headings. Choose the earlier table explicitly.",
+  check_header:"Check the proposed header row below the worksheet title.",
+  unreadable_keys:"Some identifiers have unsupported markup, formulas or number formats. Inspect the excluded coordinates.",
+  confirm_method:"Check the method in the heading or note before applying it to the whole table.",
+  confirm_direction:"Check direction labels and notes before interpreting signs. You can limit verification to numerical statements.",
+  confirm_comparison:"Several conditions or a named comparison appear in the headings. Check the direction and reference group.",
+  decimal_comma:"The sample contains comma-separated digits. Check the decimal mark.",
+  check_grouping:"Check digit separators in counts. Three-digit groups require explicit confirmation.",
+  check_spacing:"Check whether spaces in Ensembl identifiers are typesetting breaks.",
+  confirm_statistic:"Verify the statistical convention in this heading.",
+  check_row_groups:"A body label spans several rows. Check which group applies before confirming.",
+  competing_tables:"More than one table contains a report identifier and a measurement.",
+  competing_columns:"More than one column could represent the same measurement.",
+  competing_keys:"Several columns contain report identifiers.",
+  no_matching_keys:"No exact report identifier was found under a recognized heading.",
+  confirm_identifier:"Check that this column identifies each requested row within the selected conditions.",
+  generic_key:"The proposed key has a generic heading. Check what it identifies.",
+  repeated_keys:"A requested identifier occurs more than once. Map the distinguishing context or leave the finding unresolved.",
+  choose_key:"Choose a column that identifies each record.",
+  choose_measure:"Declare at least one numeric field.",
+  declare_measure:"Check the proposed custom name, type, unit and allowed comparisons.",
+  declare_unit:"Specify the source unit.",
+  unit_conflict:"The heading and measurement use different units.",
+  no_readable_tables:"No supported table was found. Supply a rectangular CSV or TSV with a header."
+};
+const clone=x=>JSON.parse(JSON.stringify(x));
+const allOps=kind=>operators.filter(o=>kind!=="count"||o!=="between");
+const isBuiltin=k=>Object.prototype.hasOwnProperty.call(data.fields,k);
+function node(tag,parent,text,cls){
+  const el=document.createElement(tag);
+  if(text!==undefined)el.textContent=text;
+  if(cls)el.className=cls;
+  if(parent)parent.append(el);
+  return el;
+}
+function select(parent,title,values,value,change){
+  const label=node("label",parent,title), el=node("select",label);
+  el.setAttribute("aria-label",title);
+  for(const pair of values){
+    const [key,text]=Array.isArray(pair)?pair:[pair,pair];
+    const opt=node("option",el,text);opt.value=key;
+  }
+  el.value=String(value);el.onchange=()=>change(el.value);
+  return el;
+}
+function input(parent,title,value,change,max=48){
+  const label=node("label",parent,title), el=node("input",label);
+  el.value=value;el.maxLength=max;el.autocomplete="off";el.oninput=()=>change(el.value);
+  return el;
+}
+function button(parent,title,action,cls){
+  const el=node("button",parent,title,cls);
+  el.type="button";el.onclick=action;return el;
+}
+function unpack(spec){
+  if(!spec)return null;
+  const draft=clone(spec);
+  draft.fields=Object.entries(draft.fields).map(([name,details])=>({name,...details}));
+  draft.scope=Object.entries(draft.scope).map(([name,column])=>({name,column}));
+  return draft;
+}
+function pack(draft){
+  if(!draft)return null;
+  return {...draft,fields:Object.fromEntries(draft.fields.map(({name,...d})=>[name,d])),
+    scope:Object.fromEntries(draft.scope.map(({name,column})=>[name,column]))};
+}
+const states=Object.fromEntries(slots.map(slot=>{
+  const src=view.sources[slot],options=src.tables.flatMap(t=>t.choices);
+  const chosen=options.findIndex(c=>JSON.stringify(c.mapping)===JSON.stringify(src.selection));
+  return [slot,{src,options,chosen,original:chosen,draft:unpack(src.selection),edited:false}];
+}));
+let current=slots[0];
+const state=()=>states[current];
+const tableOf=s=>s.src.tables.find(t=>s.draft&&t.table===s.draft.table);
+const earlierTable=(t,d)=>d.baseline_table?t.baseline_choices?.find(v=>v.table===d.baseline_table):t.earlier;
+const checkSign=(t,d)=>t.direction_warning||earlierTable(t,d)?.direction_warning;
+function earlierKeys(t,d){
+  const index=d.key.column;
+  if(d.baseline_table){
+    const source=t.baseline_choices.find(v=>v.table===d.baseline_table);
+    return source?.invalid_keys[index]||[];
+  }
+  const col=t.columns[index-1];
+  return [col.earlier_invalid_keys,col.earlier_invalid_rows];
+}
+function issue(s){
+  const d=s.draft;
+  if(!d)return "This file needs a readable rectangular table.";
+  if(!d.fields.length)return "Add a measurement before continuing.";
+  const code=v=>JSON.stringify({...pack(v),confirmed:true});
+  if(s.parent&&slots.some(k=>states[k]!==s&&(k===s.parent||states[k].parent===s.parent)&&code(states[k].draft)===code(d)))
+    return "Choose a different table, comparison, row or mapping for this selection.";
+  const cols=tableOf(s).columns, used=new Set(), names=new Set(), groups=new Set();
+  if(d.key.labels){
+    const labels=Object.values(d.key.labels);
+    if(!labels.length||labels.some(v=>v.length>256||!/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(v))||new Set(labels).size!==labels.length)
+      return "Provide a distinct identifier for each selected column. Leave unused columns blank.";
+    if(!d.fields[0].label.trim()||!Number.isSafeInteger(d.fields[0].row)||d.fields[0].row<1||d.fields[0].row>1000001)
+      return "Enter the exact label from the first cell and its source row number.";
+  }else{
+    if(!d.key.column)return "Choose a key column.";
+    if((cols[d.key.column-1].invalid_keys||earlierKeys(tableOf(s),d)[0])&&!d.skip_invalid_keys)return "Fix the source or confirm the exclusion of unreadable keys.";
+    if([d.key,...d.fields].some(c=>tableOf(s).merged.includes(c.column)))
+      return "Merged labels cannot be used for keys or measures.";
+    used.add(d.key.column);
+    for(const c of cols){
+      if(data.scope.includes(c.role)&&!d.scope.some(v=>(v.name===c.role||(c.role==="group"&&v.name==="contrast"))&&v.column===c.column))
+        return "Keep each recognized condition in its original column.";
+    }
+    for(const item of [...d.scope,...d.fields]){
+      if(used.has(item.column))return "Choose a different physical column for each role.";
+      used.add(item.column);
+      if(names.has(item.name))return "Use each role and measurement name once.";
+      names.add(item.name);
+    }
+  }
+  if(checkSign(tableOf(s),d)&&d.fields.some(f=>f.name==="log2FoldChange")&&!d.direction)return "Check the direction labels and notes in each selected table. Choose a sign convention.";
+  for(const f of d.fields){
+    if(!isBuiltin(f.name)&&!/^[a-z][a-z0-9_]{0,47}$/.test(f.name))return "Use a lower-case field name starting with a letter.";
+    if(!/^[a-zA-Z0-9µμ][a-zA-Z0-9µμ._/+^-]{0,39}$/.test(f.unit))return "Declare a short unit for every field.";
+    if(!isBuiltin(f.name)&&data.reserved.includes(f.name))return "Choose a custom name that is not a reserved term.";
+    if(!f.operators.length)return "Allow at least one comparison.";
+    if(f.grouping&&f.grouping===d.decimal)return "Use a separate mark for thousands and decimals.";
+    if(!d.key.labels){
+      const c=cols[f.column-1];
+      if(!c)return "Choose a valid measurement column.";
+      if(c.block.length)groups.add(JSON.stringify(c.block));
+      if(c.unit&&c.unit!==f.unit&&isBuiltin(c.role))return "Keep units consistent with the original heading.";
+      if(isBuiltin(c.role)&&c.role!==f.name)return "This column has a different recognized measurement.";
+    }
+  }
+  if(d.required_condition){
+    if(d.context?.condition||d.scope.some(item=>item.name==="condition"))return "Use either a required report label or a table-wide condition.";
+    if(d.fields.some(f=>JSON.stringify(cols[f.column-1].block)!==JSON.stringify(s.options[s.chosen].block)))return "Use only measurements from this heading with a required label.";
+    if(s.options[s.chosen].context_options.contrast&&!d.context?.contrast)return "Confirm the order of the comparison.";
+  }
+  return groups.size>1?"Use one comparison block per source.":"";
+}
+const automatic=s=>!s.parent&&!s.edited&&s.src.status==="ready";
+const ready=s=>!issue(s)&&(automatic(s)||s.draft.confirmed);
+function refresh(){
+  const s=state(),problem=issue(s);
+  $("message").textContent=problem;
+  $("explain").hidden=ready(s)||!$("explain").textContent;
+  $("sign").checked=!!s.draft?.confirmed;
+  $("sign").disabled=!!problem;
+  $("confirm").hidden=automatic(s);
+  const remaining=slots.filter(k=>!ready(states[k]));
+  $("progress").textContent=(slots.length-remaining.length)+" of "+slots.length+" ready";
+  $("download").disabled=remaining.length!==0;
+  $("remaining").textContent=remaining.length?"Check "+remaining.join(", ")+" before saving.":"The file contains your mapping choices and preview pin.";
+  $("state").className="badge"+(ready(s)?"":" warn");
+  $("state").textContent=ready(s)?(automatic(s)?"Unambiguous":"Confirmed"):"Needs review";
+  const choices={},additional=[];
+  for(const slot of slots){
+    const v=states[slot],status=$("status-"+slot);
+    status.textContent=ready(v)?(automatic(v)?"Ready":"Confirmed"):"Needs review";
+    status.className=ready(v)?"good":"warn";
+    if(v.parent)additional.push({source:v.parent,mapping:pack(v.draft)});
+    else choices[slot]=pack(v.draft);
+    $("label-"+slot).textContent=slot+" · "+(v.parent?"Also from "+v.parent:v.src.current.name)+(v.draft?" · "+v.draft.table:"");
+  }
+  mapping.sources=choices;
+  if(additional.length)mapping.additional=additional;else delete mapping.additional;
+  $("json").textContent=JSON.stringify(mapping,null,2);
+  const selected=new Set();
+  if(s.draft){
+    const d=s.draft;
+    if(d.key.labels)Object.keys(d.key.labels).forEach(n=>selected.add(+n));
+    else [d.key,...d.fields,...d.scope].forEach(item=>selected.add(item.column));
+  }
+  for(const cell of $("sheet").querySelectorAll("[data-col]"))cell.classList.toggle("selected",selected.has(+cell.dataset.col));
+}
+function edit(redraw=true){
+  const s=state();s.edited=true;s.draft.confirmed=false;
+  if(redraw)controls();
+  refresh();
+}
+function lookup(s){
+  return tableOf(s).columns.map(c=>[c.column,(c.letter?c.letter+" · ":"")+c.column+" · "+(c.header.join(" / ")||"(blank)")]);
+}
+function remove(parent,items,i,label){
+  const del=button(parent,"×",()=>{items.splice(i,1);edit()},"delete");
+  del.setAttribute("aria-label","Remove "+label);
+}
+function unused(d,cols){
+  const used=[d.key,...d.scope,...d.fields].map(it=>it.column);
+  return cols.findIndex(c=>!used.includes(c.column))+1;
+}
+// Remember which control was open across redraws, without saving UI state as part of a mapping.
+const customComparisons=new WeakSet();
+function rules(parent,f){
+  const all=allOps(f.type);
+  const options=[["all","All valid"],...all.map(o=>[o,o]),["subset","Choose a set…"]];
+  const single=f.operators.length===1, full=f.operators.length===all.length;
+  if(!single&&!full)customComparisons.add(f);
+  select(parent,"Comparisons",options,customComparisons.has(f)?"subset":full?"all":f.operators[0],op=>{
+    if(op==="subset"){customComparisons.add(f);f.operators=[]}
+    else{customComparisons.delete(f);f.operators=op==="all"?all:[op]}
+    const index=state().draft.fields.indexOf(f);
+    edit();
+    const line=$("fields").querySelectorAll(".measure")[index];
+    line.querySelector(op==="subset"?".rules input":"select[aria-label='Comparisons']").focus();
+  });
+}
+function comparisons(parent,f){
+  if(!customComparisons.has(f))return;
+  const box=node("fieldset",parent,undefined,"extra rules");
+  node("legend",box,"Allowed comparisons · select at least one");
+  const choices=node("div",box,undefined,"actions");
+  for(const op of allOps(f.type)){
+    const label=node("label",choices),cb=node("input",label);
+    cb.type="checkbox";cb.checked=f.operators.includes(op);
+    node("code",label,op);
+    cb.onchange=()=>{
+      if(cb.checked)f.operators.push(op);
+      else f.operators=f.operators.filter(o=>o!==op);
+      edit(false);
+    };
+  }
+  if(f.type!=="count")node("p",box,"Include between for ranges, reported precision or tolerance.","mini");
+}
+function measure(parent,d,f,i,cols){
+  const line=node("div",parent,undefined,"measure"+(i?"":" first"));
+  const wide=!!d.key.labels;
+  if(!wide)select(line,"Column",cols,f.column,v=>{f.column=+v;edit()});
+  const builtin=isBuiltin(f.name);
+  select(line,"Measure",[...Object.keys(data.fields),["","Custom…"]],builtin?f.name:"",name=>{
+    customComparisons.delete(f);f.name=name;[f.type,f.unit]=name?data.fields[name]:["count",""];
+    f.operators=f.type==="count"?["=="]:allOps(f.type);edit();
+  });
+  const kind=select(line,"Type",["number","count","probability"],f.type,v=>{
+    customComparisons.delete(f);f.type=v;if(v==="probability")f.unit="1";f.operators=["=="];edit();
+  });
+  kind.disabled=builtin;
+  const unit=input(line,"Unit",f.unit,v=>{f.unit=v;edit(false)},40);
+  unit.disabled=f.type==="probability"||(builtin&&!!data.fields[f.name][1]);
+  rules(line,f);
+  if(f.type!=="count")delete f.grouping;
+  if(!wide)remove(line,d.fields,i,"measure "+(i+1));
+  comparisons(line,f);
+  if(!builtin){
+    const custom=node("div",line,undefined,"extra");
+    input(custom,"Name in the report",f.name,v=>{f.name=v;edit(false)});
+  }
+  if(f.type==="count"){
+    const format=node("div",line,undefined,"extra");
+    select(format,"Digit grouping",[["","None"],[",","Commas · 12,345"],["space","Spaces · 12 345"]],f.grouping||"",v=>{
+      if(v)f.grouping=v;else delete f.grouping;edit();
+    });
+  }
+}
+
+
+function controls(){
+  const s=state(),d=s.draft,t=tableOf(s),cols=lookup(s),wide=!!d.key.labels;
+  for(const id of ["key","coordinates","context","fields","more","study"])$(id).replaceChildren();
+  const prior=$("earlier");prior.replaceChildren();
+  if(t.baseline_choices){
+    const options=[["","Same table ID · "+t.table],...t.baseline_choices.map(v=>[v.table,v.table+" · "+v.rows+" rows"])];
+    select(prior,"Earlier table",options,d.baseline_table||"",v=>{
+      if(v)d.baseline_table=v;else delete d.baseline_table;
+      delete d.skip_invalid_keys;edit();
+    });
+    const earlier=t.baseline_choices.find(v=>v.table===d.baseline_table);
+    if(earlier)node("pre",prior,earlier.samples.map(v=>"Earlier row "+v.row+" · "+v.cells.join(" | ")).join("\n"));
+    node("p",prior,"Check the order in the article. The same caption and columns can appear in different tables.","mini");
+  }
+  const line=node("div",$("key"),undefined,"key");
+  const layouts=[["rows","Keys in rows"],["columns","Keys in columns"]];
+  select(line,"Layout",layouts,wide?"columns":"rows",v=>{
+    if(v==="rows")s.draft=unpack(s.options[s.chosen].mapping);
+    else{
+      d.key={role:"id",labels:{}};d.scope=[];delete d.where;delete d.context;delete d.required_condition;delete d.skip_invalid_keys;
+      d.fields=[{name:"",type:"count",unit:"",operators:["=="],row:t.samples[0]?.row||1,label:t.samples[0]?.cells[0]||""}];
+    }
+    edit();
+  });
+  if(!wide)select(line,"Key column",cols,d.key.column,v=>{d.key.column=+v;delete d.skip_invalid_keys;edit()});
+  select(line,"Report key",["gene","gene_id","id"],d.key.role,v=>{d.key.role=v;delete d.key.normalize;edit()});
+  const formats=node("div",$("key"),undefined,"pair");
+  select(formats,"Decimal mark",[[ ".", "Point  (1.25)" ],[",","Comma  (1,25)"]],d.decimal||".",v=>{
+    if(v===",")d.decimal=v;else delete d.decimal;edit();
+  });
+  if(!wide&&d.key.role==="gene_id"){
+    select(formats,"Identifier spacing",[["","Exact after trimming"],["ensembl_spacing","Join split Ensembl IDs"]],d.key.normalize||"",v=>{
+      if(v)d.key.normalize=v;else delete d.key.normalize;edit();
+    });
+  }
+  if(wide){
+    const f=d.fields[0],wrap=$("coordinates");
+    node("p",wrap,"Use one named row per source. Assign a report identifier to each needed column. The first column supplies the row label.","mini");
+    const r=node("div",wrap,undefined,"pair");
+    input(r,"Row number",f.row,v=>{f.row=Number(v);edit(false)},7);
+    input(r,"Exact first cell",f.label,v=>{f.label=v;edit(false)},256);
+    const names=node("div",wrap,undefined,"pair");
+    for(const [n,heading] of cols.slice(1)){
+      input(names,heading,d.key.labels[n]||"",v=>{if(v)d.key.labels[n]=v;else delete d.key.labels[n];edit(false)},256);
+    }
+  }else{
+    const key=t.columns[d.key.column-1];
+    const [previous,locations]=earlierKeys(t,d);
+    if(key.invalid_keys||previous){
+      const warning=node("div",$("coordinates"));
+      for(const [label,count,rows] of [["Current",key.invalid_keys,key.invalid_key_rows],["Earlier",previous,locations]]){
+        if(!count)continue;
+        const locs=key.letter?rows.map(r=>key.letter+r):rows;
+        node("p",warning,label+" · "+count+" unreadable or missing keys · column "+(key.letter||key.column)+" · first "+locs.length+" locations "+locs.join(", "),"warn");
+      }
+      const label=node("label",warning);
+      const skip=node("input",label);
+      skip.type="checkbox";skip.checked=!!d.skip_invalid_keys;
+      label.append(document.createTextNode("Exclude rows with unreadable or missing identifiers. The original cells stay in the evidence file."));
+      skip.onchange=()=>{if(skip.checked)d.skip_invalid_keys=true;else delete d.skip_invalid_keys;edit()};
+    }
+    d.scope.forEach((item,i)=>{
+      const c=node("div",$("coordinates"),undefined,"coordinate");
+      function clear(){
+        if(d.where){
+          delete d.where[item.name];
+          if(!Object.keys(d.where).length)delete d.where;
+        }
+      }
+      select(c,"Context",data.scope,item.name,v=>{clear();item.name=v;edit()});
+      select(c,"Source column",cols,item.column,v=>{clear();item.column=+v;edit()});
+      const del=button(c,"×",()=>{clear();d.scope.splice(i,1);edit()},"delete");
+      del.setAttribute("aria-label","Remove context "+(i+1));
+      const values=t.columns[item.column-1].examples;
+      if(item.name!=="unit"&&values?.length){
+        const r=node("div",$("coordinates"),undefined,"actions");
+        select(r,"Report-wide selection for "+item.name,[["","Use only context stated in the report"],...values],
+          d.where?.[item.name]||"",v=>{
+            clear();
+            if(v)d.where={...d.where,[item.name]:v};
+            edit();
+          });
+      }
+    });
+    const column=unused(d,t.columns),next=data.scope.find(k=>!d.scope.some(item=>item.name===k));
+    const study=$("study"),options=s.options[s.chosen].context_options;
+    const labels={contrast:"Group → reference",method:"Analysis method",condition:"Condition",timepoint:"Time point"};
+    node("p",study,"Table-wide context","mini");
+    const candidates=s.options[s.chosen].condition_labels;
+    if(candidates){
+      select(study,"Required report condition",[["","No additional label"],...candidates],d.required_condition||"",v=>{
+        if(v)d.required_condition=v;else delete d.required_condition;
+        edit();
+      });
+      node("p",study,"Check this shorthand against the full heading. When required, an absent or different label stays unverified.","mini");
+    }
+    for(const [name,label] of Object.entries(labels)){
+      const value=options[name],shown=d.scope.some(v=>v.name===name);
+      if(!value||shown||name==="contrast"&&d.scope.some(v=>["group","reference","condition"].includes(v.name))){
+        const fromRows=shown||name==="contrast"&&["group","reference"].every(k=>d.scope.some(v=>v.name===k));
+        node("p",study,label+" · "+(fromRows?"See source columns":"Not resolved from this heading"),"mini");
+        continue;
+      }
+      const line=node("label",study);
+      const cb=node("input",line);
+      cb.type="checkbox";cb.checked=d.context?.[name]===value;
+      line.append(document.createTextNode("Use "+label.toLowerCase()+" · "+value));
+      cb.onchange=()=>{
+        if(cb.checked)d.context={...d.context,[name]:value};
+        else {delete d.context[name];if(!Object.keys(d.context).length)delete d.context;}
+        edit();
+      };
+    }
+    button($("context"),"+ Add context",()=>{d.scope.push({name:next,column});edit()}).disabled=!next||!column;
+    button($("more"),"+ Add measure",()=>{
+      const c=t.columns[column-1],name=isBuiltin(c.role)?c.role:"";
+      const [type,unit]=name?data.fields[name]:["number",c.unit||""];
+      d.fields.push({name,column,type,unit,operators:["=="]});edit();
+    }).disabled=!column||d.fields.length>=32;
+  }
+  if(d.fields.some(f=>f.name==="log2FoldChange")){
+    const sign=node("div",$("study"),undefined,"pair");
+    select(sign,"Sign convention for direction words",[["",checkSign(t,d)?"Choose after reading the note":"Standard · positive is up"],
+        ["positive_is_up","Confirm positive is up"],["negative_is_up","Confirm negative is up"],["numeric_only","Numeric comparisons only"]],
+        d.direction||"",v=>{if(v)d.direction=v;else delete d.direction;edit()});
+    node("p",sign,"Explicit numeric comparisons always use the original sign.","mini");
+    for(const [label,source] of [["Current",t],["Earlier",earlierTable(t,d)]]){
+      const c=source?.direction_counts;
+      if(c)node("p",$("study"),label+" · Printed direction and sign · "+(c.positive_is_up||0)+" consistent with positive as up · "+(c.negative_is_up||0)+" consistent with negative as up · "+(c.unresolved||0)+" unresolved.",
+          source.direction_warning?"warn":"mini");
+      else if(source?.direction_warning)node("p",$("study"),label+" · Check the sign convention against the table and its notes.","warn");
+    }
+  }else delete d.direction;
+  d.fields.forEach((f,i)=>measure($("fields"),d,f,i,cols));
+}
+function sample(t){
+  const container=$("sheet");container.replaceChildren();container.hidden=!t;
+  $("sample").textContent="";$("caption").textContent=t?.caption||"";
+  if(!t)return;
+  const grid=node("table",container),head=node("tr",node("thead",grid));
+  node("th",head,"Row");
+  if(t.columns.length===2)grid.className="compact";
+  for(const col of t.columns){
+    const cell=node("th",head);cell.dataset.col=col.column;
+    node("small",cell,(col.letter?col.letter+" · ":"")+"#"+col.column+(col.matched_keys!==undefined?" · "+col.matched_keys+" matched":""));
+    node("span",cell,col.header.join(" / ")||"(blank)");
+    if(col.repeated_keys)node("small",cell,col.repeated_keys+" repeated","warn");
+    if(col.unreadable)node("small",cell,col.unreadable+" unreadable","warn");
+  }
+  const body=node("tbody",grid);
+  for(const sample of [...t.samples,...(t.matches||[])]){
+    const row=node("tr",body),num=node("td",row,sample.row);
+    if(sample.section)node("small",num,sample.section);
+    if(sample.key_columns)node("small",num,"ID in #"+sample.key_columns.join(", #"),"good");
+    sample.cells.forEach((val,i)=>{const cell=node("td",row,sample.unreadable.includes(i+1)?"[unreadable]":val);cell.dataset.col=i+1});
+  }
+  const hits=t.matches?.length?" and "+t.matches.length+" later rows with matching identifiers":"";
+  $("sample").textContent="First "+t.samples.length+" of "+t.rows+" rows"+hits+" · "+t.columns.length+" columns · "+
+    (state().src.current.format==="xml"?"Rows count tbody tr, including section labels.":t.header_rows?"Worksheet header rows "+t.header_rows.join(", ")+". Formula cells and unsupported formats stay unverified.":"Row numbers show the last physical line of a record.")+
+    " Cells show up to 200 characters.";
+}
+function paint(){
+  const s=state();
+  for(const slot of slots)$("slot-"+slot).setAttribute("aria-current",String(slot===current));
+  $("source").textContent=current+" · "+s.src.current.name;
+  $("another").disabled=slots.length>=16||!s.draft;
+  $("drop").hidden=!s.parent;
+  $("same").textContent=s.parent?"Refresh this selection with "+s.parent+".":"Add another selection from this file. Both update together.";
+  const reasons=s.chosen===s.original&&!s.parent?s.src.reasons:(s.options[s.chosen]?.reasons||s.src.reasons);
+  $("explain").textContent=reasons.map(r=>descriptions[r]||r.replaceAll("_"," ")).join(" ");
+  $("explain").hidden=!reasons.length;
+  const t=tableOf(s);
+  if(t?.direction_warning){
+    $("explain").hidden=false;
+    if(t.notes)node("p",$("explain"),t.notes);
+  }
+  const pick=$("pick");
+  pick.replaceChildren();
+  if(s.options.length){
+    const choices=s.options.map((c,i)=>[i,[c.mapping.table,...c.block,c.matched_keys+" matching keys"].join(" · ")]);
+    const choose=select(pick,"Table and comparison",choices,s.chosen,v=>{
+      s.chosen=+v;s.draft=unpack(s.options[s.chosen].mapping);s.edited=true;paint();
+    });
+    choose.id="choice";
+  }
+  const detail=$("details");detail.replaceChildren();
+  node("p",detail,s.src.current.name+" · SHA-256 "+s.src.current.sha256,"mini");
+  if(s.src.baseline)node("p",detail,"Earlier file · "+s.src.baseline.name+" · SHA-256 "+s.src.baseline.sha256,"mini");
+  if(s.src.tables[0]?.article)node("p",detail,s.src.tables[0].article,"mini");
+  if(tableOf(s)?.notes)node("p",detail,tableOf(s).notes,"mini");
+  if(t?.earlier)node("p",detail,"Same table structure · "+t.earlier.rows+" earlier rows · "+t.rows+" current rows","mini");
+  for(const t of s.src.tables.filter(t=>t.issue)){
+    node("p",detail,t.table+" · "+t.issue.replaceAll("_"," "),"warn");
+    if(t.earlier?.headers){
+      node("p",detail,"Earlier · "+t.earlier.caption+" · "+t.earlier.headers.map(h=>h.join(" / ")).join(" | "),"mini");
+      node("p",detail,"Current · "+t.caption+" · "+t.columns.map(c=>c.header.join(" / ")).join(" | "),"mini");
+    }
+  }
+  $("earlier").replaceChildren();
+  sample(tableOf(s));
+  $("edit").hidden=$("metrics").hidden=!s.draft;
+  if(s.draft)controls();
+  refresh();
+}
+$("reset").onclick=()=>{
+  const s=state();s.edited=false;s.chosen=s.original;s.draft=unpack(s.options[s.chosen].mapping);paint();
+};
+$("sign").onchange=()=>{state().draft.confirmed=$("sign").checked;refresh()};
+$("download").onclick=()=>{
+  if(!slots.every(k=>ready(states[k])))return;
+  const file=new Blob([JSON.stringify(mapping,null,2)+"\n"],{type:"application/json"});
+  const url=URL.createObjectURL(file),link=node("a",document.body);
+  link.href=url;link.download="selected.json";link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+function navigation(){
+  $("slots").replaceChildren();
+  for(const slot of slots){
+    const el=button($("slots"),"",()=>{current=slot;paint()});
+    el.id="slot-"+slot;node("span",el).id="label-"+slot;node("small",el).id="status-"+slot;
+  }
+}
+$("another").onclick=()=>{
+  const s=state(),parent=s.parent||current;
+  if(!s.draft||slots.length>=16)return;
+  const used=new Set(slots.filter(k=>k===parent||states[k].parent===parent).map(k=>states[k].chosen));
+  const available=s.options.map((option,i)=>({i,hits:option.matched_keys})).filter(c=>!used.has(c.i));
+  available.sort((a,b)=>b.hits-a.hits);
+  const chosen=available[0]?.i??s.chosen;
+  current="s"+(slots.length+1);
+  states[current]={src:s.src,options:s.options,parent,chosen,original:chosen,edited:true,draft:unpack(s.options[chosen].mapping)};
+  slots.push(current);navigation();paint();$("choice").focus();
+};
+$("drop").onclick=()=>{
+  const s=state();
+  if(!s.parent)return;
+  for(let i=slots.indexOf(current);i<slots.length-1;i++)states[slots[i]]=states[slots[i+1]];
+  delete states[slots.pop()];current=s.parent;navigation();paint();
+};
+navigation();
+$("pin").textContent=mapping.preview_sha256;
+$("report").textContent=view.report.name+" · "+view.requested_keys+" candidate identifiers · Original evidence stays local.";
+$("command").textContent="bm review --import PREVIEW_DIR --expect "+mapping.preview_sha256+" --mapping selected.json --out REVIEW_DIR";
+paint();
+</script>
+</body>
+</html>

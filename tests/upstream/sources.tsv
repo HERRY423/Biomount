@@ -32,3 +32,7 @@ SRP254919.spoofed_lengths.tsv	d797a6ede76078b91033636e5c4947fc60f31b28ad0d29e808
 SRP254919.contrasts.csv	e80bf0e4cc5f29c8708bc77404bc2fc4e24f9941513d3767bf4321ccb2a7c628	https://raw.githubusercontent.com/nf-core/test-datasets/66fed0f04399d8c14ce56b8b8fe933f423b269fe/data/genomics/mus_musculus/rnaseq_expression/SRP254919.contrasts.csv	test-datasets-LICENSE
 1000G-phase3-sites.bgzf	d3b4a16f16400a6305daa6c69a8ff86a2d09b08c4de9ff77cb9850f4fef6e00e	https://1000genomes.s3.amazonaws.com/release/20130502/ALL.wgs.phase3_shapeit2_mvncall_integrated_v5b.20130502.sites.vcf.gz#bytes=0-42755	1000G-phase3-NOTICE
 clinvar_20261215_grch38_window.vcf	e9e7a752ad48a75bf57707fca8eeb69a342050ccba9ecb0ea560f6f09658bad9	https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar_20261215.vcf.gz	NCBI-TERMS
+PMC9331514.xml	319ed1bee272f8b741b5e9ad46725b8500ee7bbeb942b5a9ffd3fa2e1bfae1d5	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=9331514&retmode=xml	PMC-JATS-LICENSE.md
+PMC5514036.xml	b8bc97a5856dca83a7674740ca31486bce2a292560e0abbfd218c5a4ac876649	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=5514036&retmode=xml	PMC-JATS-LICENSE.md
+PMC9187703.xml	a5bd1e2082aae6ad32a56e89d42dbc16c68054f5d4668d92bd19c683d7d88ad8	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=9187703&retmode=xml	PMC-JATS-LICENSE.md
+PMC11936997.xml	f7163a7fe9893d7bff4b5738b823990461fb3e748380c25aa6ab13a69334b862	https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=11936997&retmode=xml	PMC-JATS-LICENSE.md

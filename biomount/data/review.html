@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@script_hash@@'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>@@name@@ · Biomount review</title>
+<style>
+:root{--ink:#173937;--teal:#00665a;--line:#d7dfdb;--dim:#526863;--rust:#993b23;--paper:#f5f7f4}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.5 system-ui,sans-serif}
+main,header>div{max-width:1140px;padding:0 28px;margin:auto}header{color:#effbf6;background:#123f3c}
+header>div,.meta,.bottom,.tools,.values,.decision,nav,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div{height:62px;justify-content:space-between}header b{letter-spacing:-.5px;font-size:20px}
+header b:before{content:"";display:inline-block;width:15px;height:15px;transform:rotate(45deg);margin:0 12px 0 3px;border:3px solid #a9e7cd;border-radius:2px 9px}
+header span,.meta,small,.event,.kicker,.badge{letter-spacing:.07em;font-size:12px;font-weight:650;text-transform:uppercase}
+.intro{display:flex;gap:20px;align-items:end;justify-content:space-between;flex-wrap:wrap;margin:36px 0 22px}
+h1{font:normal clamp(30px,5vw,48px)/1.15 Georgia,serif;overflow-wrap:anywhere;letter-spacing:-.025em;margin:5px 0}
+.kicker,a,summary{color:var(--teal)}.muted,small,.meta,.hint{color:var(--dim)}
+.hint{margin:12px 0;font-size:14px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;overflow:hidden;
+background:var(--line);border:1px solid var(--line);border-radius:12px}
+.metrics div{display:grid;align-content:start;gap:4px;padding:18px 22px;background:white}
+.metrics b{font-weight:550;font-size:30px;line-height:1.25;letter-spacing:-.04em}
+.metrics .focus{background:#e1f2ea}.metrics span{color:var(--dim);font-size:13px}
+button,select,input{font:inherit;border:1px solid #b5c6c0;border-radius:7px;background:white;color:var(--ink);padding:8px 11px}
+button,select,summary{cursor:pointer}button:hover,summary:hover{color:#003d35;background:#e1f2ea}
+#export,button[aria-pressed=true]{color:white;background:var(--teal);border-color:var(--teal)}
+#export{padding:11px 16px;font-weight:600}#export:disabled{background:var(--dim);border-color:var(--dim)}
+:focus-visible{outline:3px solid #d67821;outline-offset:3px}.tools{justify-content:space-between;margin:26px 0 8px}
+nav{gap:4px}nav button{border-color:transparent;background:transparent;font-size:14px;padding:7px 8px}
+input{min-width:0;max-width:100%}#filter{width:196px}.meta a{font:600 13px ui-monospace,monospace}
+article{background:white;border:1px solid var(--line);border-radius:12px;margin:12px 0;display:grid;
+grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);padding:20px 22px;gap:18px 32px;overflow-wrap:anywhere}
+article:target,.lead:target{outline:2px solid var(--teal)}article[data-tags~=changed] .event{color:var(--rust)}
+.badge,.source{font-size:11px;border-radius:5px;padding:3px 7px;letter-spacing:.045em;color:var(--dim);background:#eff1f2}
+.proposed{color:#835221;background:#fdf1d9}.accepted{color:var(--teal);background:#e1f2ea}.unlinked{color:#833b27;background:#ffebe5}
+blockquote{margin:14px 0 10px;font:21px/1.4 Georgia,serif;white-space:pre-wrap}
+.rule,code,pre{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:#395c58}
+.values{gap:10px;align-items:stretch;margin-top:10px;flex-wrap:nowrap}.arrow{align-self:center;color:var(--dim)}
+.observation{flex:1;min-width:0;border-left:3px solid #a2b1ac;background:#f1f4f3;border-radius:4px;padding:9px 12px}
+.observation strong,.observation span{display:block}.observation strong{font-weight:600;padding:2px 0}
+.observation span{font-size:13px}.supported{border-color:#23816b;color:#13584c;background:#ecf7f2}
+.falsified{border-color:#ba5438;color:#8a301d;background:#fff1eb}.conflicted{border-color:#9162aa;color:#63417d;background:#f7f0fa}
+.bottom{grid-column:1/-1;justify-content:space-between;align-items:start;border-top:1px solid #e6ebe8;padding-top:13px;font-size:14px}
+.bottom details[open]{width:100%}summary{padding:5px 0;font-weight:600}h4{margin-bottom:5px}
+pre{white-space:pre-wrap;padding:12px;background:var(--paper);border-radius:6px}
+select{margin-left:5px;padding:6px 10px}.catalog,footer{margin:12px 0;padding:10px 18px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.lead{padding-top:10px;border-top:1px solid var(--line)}.lead p{margin-top:4px}footer{margin:22px 0 42px}
+[hidden]{display:none!important}#message{font-weight:600;color:var(--teal)}
+#selected:disabled{border-color:transparent;background:none;color:var(--dim);cursor:default}
+@media screen and (min-width:900px) and (min-height:600px){
+.intro{position:sticky;top:0;z-index:2;background:var(--paper);margin:24px 0 10px;padding:12px 0}
+.intro>div:first-child{max-width:calc(100% - 388px)}h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+article,.lead,#showing{scroll-margin-top:125px}}
+@media(max-width:780px){main,header>div{padding:0 14px}.metrics{grid-template-columns:1fr 1fr}.metrics div{padding:12px}
+article{display:block;padding:16px}.bottom,.right{margin-top:16px}.tools{margin-top:15px}#filter{width:100%}
+header span{font-size:10px}header b{font-size:17px}.intro{margin-top:22px}.observation{padding:8px}.values{gap:5px}}
+@media print{.tools,.actions,.decision,#message{display:none}article{break-inside:avoid}body{background:white}header{color:black}}
+dialog{border:1px solid var(--line);border-radius:12px;padding:21px;width:min(560px,95vw);max-height:94vh;color:var(--ink)}
+dialog::backdrop{background:rgba(5,42,40,.56)}dialog h2{font:normal 25px Georgia,serif;margin:0}
+dialog label{display:grid;min-width:0;font-weight:600;font-size:14px;margin:7px 0}dialog p{overflow-wrap:anywhere}
+dialog input,dialog select{font-weight:400;width:100%;margin:4px 0 0;min-width:0}
+dialog .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+dialog .actions{justify-content:flex-end}.primary{color:white;background:var(--teal)}#invalid{color:var(--rust)}
+.pending,.note{margin:8px 0;color:var(--teal);font-size:14px}.edit{padding:6px 10px}
+</style>
+</head>
+<body><header><div><b>Biomount</b><span>Private · offline review</span></div></header>
+<main>
+<section class="intro"><div><div class="kicker">Report review &nbsp; / &nbsp; edition @@edition@@</div>
+<h1>@@name@@</h1></div><div class="actions"><button id="selected" type="button" data-filter="selected" aria-live="polite" aria-pressed="false" disabled>No pending edits</button>
+<button id="export" disabled>Save decisions ↓</button></div></section>
+<div class="metrics">
+<div><small>Linked spans</small><b>@@coverage@@</b><span>@@unlinked@@</span></div>
+<div><small>Proposed rules</small><b>@@proposed@@</b><span>@@pending@@</span></div>
+<div><small>Monitored rules</small><b>@@accepted@@</b><span>Confirmed by a reviewer</span></div>
+<div class="focus"><small>Monitored changes</small><b>@@changed@@</b><span>@@alerts@@</span></div>
+</div>
+<p class="hint">Review the exact predicate and both sources before accepting. Each check covers a single field.
+Save decisions locally, then apply them with <code>bm review --update DIR --decisions reviewed.json --out NEXT</code>.
+Keep the report and all exports private.</p>
+<noscript><p>To review without JavaScript, edit a copy of decisions.json and apply it with the same command.</p></noscript>
+<p id="message" role="status"></p>
+@@queue@@
+@@coverage_details@@
+@@advisories@@
+<div class="tools"><nav aria-label="Filter checks">
+<button data-filter="all" aria-pressed="true">All checks</button>
+<button data-filter="changed" aria-pressed="false">State changes</button>
+<button data-filter="value-only" aria-pressed="false">Value only</button>
+<button data-filter="reopened" aria-pressed="false">Reopened</button>
+<button data-filter="attention" aria-pressed="false">Needs review</button>
+<button data-filter="unlinked" aria-pressed="false">Unlinked</button>
+<button data-filter="proposed" aria-pressed="false">Proposed</button>
+<button data-filter="accepted" aria-pressed="false">Monitored</button>
+</nav><input type="search" id="filter" aria-label="Search checks" placeholder="Find text, ID or value…"></div>
+<div id="showing" class="hint" aria-live="polite">@@count@@ · state changes first</div>
+<section id="checks" aria-label="Report checks">@@rows@@</section>
+<footer><details><summary>Sources &amp; verification</summary>
+<p>Assembly · @@assembly@@</p><p>Report · @@name@@<br><code>@@report_sha@@</code></p>@@sources@@
+<p>Review SHA-256<br><code>@@pin@@</code></p><p>Parent<br><code>@@parent@@</code></p>
+<p>Keep an independent copy of the review pin. Verify against that copy with <code>bm review --verify DIR --expect PIN</code>.</p>
+</details><p class="hint">For research review only. A label comparison cannot establish clinical significance or validate a study conclusion.</p></footer>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+<h2 id="editor-title">Link a field and confirm a rule</h2>
+<p id="excerpt" dir="auto"></p>
+<p class="hint">Use a single exact row. The CLI will check that the source, identity and predicate are valid before confirming this change.</p>
+<form id="correction">
+<label>Evidence<select id="source" required>@@source_options@@</select></label>
+<div class="pair"><label>Key<select id="key">@@keys@@</select></label>
+<label>Row identifier<input id="row" required maxlength="256"></label></div>
+<label>Field<input required id="column" maxlength="256" list="fields" placeholder="e.g. ClinicalSignificance or padj"></label>
+<datalist id="fields"><option>ClinicalSignificance</option><option>stars</option><option>submitters</option>
+<option>AF</option><option>padj</option><option>log2FoldChange</option><option>pvalue</option></datalist>
+<div class="pair"><label>Comparison<select id="op">
+<option value="==">exactly equals</option><option value="!=">differs from</option>
+<option value="&lt;">less than</option><option value="&lt;=">at most</option>
+<option value="&gt;">greater than</option><option value="&gt;=">at least</option>
+<option value="in">in a set</option><option value="between">between</option>
+<option value="labels">P/LP · open labels</option><option value="custom">Custom labels</option></select></label>
+<label>Target<input id="target" required maxlength="4096" placeholder="Pathogenic or 0.05"></label></div>
+<p class="hint" id="syntax"></p>
+<label>Reason<input id="why" required maxlength="500" pattern=".*\S.*"></label>
+<p id="invalid" role="alert"></p>
+<div class="actions"><button id="cancel" type="button">Cancel</button><button type="submit" class="primary">Stage confirmation</button></div>
+</form>
+</dialog>
+<script type="application/json" id="template">@@data@@</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const rows = Array.from(document.querySelectorAll("article"));
+document.querySelectorAll(".catalog a").forEach(link => link.addEventListener("click", () => {
+  byId("filter").value = "";
+  document.querySelector("button[data-filter=all]").click();
+}));
+document.querySelectorAll('a[href^="#lead"]').forEach(link => link.addEventListener("click", () => {
+  byId(link.hash.slice(1)).closest("details").open = true;
+}));
+const choices = JSON.parse(byId("template").textContent);
+const tabs = document.querySelectorAll("button[data-filter]");
+let active = "all";
+function filter(){
+  const search = byId("filter").value.trim().toLowerCase();
+  let shown = 0;
+  rows.forEach(row => {
+    const included = active === "selected" ? row.dataset.selected === "yes" : row.dataset.tags.split(" ").includes(active);
+    row.hidden = !included || (search !== "" && !row.textContent.toLowerCase().includes(search));
+    if(!row.hidden) shown++;
+  });
+  byId("showing").textContent = "Showing " + shown + " of " + rows.length + " · state changes first";
+}
+tabs.forEach(tab => tab.addEventListener("click", () => {
+  active = tab.dataset.filter;
+  if(active === "selected") byId("filter").value = "";
+  tabs.forEach(other => other.setAttribute("aria-pressed", String(other === tab)));
+  filter();
+  if(active === "selected") byId("showing").scrollIntoView();
+}));
+byId("filter").addEventListener("input", filter);
+const pending = new Map();
+const editor = byId("editor");
+let editing;
+function syntax(){
+  const op = byId("op").value;
+  byId("target").disabled = op === "labels";
+  byId("syntax").textContent = op === "labels" ?
+    "Pathogenic, Likely pathogenic and the combined label support the rule. Benign labels refute it. Explicit conflicts remain conflicts. Other labels are undetermined." :
+    op === "custom" ? 'Supply three disjoint JSON lists for support, refutation and conflict, e.g. [["yes"],["no"],["mixed"]]. Other labels are undetermined.' :
+    op === "in" ? 'Use a JSON array, e.g. ["Pathogenic", "Likely pathogenic"]. Unlisted labels refute this rule.' :
+    op === "between" ? "Use an inclusive JSON interval, e.g. [0, 1]." :
+    'Use a number or exact text. Quote numeric-looking text, e.g. "123".';
+}
+byId("op").addEventListener("change", syntax);
+byId("checks").addEventListener("click", e => {
+  if(!e.target.matches("button.edit")) return;
+  editing = e.target.closest("article");
+  const d = pending.get(editing.id) || choices.decisions.find(v => v.id === editing.id);
+  const r = d.rule || choices.suggestions[editing.id] || {};
+  byId("excerpt").textContent = editing.querySelector("blockquote").textContent;
+  for(const id of ["source","key","column","row","op"]){
+    const field = byId(id);
+    field.value = r[id] || (field.options ? field.options[0].value : "");
+  }
+  if(r.op === "labels" && (r.column !== "ClinicalSignificance" || JSON.stringify(r.value) !== JSON.stringify(choices.group))){
+    byId("op").value = "custom";
+  }
+  byId("target").value = byId("op").value === "labels" || r.value == null ? "" : JSON.stringify(r.value);
+  byId("why").value = d.reason;
+  byId("invalid").textContent = "";
+  syntax();
+  editor.showModal();
+});
+byId("cancel").addEventListener("click", () => editor.close());
+byId("correction").addEventListener("submit", e => {
+  e.preventDefault();
+  const rule = {};
+  for(const id of ["source","key","column","row","op"]) rule[id] = byId(id).value.trim();
+  const target = byId("target").value.trim();
+  try{
+    if(rule.op === "labels"){
+      if(rule.column !== "ClinicalSignificance") throw new Error("Use P/LP with ClinicalSignificance.");
+      rule.value = choices.group;
+    }else if(rule.op === "custom"){
+      rule.op = "labels";
+      rule.value = JSON.parse(target);
+      if(!Array.isArray(rule.value) || rule.value.length !== 3 || !rule.value.every(Array.isArray)){
+        throw new Error("Supply three label lists.");
+      }
+      const labels = rule.value.flat();
+      if(!labels.length || labels.some(x => typeof x !== "string" || !x.trim()) || new Set(labels).size !== labels.length){
+        throw new Error("Use distinct nonempty labels.");
+      }
+    }else if(rule.op === "in" || rule.op === "between"){
+      rule.value = JSON.parse(target);
+      if(!Array.isArray(rule.value) || !rule.value.length) throw new Error("Supply a nonempty array.");
+    }else if(target.startsWith('"')){
+      rule.value = JSON.parse(target);
+    }else if(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(target)){
+      rule.value = Number(target);
+      if(!Number.isFinite(rule.value) || Math.abs(rule.value) >= 2**53 ||
+          (rule.value === 0 && /[1-9]/.test(target.split(/e/i)[0]))) throw new Error("Number out of range.");
+    }else if(["==","!="].includes(rule.op) && target){
+      rule.value = target;
+    }else throw new Error("Use a finite number for this comparison.");
+  }catch(err){byId("invalid").textContent = err.message; return;}
+  const d = {id:editing.id,choice:"accept",rule,reason:byId("why").value.trim()};
+  pending.set(d.id,d);
+  const select = editing.querySelector("select");
+  if(!select.querySelector("option[value=edit]")) select.add(new Option("Confirm edit","edit"));
+  select.value = "edit";
+  editor.close();
+  selection();
+});
+function selection(){
+  const items = [];
+  let missing = 0;
+  choices.decisions.forEach(d => {
+    const row = byId(d.id), select = row.querySelector("select");
+    if(!select) return;
+    const input = row.querySelector(".reason"), choice = select.value;
+    const edit = row.querySelector(".pending");
+    row.dataset.selected = choice === "skip" ? "no" : "yes";
+    edit.hidden = choice !== "edit";
+    input.hidden = !["defer","reject","acknowledge"].includes(choice);
+    if(choice === "skip") return;
+    if(choice === "edit"){
+      const staged = pending.get(d.id);
+      edit.textContent = "Staged edit · " + JSON.stringify(staged.rule);
+      items.push(staged);
+      return;
+    }
+    const reason = input.hidden ? "" : input.value.trim();
+    if(!input.hidden && !reason) missing++;
+    items.push({id:d.id,choice,reason});
+  });
+  byId("selected").textContent = items.length ? "Show selected (" + items.length + ")" : "No pending edits";
+  byId("selected").disabled = !items.length;
+  if(active === "selected"){
+    if(items.length) filter();
+    else document.querySelector("button[data-filter=all]").click();
+  }
+  byId("message").textContent = missing ? "Give a reason for each review, deferral or rejection before saving." : "";
+  byId("export").disabled = !items.length || !!missing;
+  return items;
+}
+byId("checks").addEventListener("input", selection);
+byId("checks").addEventListener("change", selection);
+byId("export").addEventListener("click", () => {
+  const decisions = selection();
+  if(byId("export").disabled) return;
+  const data = JSON.stringify({review_sha256:choices.review_sha256,decisions},null,2);
+  const url = URL.createObjectURL(new Blob([data],{type:"application/json"}));
+  const a = document.createElement("a");
+  a.href = url; a.download = "reviewed.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  byId("message").textContent = "Apply the downloaded file with bm review --update. This page remains unchanged.";
+});
+</script>
+</body>
+</html>

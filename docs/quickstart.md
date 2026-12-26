@@ -12,6 +12,10 @@ python -m biomount watch --demo --text --html review.html
 
 Open `review.html`. Expect **3 matches and 4 uncovered fields**. Between ClinVar records `VCV000598618.1` and `.10`, the review status rose from one star to two, the submitter count changed from one to three, and the last evaluation date changed. The classification stayed the same. The example covers none of the four fields for `VCV000587514.5`. These are field counts. Review the source before making any clinical judgment.
 
+### Recheck existing prose with 0.5.0
+
+Use the 0.5.0 checkout or a locally built 0.5.0 wheel for [existing report review](report-review.md). Run `python -m biomount review --demo --out draft` and open `draft/review.html` to try it without any study data. After installing this checkout, run `python examples/report-review/walkthrough.py work` to see [how revisions and evidence interact](report-review.md#review-a-revised-manuscript). For a verified report, [export scoped client settings](report-review.md#connect-an-agent) for MCP, Biomni, LangChain or Codex. The older wheel below covers the earlier examples.
+
 ### Using a released wheel
 
 Download the [0.4.1 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.4.1/biomount-0.4.1-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.4.1/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
