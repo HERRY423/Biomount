@@ -1,8 +1,10 @@
 # Find the paragraphs that need another look
 
+Already have prose and local evidence files? [Review the original text](report-review.md) with Biomount 0.5.0. The template workflow below is for deliberately bound public reports.
+
 One ClinVar record gained a review star. Which sentences depend on the old count? The offline example updates five paragraphs and asks for a decision on only two. It also checks a separate, unchanged expression table from nf-core.
 
-The [0.4.1 wheel](quickstart.md#using-a-released-wheel) includes the report commands. Run the example scripts from the checkout.
+The [0.5.0 wheel](quickstart.md#using-a-released-wheel) includes the report commands. Run the example scripts from the checkout.
 
 ## Run the archived example
 

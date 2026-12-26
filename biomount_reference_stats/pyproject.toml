@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biomount-reference-stats"
-version = "0.4.1"
+version = "0.5.0"
 description = "Optional reference RNA and spatial engines for Biomount"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["biomount==0.4.1"]
+dependencies = ["biomount==0.5.0"]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 

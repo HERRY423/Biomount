@@ -12,12 +12,16 @@ python -m biomount watch --demo --text --html review.html
 
 Open `review.html`. Expect **3 matches and 4 uncovered fields**. Between ClinVar records `VCV000598618.1` and `.10`, the review status rose from one star to two, the submitter count changed from one to three, and the last evaluation date changed. The classification stayed the same. The example covers none of the four fields for `VCV000587514.5`. These are field counts. Review the source before making any clinical judgment.
 
+### Recheck existing prose with 0.5.0
+
+Use the [0.5.0 wheel](#using-a-released-wheel) or the matching checkout for [existing report review](report-review.md). Run `python -m biomount review --demo --out draft` and open `draft/review.html` to try it without any study data. From the checkout, run `python examples/report-review/walkthrough.py work` to see [how revisions and evidence interact](report-review.md#review-a-revised-manuscript). For a verified report, [export scoped client settings](report-review.md#connect-an-agent) for MCP, Biomni, LangChain or Codex.
+
 ### Using a released wheel
 
-Download the [0.4.1 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.4.1/biomount-0.4.1-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.4.1/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
+Download the [0.5.0 wheel](https://github.com/HERRY423/Biomount/releases/download/v0.5.0/biomount-0.5.0-py3-none-any.whl) and [SHA256SUMS](https://github.com/HERRY423/Biomount/releases/download/v0.5.0/SHA256SUMS), then [verify the download](distribution.md). In a new virtual environment, install the wheel and export the demo as HTML.
 
 ```sh
-python -m pip install --no-index --no-deps ./biomount-0.4.1-py3-none-any.whl
+python -m pip install --no-index --no-deps ./biomount-0.5.0-py3-none-any.whl
 bm radar --demo
 bm watch --demo --text --out exercise
 bm report build exercise --out exercise.html
@@ -25,7 +29,7 @@ bm report build exercise --out exercise.html
 
 The [evidence radar](radar.md) highlights one retracted reference and two ClinVar changes. Open `exercise.html` locally for the separate watch example. Each run needs a fresh output path. The `exercise` folder contains `README.md`, `SUMMARY.txt`, `findings.tsv` and `audit.json`. This demo checks pinned public records without installing a feed. For local signature verification use the [signed practice file](demo/README.md).
 
-Biomount 0.4.1 shows a summary in a terminal and writes JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
+Biomount 0.5.0 shows a summary in a terminal and writes JSON to pipes and redirected files by default. Pass `--json` to force JSON in a terminal or `--text` to keep the summary in a file.
 
 ## Test two conditions on the same record
 

@@ -5,9 +5,8 @@ title: Biomount
 authors:
   - name: Biomount contributors
 repository-code: "https://github.com/HERRY423/Biomount"
-url: "https://github.com/HERRY423/Biomount/releases/tag/v0.4.1"
-version: "0.4.1"
-date-released: 2026-12-19
+url: "https://github.com/HERRY423/Biomount"
+version: "0.5.0"
 license: Apache-2.0
 keywords:
   - bioinformatics

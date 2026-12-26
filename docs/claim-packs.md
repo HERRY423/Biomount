@@ -1,6 +1,6 @@
 # Review upstream evidence with a Claim Pack
 
-Run a public case from a checkout or install the [0.4.1 wheel](quickstart.md#using-a-released-wheel). The registry, source digests, licenses and five offline examples ship with the package.
+Run a public case from a checkout or install the [0.5.0 wheel](quickstart.md#using-a-released-wheel). The registry, source digests, licenses and five offline examples ship with the package.
 
 ```sh
 python -m biomount pack list

@@ -142,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
 def _main(cmd, argv, selected_project, prefix):
     from . import policy
     if cmd in ("report", "domain", "omics"):
+        if cmd == "report" and argv[:1] == ["review"]:
+            from .report_review import command
+            with policy.mount("offline"):
+                return command(argv[1:])
         if cmd == "report" and argv[:1] == ["compile"]:
             from .living_report import command
             with policy.mount("offline"):

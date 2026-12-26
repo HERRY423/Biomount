@@ -118,7 +118,7 @@ jobs:
           cd "$out"
           python -m pip install --no-index --no-deps dist/*.whl
           python -m pip check
-          for entry in init lock cite claim verify watch trace publish serve radar pack x report data; do bm "$entry" --help; done
+          for entry in init lock cite claim verify watch trace publish serve radar review pack x report data; do bm "$entry" --help; done
           python - <<'PY'
           import json, pathlib, subprocess, tempfile
           def read(tool, *args):
@@ -133,6 +133,19 @@ jobs:
                   assert result["release"]["clinvar_window"]["baseline"] == baseline
                   assert sum(result["counts"].values()) == total
                   assert read("biomount", *args, "--check", receipt) == result
+              draft = read("bm", "review", "--demo", "--out", "first", "--json")
+              assert draft["summary"]["accepted"] == 0 and draft["summary"]["preview"]["changed"] == 4
+              checked = read("bm", "review", "--update", "first", "--expect", draft["review_sha256"],
+                             "--confirm-all", "--out", "approved", "--json")
+              assert checked["summary"]["monitored"]["changed"] == 4
+              assert read("biomount", "review", "--verify", "approved", "--expect", checked["review_sha256"],
+                          "--json") == checked
+              assert "semantic" in checked["summary"]
+              api = read("bm", "review", "--serve", "approved", "--expect", checked["review_sha256"], "--client-config", "mcp")
+              entry = api["mcpServers"]["biomount_review"]
+              payload = b'{"id":1,"jsonrpc":"2.0","method":"initialize"}\n{"id":2,"jsonrpc":"2.0","method":"tools/list"}\n'
+              messages = subprocess.check_output([entry["command"], *entry["args"]], input=payload, cwd=tmp, timeout=60)
+              assert len(json.loads(messages.splitlines()[1])["result"]["tools"]) == 6
               packs = read("bm", "pack", "list")
               assert len({p["name"] for p in packs}) == 5
               for i, pack in enumerate(packs):

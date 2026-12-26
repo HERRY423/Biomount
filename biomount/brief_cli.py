@@ -11,7 +11,7 @@ ROUTES = {
 }
 SUPPORT = {"report": ("report",), "serve": ("serve",), "data": ("data",), "pack": ("pack",)}
 COMMANDS = {**ROUTES, **SUPPORT, "gaps": ("watch", "--gaps"), "triage": ("watch", "--triage"),
-            "radar": ("watch", "--scan"), "x": (), "exp": ()}
+            "radar": ("watch", "--scan"), "review": ("report", "review"), "x": (), "exp": ()}
 LOCAL = {"init", "lock", "cite", "publish", "pack"}
 
 
@@ -36,8 +36,7 @@ def parser():
         usage="bm [--mode MODE] COMMAND [OPTIONS]",
         allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="""Find hypotheses that gained support, failed or met conflicting evidence.
-  bm watch --demo --text             Try a historical ClinVar update
+        description="""Review evidence changes offline. Try bm watch --demo --text
   init     Run bm init study to prepare two snapshots and review.claim
   lock     Pin the evidence and rules in biomount.lock
   cite     Attach verifiable tokens to report text
@@ -45,6 +44,7 @@ def parser():
   verify   Replay proofs, check --grounded text or verify a snapshot
   watch    Review changes with bm watch --locked biomount.lock --radar
   radar    Scan references, VCF sites and DE tables together, or try bm radar --demo
+  review   Recheck an existing report against local evidence, or try bm review --demo
   gaps     Rank missing evidence with bm gaps --locked biomount.lock
   triage   Screen planned observations by information per cost before calling tools
   trace    Follow dependencies to affected outputs
@@ -95,7 +95,8 @@ def route(command, tail):
             return ["impact", *tail]
     if command == "report":
         if first in (None, "-h", "--help"):
-            print("bm report compile  Render a living Markdown report from pinned observations\n"
+            print("bm report review   Link existing prose to evidence and monitor reviewed rules\n"
+                  "bm report compile  Render a living Markdown report from pinned observations\n"
                   "bm report verify   Check a report against .claim rules or replay it with --verify\n"
                   "bm report build    Build an offline HTML viewer, optionally with a signature")
             return None

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biomount"
-version = "0.4.1"
+version = "0.5.0"
 description = "Track biological hypotheses across evidence releases and verify agent handoffs offline with CLI and MCP"
 readme = "README.md"
 authors = [{name = "Biomount contributors"}]

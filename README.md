@@ -7,11 +7,27 @@ Biomount keeps measurements, rules and their sources together. Replay the same r
 
 [Run the discovery radar](docs/discovery.md) · [Screen costly checks](docs/planning.md) · [Check an agent handoff](docs/agent-handoff.md) · [Connect an agent](docs/mcp-agent.md#connect-an-mcp-client) · [Documentation](docs/README.md) · [中文手册](docs/zh/manual.md)
 
-[Download Biomount 0.4.1](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
+[Download Biomount 0.5.0](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0) · [Install the wheel](docs/quickstart.md#using-a-released-wheel)
+
+### Review an existing report with 0.5.0
+
+After installing the wheel or from this checkout, run the offline example and open `draft/review.html`. The same label change breaks a strict rule while a broader rule still holds.
+
+```bash
+python -m biomount review --demo --out draft
+```
+
+[Link your own report](docs/report-review.md) with `bm review paper.md variants.vcf results.tsv --out first`. Inspect proposed checks, save decisions and run `bm review --update first --decisions reviewed.json --out approved`. A later update takes replacement files in the same order. The private folder includes the original report and full evidence files.
+
+[Preview a table](docs/table-import.md) with `bm review paper.md supplement.xlsx --preview --out prep`. Check the original cells, order of comparison and units before importing. CSV, TSV and JATS XML also work. Try `python examples/report-review/published_correction.py example` to compare the 12 count positions in a published correction.
+
+The [statement review](docs/report-review.md#check-a-statement) checks direction and scope alongside the measured fields. Try `python examples/report-review/walkthrough.py work` after installation. Open `work/edited/review.html` to see why two passing numbers can accompany a contradicted sentence. [Connect an agent](docs/report-review.md#connect-an-agent) to the pinned report with `bm review --serve DIR --expect PIN`.
+
+Run `python examples/report-review/corrections.py edits` to [audit a reader's answers](docs/report-review.md#attach-evidence-to-an-answer) and [recheck a suggested edit](docs/report-review.md#select-a-correction). Open `edits/draft/review.html` to see the evidence for each proposed change. Compare `edits/revised/report.md` with the original. Only the selected sentence changes. The revised checks need individual review before citation.
 
 ### Find the exact line to check
 
-Run the offline example with Python 3.9+ from this checkout or after installing the 0.4.1 wheel.
+Run the offline example with Python 3.9+ from this checkout or after installing the 0.5.0 wheel.
 
 ```bash
 python -m biomount radar --demo

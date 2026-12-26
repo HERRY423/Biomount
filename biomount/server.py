@@ -510,7 +510,8 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
     from .local import vep
     startup = None
     code = getattr(snapshot, "code_mode", False)
-    if code:
+    strict_input = code or getattr(snapshot, "strict_input", False)
+    if strict_input:
         from .predicate_core import _decode as parse_request
     else:
         parse_request = json.loads
@@ -705,7 +706,7 @@ def _serve(snapshot, project, dynamic, *, full_catalog=False):
             if not line:
                 continue
             try:
-                if code and len(line) > 1 << 20:
+                if strict_input and len(line) > 1 << 20:
                     raise ValueError("oversized request")
                 req = parse_request(line)
             except (ValueError, RecursionError):

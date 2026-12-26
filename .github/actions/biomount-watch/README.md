@@ -19,7 +19,7 @@ separately whether to retain them. Do not upload them from an untrusted PR.
     allowed-signers: /trusted/allowed_signers
     signature: /approved/manifest.sig
     identity: publisher@example.org
-    wheel: /approved/biomount-0.4.1-py3-none-any.whl
+    wheel: /approved/biomount-0.5.0-py3-none-any.whl
     wheelhouse: /approved/dependencies
     fail-on: review
 ~~~

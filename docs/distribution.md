@@ -1,13 +1,13 @@
-# Verify the 0.4.1 release
+# Verify the 0.5.0 release
 
-Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.4.1). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
+Download the Python wheel or source distribution and `SHA256SUMS` from [GitHub Releases](https://github.com/HERRY423/Biomount/releases/tag/v0.5.0). Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your chosen file is reported as OK. The Bioconda recipe and MCP Registry metadata are inputs to their respective publication processes. The [watch action](../.github/actions/biomount-watch/README.md) and optional [Linux runtime](../rust/mcpfs/UPSTREAM.md) have separate packages.
 
 ## Install the reference engines separately
 
 For table locks, claim evaluation, receipts and replay of the workflow example install only the core wheel. The reference RNA and spatial implementations and R scripts ship in the separate `biomount-reference-stats` wheel. Use an exact matching core version in the same environment to run those tools or read older snapshots that depend on the reference implementations. The optional package still needs the analysis dependencies for the requested operation.
 
 ```sh
-python -m pip install --no-index ./biomount-0.4.1-py3-none-any.whl ./biomount_reference_stats-0.4.1-py3-none-any.whl
+python -m pip install --no-index ./biomount-0.5.0-py3-none-any.whl ./biomount_reference_stats-0.5.0-py3-none-any.whl
 python -m pip check
 ```
 
@@ -15,15 +15,17 @@ In a source checkout both trees are available. Test the wheel from an unrelated 
 
 ## Build on a trusted machine
 
+The following commands build and test the 0.5.0 source tree locally. Use a separate directory for the local build so you can compare it with the published files.
+
 Use a clean checkout with Python 3.12 and the [release build versions](../distribution/build-requirements.txt). Building executes the source without build isolation. Verification uses the standard library and reads archives as data. The commands below run in a POSIX shell.
 
 ```sh
 set -eu
 python -m pip install -r distribution/build-requirements.txt
 work=$(mktemp -d)
-out="$work/biomount-0.4.1"
-python scripts/distribution.py build --version 0.4.1 --out "$out"
-python scripts/distribution.py verify "$out" --version 0.4.1
+out="$work/biomount-0.5.0"
+python scripts/distribution.py build --version 0.5.0 --out "$out"
+python scripts/distribution.py verify "$out" --version 0.5.0
 ```
 
 The local builder normalizes archive ownership, mode and timestamp metadata before generating hashes. `SOURCE_DATE_EPOCH` defaults to the first date supported by ZIP, 1 January 1980. Use the same value and build environment in independent runs. Compare the two `SHA256SUMS` files. Supplying existing artifacts via `--from-dist` preserves those bytes without rewriting either archive.
@@ -56,10 +58,10 @@ With uv installed, use only the local release files to check the same MCP initia
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"check","version":"0"},"capabilities":{}}}' |
-  uvx --offline --no-index --find-links "$out/dist" biomount@0.4.1 --mode offline serve
+  uvx --offline --no-index --find-links "$out/dist" biomount@0.5.0 --mode offline serve
 ```
 
-Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.4.1`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
+Expect `result.serverInfo.name` to equal `biomount` and its version to equal `0.5.0`. Start an [offline daemon](daemon.md) to test repeated authenticated requests. Columnar access needs the optional dependency set.
 
 ## Build the optional Linux runtime
 
@@ -77,6 +79,12 @@ bash scripts/manylinux.sh "$version" "$out"
 ```
 
 The `runtime --manylinux` option requires `auditwheel==6.8.2` and `wheel==0.48.0`. The builder requests only the native `manylinux_2_28_x86_64` or `manylinux_2_28_aarch64` policy and disables ELF patching. An incompatible symbol, added library, rewritten executable or mismatched wheel tag fails the build. Recompile with a compatible toolchain if the check fails. Review both [CI matrix jobs](../.github/workflows/fuse-smoke.yml) and their output digests before distributing these packages. The jobs only retain candidates for review.
+
+## Stage a GitHub release
+
+Once the checks on `main` pass, tag that commit with the matching `vX.Y.Z` and create an empty draft for the existing tag. Run **Stage GitHub release assets** manually from `main` while the CI artifacts are available. The workflow checks the tag, successful push runs, archive digests, package manifest, wheel pin and both runtime manifests. It uploads to the draft only. It cannot replace an existing asset.
+
+Before publishing, verify the draft's 13 files against `SHA256SUMS` and compare the wheel digest with the repository pin. Review the release notes and the tag target. Other registries have separate publication gates.
 
 ## Publication gates
 

@@ -1,5 +1,11 @@
 # Review a research claim with an MCP client
 
+For an existing manuscript, [serve one private review](report-review.md#connect-an-agent) with `bm review --serve DIR --expect PIN` from the current 0.5.0 build. This dedicated endpoint exposes six read-only calls. It does not grant access to the general catalog, a shell or other files.
+
+The host can [prepare a mapped review](table-import.md) from a local CSV, TSV, JATS article or XLSX workbook before connecting. Use the review pin with `--serve`. Inspect `next_action` on mapped statements and use `find_evidence_gaps` to handle complete contradictions first. A row marked `inspection_only` is available only with excerpt sharing and cannot authorize a citation.
+
+Pass the reader's verdict and both saved pins to [`verify_claim`](report-review.md#attach-evidence-to-an-answer) for a row and field audit. A matching verdict can receive a review trace. A disagreement preserves the original verdict. Only `accept_evidence` can establish eligibility to cite an approved statement. The host applies [selected edits](report-review.md#select-a-correction) separately and reconnects to the new pin.
+
 See [Code Mode and living reports](living-reports.md) to combine a live session, study, workspace and preflight cache. [Signed A2A facts](signed-facts.md) add a receiver with independent keys.
 
 For automatic capture and agent handoffs, [preview a claim, confirm it and start a pinned receiver](agent-handoff.md).
@@ -8,11 +14,11 @@ In the current checkout, use [frozen preflight](planning.md#give-an-agent-two-re
 
 Ask your client which condition on ClinVar record `VCV000598618` failed. In the example below, the rating rises from one star to two. One condition fails and the other still holds. Both answers come from the same pair of archived records.
 
-Use the [0.4.1 wheel](quickstart.md#using-a-released-wheel) or the current checkout for task support and direct text rules. Add the optional HTTP dependencies for remote deployments.
+Use the [0.5.0 wheel](quickstart.md#using-a-released-wheel) or the current checkout for task support and direct text rules. Add the optional HTTP dependencies for remote deployments.
 
 ## Connect an MCP client
 
-In 0.4.1, `bm --mode offline serve` exposes two tools. Discover available operations with `schema_search` and pass a JSON program to `epistemic_exec`. Use `serve --classic` for clients that call the 14 tools by name. Version 0.4.0 used the earlier catalog by default. In Claude Code run the following command.
+In 0.5.0, `bm --mode offline serve` exposes two tools. Discover available operations with `schema_search` and pass a JSON program to `epistemic_exec`. Use `serve --classic` for clients that call the 14 tools by name. Version 0.4.0 used the earlier catalog by default. In Claude Code run the following command.
 
 ```sh
 claude mcp add --transport stdio biomount -- bm --mode offline serve
