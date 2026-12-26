@@ -126,6 +126,12 @@ jobs:
           python examples/independent-vcv/reference.py --archive-only \
             --evaluation "$RUNNER_TEMP/claim-replay/evaluation/claims.json" --out "$RUNNER_TEMP/independent.json"
           python examples/clingen-versions/extract.py --check
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: offline-reviewer
+          path: ${{ runner.temp }}/reviewer.html
+          if-no-files-found: error
 
   observatory:
     runs-on: ubuntu-latest

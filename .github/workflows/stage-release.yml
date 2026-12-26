@@ -1,0 +1,68 @@
+name: Stage GitHub release assets
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  assemble:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tag: ${{ steps.stage.outputs.tag }}
+      checksum: ${{ steps.stage.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Collect verified main artifacts for the tagged commit
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import biomount; print(biomount.__version__)')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/v$version" --jq .sha) == "$GITHUB_SHA" ]]
+          python -m scripts.stage_release "$version" "$RUNNER_TEMP/assets"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(sha256sum "$RUNNER_TEMP/assets/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+
+  upload:
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-files
+          path: assets
+      - name: Upload only to an empty draft without publishing or replacing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.assemble.outputs.tag }}
+          CHECKSUM: ${{ needs.assemble.outputs.checksum }}
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          echo "$CHECKSUM  SHA256SUMS" | sha256sum --check
+          sha256sum --check --strict SHA256SUMS
+          [[ $(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha) == "$GITHUB_SHA" ]]
+          gh release view "$TAG" --json isDraft,assets | jq -e '.isDraft and (.assets | length == 0)'
+          mapfile -t files < <(cut -c67- SHA256SUMS)
+          gh release upload "$TAG" SHA256SUMS "${files[@]}"

@@ -80,6 +80,12 @@ bash scripts/manylinux.sh "$version" "$out"
 
 The `runtime --manylinux` option requires `auditwheel==6.8.2` and `wheel==0.48.0`. The builder requests only the native `manylinux_2_28_x86_64` or `manylinux_2_28_aarch64` policy and disables ELF patching. An incompatible symbol, added library, rewritten executable or mismatched wheel tag fails the build. Recompile with a compatible toolchain if the check fails. Review both [CI matrix jobs](../.github/workflows/fuse-smoke.yml) and their output digests before distributing these packages. The jobs only retain candidates for review.
 
+## Stage a GitHub release
+
+Once the checks on `main` pass, tag that commit with the matching `vX.Y.Z` and create an empty draft for the existing tag. Run **Stage GitHub release assets** manually from `main` while the CI artifacts are available. The workflow checks the tag, successful push runs, archive digests, package manifest, wheel pin and both runtime manifests. It uploads to the draft only. It cannot replace an existing asset.
+
+Before publishing, verify the draft's 13 files against `SHA256SUMS` and compare the wheel digest with the repository pin. Review the release notes and the tag target. Other registries have separate publication gates.
+
 ## Publication gates
 
 Each distribution channel has separate requirements. Verify the [required checks](maintenance.md), the same wheel on Linux, macOS and Windows, the final release assets and the account permissions before publishing.
